@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { GestureDetector, useLongPressGesture } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -56,6 +56,10 @@ export function HoldToView({
   const faint = String(styles.fullPlayerLink.color);
   const ring = ringPath(size, radius, inside ? -2 * OUTSIDE : OUTSIDE, STROKE);
   const progress = useSharedValue(0);
+  // The ring's drawing is a cover-sized bitmap, so it only exists from a hold's
+  // start until it has slid back. It stays invisible for the first
+  // RING_DELAY_MS anyway, which leaves time to mount it.
+  const [ringShown, setRingShown] = useState(false);
 
   const open = () => {
     hapticImpact();
@@ -65,6 +69,7 @@ export function HoldToView({
     minDuration: HOLD_MS,
     onBegin: () => {
       'worklet';
+      scheduleOnRN(setRingShown, true);
       progress.set(withDelay(RING_DELAY_MS, withTiming(1, RING_FILL)));
     },
     onActivate: () => {
@@ -73,7 +78,14 @@ export function HoldToView({
     },
     onFinalize: () => {
       'worklet';
-      progress.set(withTiming(0, RING_BACK));
+      progress.set(
+        withTiming(0, RING_BACK, (finished) => {
+          // Not when a new hold took over mid-slide.
+          if (finished) {
+            scheduleOnRN(setRingShown, false);
+          }
+        }),
+      );
     },
   });
 
@@ -101,6 +113,7 @@ export function HoldToView({
             ringStyle,
           ]}
         >
+          {ringShown && (
           <Svg width={ring.box} height={ring.box}>
             <Path d={ring.d} stroke={faint} strokeOpacity={0.12} strokeWidth={STROKE} fill="none" />
             <AnimatedPath
@@ -113,6 +126,7 @@ export function HoldToView({
               animatedProps={fillProps}
             />
           </Svg>
+          )}
         </Animated.View>
       </Animated.View>
     </GestureDetector>

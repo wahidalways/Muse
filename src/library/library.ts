@@ -122,11 +122,35 @@ export async function readLibraryCache(): Promise<string | null> {
   }
 }
 
+/**
+ * Cache writes run one at a time, so a change made from the saved copy (a
+ * delete) and a rescan's save never overwrite each other half-way.
+ */
+let cacheWrites: Promise<unknown> = Promise.resolve();
+function queueCacheWrite<T>(write: () => Promise<T>): Promise<T> {
+  const run = cacheWrites.then(write, write);
+  cacheWrites = run.catch(() => undefined);
+  return run;
+}
+
 /** Saves JSON text produced by `JSON.stringify` of a `CachedLibrary`. */
 export async function writeLibraryCache(text: string): Promise<void> {
   // A half-written file fails to parse on the next launch, which also just
   // means scanning again, so no temp-file swap is needed.
-  await libraryCacheFile().write(text);
+  await queueCacheWrite(async () => {
+    await libraryCacheFile().write(text);
+  });
+}
+
+/** Reads the saved library, changes it and saves it, as one step of the write queue. */
+export function updateLibraryCache(change: (library: CachedLibrary) => CachedLibrary): Promise<void> {
+  return queueCacheWrite(async () => {
+    const text = await readLibraryCache();
+    const library = text ? parseCachedLibrary(text) : null;
+    if (library) {
+      await libraryCacheFile().write(JSON.stringify(change(library)));
+    }
+  });
 }
 
 export async function saveLibraryCache(library: CachedLibrary): Promise<void> {

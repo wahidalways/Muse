@@ -131,6 +131,7 @@ import {
   readLibraryCache,
   removeLegacyLibraryCaches,
   saveLibraryCache,
+  updateLibraryCache,
   writeLibraryCache,
 } from './library/library';
 import { useAppStyles } from './theme/styles';
@@ -1043,12 +1044,7 @@ export function MuseApp({
       setTracks((current) => current.filter((item) => !gone.has(item.id)));
       setFolders((current) => withoutTrack({ tracks: [], folders: current }).folders);
       // If this fails, the next rescan finds the file gone anyway.
-      readLibraryCache()
-        .then((cached) => {
-          const library = cached ? parseCachedLibrary(cached) : null;
-          return library ? saveLibraryCache(withoutTrack(library)) : undefined;
-        })
-        .catch(() => undefined);
+      updateLibraryCache(withoutTrack).catch(() => undefined);
     },
     [playbackController],
   );

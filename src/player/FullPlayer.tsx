@@ -47,7 +47,6 @@ import { coverColor, useSongCover } from '../library/covers';
 import { tintTones, type CoverColor } from '../theme/dynamicAccent';
 import { HoldToView } from '../components/HoldToView';
 import { openCoverViewer } from '../components/CoverSheets';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { ThemeContext } from '../theme/theme';
 import { usePreferences, type PlayerSkin } from '../settings/preferences';
 import { groupKeyFor } from '../library/browse';
@@ -856,17 +855,13 @@ export const FullPlayer = memo(function FullPlayer({
       >
         {tint && (
           // Two tones from the cover's colour, drawn once per song.
-          <Animated.View key={`${tint[0]}${tint[1]}`} entering={TINT_CHANGE} style={StyleSheet.absoluteFill}>
-            <Svg width="100%" height="100%">
-              <Defs>
-                <LinearGradient id="coverTint" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0" stopColor={tint[0]} />
-                  <Stop offset="1" stopColor={tint[1]} />
-                </LinearGradient>
-              </Defs>
-              <Rect x="0" y="0" width="100%" height="100%" fill="url(#coverTint)" />
-            </Svg>
-          </Animated.View>
+          // Drawn by Android's gradient shader on the GPU: as an SVG it was a
+          // full-screen bitmap (about 10 MB) painted on the UI thread per tint.
+          <Animated.View
+            key={`${tint[0]}${tint[1]}`}
+            entering={TINT_CHANGE}
+            style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(to bottom, ${tint[0]}, ${tint[1]})` }]}
+          />
         )}
       </Animated.View>
       <Animated.View

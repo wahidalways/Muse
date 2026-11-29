@@ -1,7 +1,6 @@
 import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
-import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import type { MusicTrack } from '../types';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 
@@ -13,6 +12,13 @@ const GROOVES = [0.96, 0.88, 0.8, 0.72, 0.64, 0.56];
 const RECORD = '#121212';
 const GROOVE = 'rgba(255, 255, 255, 0.06)';
 const LABEL_RIM = '#0B0B0B';
+/**
+ * Light falling across the record from the top left, corner to corner. Drawn
+ * by Android's gradient shader: as an SVG it was a record-sized bitmap.
+ */
+const SHEEN =
+  'linear-gradient(135deg, rgba(255, 255, 255, 0) 18%, rgba(255, 255, 255, 0.07) 32%, rgba(255, 255, 255, 0) 46%, ' +
+  'rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, 0.05) 74%, rgba(255, 255, 255, 0) 88%)';
 
 /**
  * The Vinyl skin's record, with the cover as its label. Grooves and the
@@ -58,19 +64,7 @@ export const VinylDisc = memo(function VinylDisc({
         />
       ))}
       {/* Light falling across the record from the top left; it does not turn. */}
-      <Svg pointerEvents="none" width={size} height={size} style={StyleSheet.absoluteFill}>
-        <Defs>
-          <LinearGradient id="vinylSheen" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0.18" stopColor="#FFFFFF" stopOpacity={0} />
-            <Stop offset="0.32" stopColor="#FFFFFF" stopOpacity={0.07} />
-            <Stop offset="0.46" stopColor="#FFFFFF" stopOpacity={0} />
-            <Stop offset="0.6" stopColor="#FFFFFF" stopOpacity={0} />
-            <Stop offset="0.74" stopColor="#FFFFFF" stopOpacity={0.05} />
-            <Stop offset="0.88" stopColor="#FFFFFF" stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Circle cx={size / 2} cy={size / 2} r={size / 2} fill="url(#vinylSheen)" />
-      </Svg>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: size / 2, backgroundImage: SHEEN }]} />
       <Animated.View
         style={[
           {

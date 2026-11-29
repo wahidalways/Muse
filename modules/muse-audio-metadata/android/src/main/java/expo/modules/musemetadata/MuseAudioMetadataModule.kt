@@ -313,7 +313,11 @@ class MuseAudioMetadataModule : Module() {
         changeStamp(
           resolver,
           MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
-          PICKED_ONLY_EXTENSIONS.joinToString(" OR ") { "LOWER($name) LIKE ?" },
+          // Only files Android leaves unclassified (where these formats land; any it
+          // calls audio are in the audio stamp below): the media type is indexed, so
+          // the name match no longer runs over every photo and video on each return.
+          "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ${MediaStore.Files.FileColumns.MEDIA_TYPE_NONE} AND (" +
+            PICKED_ONLY_EXTENSIONS.joinToString(" OR ") { "LOWER($name) LIKE ?" } + ")",
           PICKED_ONLY_EXTENSIONS.map { "%.$it" }.toTypedArray(),
         )
       } else {
@@ -697,7 +701,9 @@ class MuseAudioMetadataModule : Module() {
   private fun readFullCover(resolver: ContentResolver, cacheDir: File, trackId: String, best: Boolean): Map<String, Any>? {
     val directory = artworkDirectory(cacheDir, "full")
     val name = if (best) "best-$trackId" else "file-$trackId"
-    directory.listFiles()?.firstOrNull { it.nameWithoutExtension == name && it.length() > 0 }?.let {
+    // The only two names ever saved here (FilePicture.extension), checked directly:
+    // the folder gains a cover per song played, so listing it grew slower every song.
+    sequenceOf("jpg", "png").map { File(directory, "$name.$it") }.firstOrNull { it.length() > 0 }?.let {
       return describeImage(it)
     }
     val bytes = (if (best) bestPicture(picturesOf(resolver, trackId))?.bytes else null)

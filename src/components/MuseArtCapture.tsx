@@ -27,6 +27,11 @@ function setJobs(next: Job[]) {
   listeners.forEach((listener) => listener());
 }
 
+/** This Muse art's PNG if one was already made this session, else null. Never waits. */
+export function savedMuseArtFile(key: string): string | null {
+  return saved.get(key) ?? null;
+}
+
 /** A PNG file of this Muse art, or null when it could not be made in time. `key` names the design. */
 export function museArtFile(key: string, art: Art): Promise<string | null> {
   const known = saved.get(key);

@@ -580,7 +580,7 @@ export class PlaybackController {
       this.pendingSeek = null;
       // At once, not at the next report: the sleep check reads a jump from the end to 0 as a loop.
       this.updateProgress({ currentTime: 0, duration: this.progress.duration });
-      void this.player.seekTo(0);
+      void this.player.seekTo(0).catch(() => undefined);
       return;
     }
     this.skipToQueueIndex((queueIndex - 1 + queue.length) % queue.length, this.snapshot.isPlaying);
@@ -689,7 +689,7 @@ export class PlaybackController {
     const position = Math.max(0, Math.min(1, ratio)) * duration;
     this.pendingSeek = null;
     this.updateProgress({ currentTime: position, duration });
-    void this.player.seekTo(position);
+    void this.player.seekTo(position).catch(() => undefined);
   };
 
   /**
@@ -724,7 +724,7 @@ export class PlaybackController {
     this.player.pause();
     this.expectPlaying(false);
     this.pendingSeek = null;
-    void this.player.seekTo(0);
+    void this.player.seekTo(0).catch(() => undefined);
     this.update({ sleepAtTrackEnd: false, error: 'Sleep timer ended. Playback paused.' });
     this.save();
   }
@@ -936,7 +936,11 @@ export class PlaybackController {
   /** Restores the saved queue, paused, from the given library. */
   restore = async (libraryTracks: MusicTrack[], blockedFolderIds: string[]) => {
     try {
-      const savedValue = await AsyncStorage.getItem(PLAYBACK_STATE_KEY);
+      // Both read before the check below: a tap during a second read would be overwritten.
+      const [savedValue, positionValue] = await Promise.all([
+        AsyncStorage.getItem(PLAYBACK_STATE_KEY),
+        AsyncStorage.getItem(PLAYBACK_POSITION_KEY).catch(() => null),
+      ]);
       if (!savedValue) {
         return;
       }
@@ -946,7 +950,7 @@ export class PlaybackController {
         return;
       }
       const savedState = parseSavedPlaybackState(savedValue);
-      const savedPosition = parseSavedPosition(await AsyncStorage.getItem(PLAYBACK_POSITION_KEY).catch(() => null));
+      const savedPosition = parseSavedPosition(positionValue);
       if (
         savedPosition &&
         savedPosition.currentTrackId === savedState.currentTrackId &&
@@ -1121,12 +1125,15 @@ export class PlaybackController {
     ) {
       // Keep showing (and saving) the restored time until the seek lands.
       this.isApplyingSeek = true;
-      void this.player.seekTo(pendingSeek).finally(() => {
-        this.isApplyingSeek = false;
-        if (this.pendingSeek === pendingSeek) {
-          this.pendingSeek = null;
-        }
-      });
+      void this.player
+        .seekTo(pendingSeek)
+        .catch(() => undefined)
+        .finally(() => {
+          this.isApplyingSeek = false;
+          if (this.pendingSeek === pendingSeek) {
+            this.pendingSeek = null;
+          }
+        });
     }
 
     const wasPlaying = this.snapshot.isPlaying;
@@ -1242,6 +1249,8 @@ export class PlaybackController {
   private handleAppStateChange = (state: AppStateStatus) => {
     if (state === 'active') {
       this.progressListeners.forEach((listener) => listener());
+      // A picture the background could not make (Muse art) is made now.
+      this.refreshLockScreenCover();
     } else {
       // Frames stop in the background, so a waiting load runs now.
       this.flushPendingLoad();
@@ -1547,6 +1556,10 @@ export class PlaybackController {
       .then((artworkUrl) => {
         if (request !== this.artworkRequest || !this.isLockScreenActive) {
           return;
+        }
+        if (!artworkUrl) {
+          // No picture yet (Muse art waits for the foreground): try again when Muse comes back.
+          this.lockScreenCover = '';
         }
         try {
           this.player.updateLockScreenMetadata(
