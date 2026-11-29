@@ -187,7 +187,14 @@ def find(root, desc_prefix):
     return None
 
 
+def guard():
+    """Stops the run if anything other than the app is in front (a call screen, a dialog), so it never gets tapped."""
+    if PKG not in sh("dumpsys window | grep mCurrentFocus"):
+        raise SystemExit(f"{PKG} is not in front; stopped so nothing else gets tapped")
+
+
 def tap(xy):
+    guard()
     sh(f"input tap {xy[0]} {xy[1]}")
 
 
@@ -257,14 +264,15 @@ def cmd_idle(args):
 def fling(w, h, up=True, ms=120):
     x = w // 2
     a, b = (int(h * 0.75), int(h * 0.3)) if up else (int(h * 0.3), int(h * 0.75))
+    guard()
     sh(f"input swipe {x} {a} {x} {b} {ms}")
 
 
 def cmd_scroll(args):
     root = ui_nodes()
-    lib = find(root, "Library")
+    lib = find(root, args.tab)
     if not lib:
-        raise SystemExit("Library tab not found on screen")
+        raise SystemExit(f"{args.tab} tab not found on screen")
     tap(lib)
     time.sleep(1.5)
     w, h = screen_size()
@@ -276,7 +284,7 @@ def cmd_scroll(args):
             time.sleep(0.6)
 
     cpu = cpu_window(0, during=run)
-    emit(args, "scroll", {"flings": args.flings, **cpu, "frames": gfx_read()})
+    emit(args, "scroll", {"tab": args.tab, "flings": args.flings, **cpu, "frames": gfx_read()})
 
 
 def cmd_tabs(args):
@@ -308,7 +316,7 @@ def cmd_player(args):
         for _ in range(args.cycles):
             tap(mini)
             time.sleep(1.2)
-            sh("input keyevent KEYCODE_BACK")
+            guard(); sh("input keyevent KEYCODE_BACK")
             time.sleep(1.2)
 
     cpu = cpu_window(0, during=run)
@@ -343,7 +351,7 @@ def cmd_soak(args):
         if mini:
             tap(mini)
             time.sleep(1.2)
-            sh("input keyevent KEYCODE_BACK")
+            guard(); sh("input keyevent KEYCODE_BACK")
             time.sleep(1.2)
         m = meminfo()
         samples.append({"t_s": round(args.minutes * 60 - (end - time.time())), **{k: m.get(k) for k in ("total_pss_kb", "java_heap_kb", "native_heap_kb", "graphics_kb")}})
@@ -369,7 +377,7 @@ def cmd_leak(args):
         elif args.action == "player":
             tap(mini)
             time.sleep(1.2)
-            sh("input keyevent KEYCODE_BACK")
+            guard(); sh("input keyevent KEYCODE_BACK")
             time.sleep(1.2)
         elif args.action == "scroll":
             for i in range(4):
@@ -443,7 +451,7 @@ def main():
     sub.add_parser("info")
     s = sub.add_parser("start"); s.add_argument("--cold", type=int, default=8); s.add_argument("--warm", type=int, default=8)
     s = sub.add_parser("idle"); s.add_argument("--seconds", type=int, default=60)
-    s = sub.add_parser("scroll"); s.add_argument("--flings", type=int, default=12)
+    s = sub.add_parser("scroll"); s.add_argument("--flings", type=int, default=12); s.add_argument("--tab", default="Library")
     s = sub.add_parser("tabs"); s.add_argument("--cycles", type=int, default=5)
     s = sub.add_parser("player"); s.add_argument("--cycles", type=int, default=8)
     s = sub.add_parser("screenoff"); s.add_argument("--minutes", type=int, default=10)

@@ -99,6 +99,16 @@ const VINYL_SHARE = 0.92;
 /** The top row's cover in Lyrics and Up Next. */
 const THUMB = 56;
 
+/**
+ * The sheet's top edge: the mini card's top at 0, the screen top at 1. At
+ * module scope, so the morph's animated styles keep the same worklet across
+ * renders (a new one each render rebuilt them, mid-morph included).
+ */
+function sheetTop(open: number, transition: PlayerTransition, windowHeight: number) {
+  'worklet';
+  return interpolate(open, [0, 1], [sheetTravel(transition, windowHeight), 0], Extrapolation.EXTEND);
+}
+
 type PlayerMode = 'cover' | 'lyrics' | 'queue';
 
 /**
@@ -327,17 +337,6 @@ export const FullPlayer = memo(function FullPlayer({
     },
   });
 
-  /** The sheet's top edge: the mini card's top at 0, the screen top at 1. */
-  const sheetTop = (open: number) => {
-    'worklet';
-    return interpolate(
-      open,
-      [0, 1],
-      [sheetTravel(transition, windowHeight), 0],
-      Extrapolation.EXTEND,
-    );
-  };
-
   const rootStyle = useAnimatedStyle(() => ({
     // Fully closed draws nothing, so the hidden player costs no frames.
     opacity: progress.get() > 0.001 ? 1 : 0,
@@ -361,7 +360,7 @@ export const FullPlayer = memo(function FullPlayer({
     return {
       opacity: interpolate(open, [0, 0.25], [0, 1], Extrapolation.CLAMP),
       transform: [
-        { translateY: sheetTop(open) },
+        { translateY: sheetTop(open, transition, windowHeight) },
         { translateX: interpolate(open, [0, 1], [startShift, 0], Extrapolation.CLAMP) },
         { scaleX },
       ],
@@ -370,7 +369,7 @@ export const FullPlayer = memo(function FullPlayer({
   // The controls ride the sheet and fade in once it is mostly open.
   const contentStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.get(), [0.45, 0.95], [0, 1], Extrapolation.CLAMP),
-    transform: [{ translateY: sheetTop(progress.get()) }],
+    transform: [{ translateY: sheetTop(progress.get(), transition, windowHeight) }],
   }));
 
   // Where the big picture and the top row's cover rest, measured against the
@@ -597,7 +596,7 @@ export const FullPlayer = memo(function FullPlayer({
     const origin = transition.origin.get();
     const hasMini = mini.width > 0;
     const heroCx = hero.x + hero.size / 2;
-    const heroCy = hero.y + hero.size / 2 + sheetTop(open);
+    const heroCy = hero.y + hero.size / 2 + sheetTop(open, transition, windowHeight);
     const landScale = (hero.size / artworkSize) * artworkScale.get();
     // Without a mini player on screen, it simply rides up with the sheet.
     const fromCx = hasMini ? mini.x - origin.x + mini.width / 2 : heroCx;

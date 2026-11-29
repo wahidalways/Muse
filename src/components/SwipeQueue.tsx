@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
 import Animated, {
   interpolate,
   Extrapolation,
@@ -44,7 +44,18 @@ export function SwipeQueue({
   const x = useSharedValue(0);
   /** -1 Add to queue armed, 1 Play next armed, 0 neither. */
   const armed = useSharedValue(0);
-  const pan = usePanGesture({
+  // The latest actions, read when a swipe commits. The gesture itself stays
+  // the same across renders: a new one is registered again and its worklets
+  // copied to the UI thread, for every row that scrolls in.
+  const actions = useRef({ onPlayNext, onAddToQueue });
+  useLayoutEffect(() => {
+    actions.current = { onPlayNext, onAddToQueue };
+  });
+  const commit = useCallback((side: number) => {
+    const { onPlayNext: playNext, onAddToQueue: addToQueue } = actions.current;
+    (side > 0 ? playNext : addToQueue)();
+  }, []);
+  const config = useMemo((): PanGestureConfig => ({
     enabled,
     activeOffsetX: [-14, 14],
     failOffsetY: [-10, 10],
@@ -71,14 +82,15 @@ export function SwipeQueue({
       armed.set(0);
       x.set(withTiming(0, BACK));
       if (!event.canceled && side !== 0) {
-        scheduleOnRN(side > 0 ? onPlayNext : onAddToQueue);
+        scheduleOnRN(commit, side);
       }
     },
     onFinalize: () => {
       'worklet';
       sidewaysDragLock.set(false);
     },
-  });
+  }), [armed, commit, enabled, x]);
+  const pan = usePanGesture(config);
 
   const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
   const stripStyle = useAnimatedStyle(() => ({ opacity: x.get() === 0 ? 0 : 1 }));

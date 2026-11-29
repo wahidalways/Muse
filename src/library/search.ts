@@ -38,6 +38,9 @@ export function normalizeSearch(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase().trim();
 }
 
+/** Plain ASCII has no accents to drop, and lower-casing it never changes its length. */
+const NON_ASCII = /[^\x00-\x7F]/;
+
 /** A search split into normalized words: "  Beyoncé  Halo " is ["beyonce", "halo"]. */
 export function searchWords(text: string): string[] {
   return normalizeSearch(text).split(/\s+/).filter(Boolean);
@@ -85,10 +88,12 @@ export function matchRanges(text: string, words: string[]): [number, number][] {
     return [];
   }
   // Fold one character at a time, remembering where each folded character
-  // came from, since dropping accents can change the length.
-  let folded = '';
+  // came from, since dropping accents can change the length. ASCII keeps
+  // every character in place, so it folds in one go.
+  const isAscii = !NON_ASCII.test(text);
+  let folded = isAscii ? text.toLocaleLowerCase() : '';
   const origin: number[] = [];
-  for (let index = 0; index < text.length; ) {
+  for (let index = 0; !isAscii && index < text.length; ) {
     const character = String.fromCodePoint(text.codePointAt(index) ?? 0);
     for (const piece of character.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()) {
       folded += piece;
@@ -98,12 +103,13 @@ export function matchRanges(text: string, words: string[]): [number, number][] {
     }
     index += character.length;
   }
+  const from = (at: number) => (isAscii ? at : origin[at]);
   const ranges: [number, number][] = [];
   for (const word of words) {
     for (const at of wordMatches(folded, word)) {
-      const last = origin[at + word.length - 1];
+      const last = from(at + word.length - 1);
       const lastLength = String.fromCodePoint(text.codePointAt(last) ?? 0).length;
-      ranges.push([origin[at], last + lastLength]);
+      ranges.push([from(at), last + lastLength]);
     }
   }
   ranges.sort((first, second) => first[0] - second[0]);
@@ -146,6 +152,21 @@ export function buildSearchIndex(tracks: MusicTrack[]): Map<string, string> {
       ),
     ]),
   );
+}
+
+const builtIndexes = new WeakMap<MusicTrack[], Map<string, string>>();
+
+/**
+ * The search index for this exact list, built the first time a search needs
+ * it instead of at launch, and kept until the library changes (a new list).
+ */
+export function searchIndexFor(tracks: MusicTrack[]): Map<string, string> {
+  let index = builtIndexes.get(tracks);
+  if (!index) {
+    index = buildSearchIndex(tracks);
+    builtIndexes.set(tracks, index);
+  }
+  return index;
 }
 
 /**

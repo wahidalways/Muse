@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useMemo, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Keyboard, StyleSheet, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -120,7 +120,8 @@ export default function App() {
   }, []);
 
   // AMOLED stays as chosen: it only shows while the theme is dark.
-  const selectAppearance = (nextAppearance: Appearance) => {
+  // Stable, so the memoized Settings page does not re-render with every song.
+  const selectAppearance = useCallback((nextAppearance: Appearance) => {
     setAppearance(nextAppearance);
     setThemeError('');
     AsyncStorage.setItem(THEME_KEY, nextAppearance).catch((error: unknown) => {
@@ -128,9 +129,9 @@ export default function App() {
         error instanceof Error ? error.message : 'Could not save the appearance.',
       );
     });
-  };
+  }, []);
 
-  const selectAccent = (nextAccent: Accent) => {
+  const selectAccent = useCallback((nextAccent: Accent) => {
     setAccent(nextAccent);
     setThemeError('');
     AsyncStorage.setItem(ACCENT_KEY, nextAccent).catch((error: unknown) => {
@@ -138,9 +139,9 @@ export default function App() {
         error instanceof Error ? error.message : 'Could not save the color theme.',
       );
     });
-  };
+  }, []);
 
-  const toggleAmoled = () => {
+  const toggleAmoled = useCallback(() => {
     if (theme !== 'dark') {
       return;
     }
@@ -152,9 +153,9 @@ export default function App() {
         error instanceof Error ? error.message : 'Could not save the AMOLED setting.',
       );
     });
-  };
+  }, [isAmoled, theme]);
 
-  const toggleFullScreen = () => {
+  const toggleFullScreen = useCallback(() => {
     const nextValue = !isFullScreen;
     setIsFullScreen(nextValue);
     setFullScreenError('');
@@ -163,7 +164,7 @@ export default function App() {
         error instanceof Error ? error.message : 'Could not save the full screen setting.',
       );
     });
-  };
+  }, [isFullScreen]);
 
   // Dynamic accent: the closest Muse color to the playing song's cover. It
   // keeps the last cover's color while the next one is read, so it never

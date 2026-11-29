@@ -51,7 +51,7 @@ import { EASE_OUT } from '../motion/motion';
 import { FlashList, type FlashListRef, type ListRenderItem } from '@shopify/flash-list';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
-  buildSearchIndex,
+  searchIndexFor,
   hiddenMatch,
   matchesAllWords,
   matchRanges,
@@ -398,7 +398,7 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   );
 });
 
-export function LibraryTab({
+function LibraryTabBase({
   folders,
   tracks,
   blockedFolderIds,
@@ -485,16 +485,16 @@ export function LibraryTab({
     () => sortMusicTracks(includedTracks, listSortBy, listSortDirection),
     [includedTracks, listSortBy, listSortDirection],
   );
-  const searchIndex = useMemo(() => buildSearchIndex(tracks), [tracks]);
   const words = useMemo(() => searchWords(deferredSearchText), [deferredSearchText]);
   const searching = words.length > 0;
-  const filteredTracks = useMemo(
-    () =>
-      words.length === 0
-        ? sortedTracks
-        : sortedTracks.filter((track) => matchesAllWords(searchIndex.get(track.id) ?? '', words)),
-    [searchIndex, sortedTracks, words],
-  );
+  // The index is built on the first search word, not at launch.
+  const filteredTracks = useMemo(() => {
+    if (words.length === 0) {
+      return sortedTracks;
+    }
+    const searchIndex = searchIndexFor(tracks);
+    return sortedTracks.filter((track) => matchesAllWords(searchIndex.get(track.id) ?? '', words));
+  }, [sortedTracks, tracks, words]);
   // Albums and artists are built only when their tab is open, and once per
   // library change, not on every keystroke. Each keeps its search text.
   const allGroups = useMemo(
@@ -1459,3 +1459,6 @@ function SelectAction({
     </Pressable>
   );
 }
+
+// Skips renders when its props are unchanged (the app re-renders on every play, pause and song change).
+export const LibraryTab = memo(LibraryTabBase);

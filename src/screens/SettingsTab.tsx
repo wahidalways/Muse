@@ -1,6 +1,7 @@
 import { isRunningInExpoGo } from 'expo';
 import {
   createContext,
+  memo,
   useContext,
   useEffect,
   useMemo,
@@ -294,7 +295,7 @@ function Find({ id, children }: { id: string; children: ReactNode }) {
  * Settings: a short list of pages, like iOS Settings, each opening its own
  * page. Pages slide in from the right; back slides the list back in.
  */
-export function SettingsTab(props: Props) {
+function SettingsTabBase(props: Props) {
   const styles = useAppStyles();
   const { page, onOpenPage } = props;
   const direction = useNavDirection(page ? 1 : 0);
@@ -1226,16 +1227,19 @@ const checkedAgo = (time: number) => {
 function AppPage({ accent, onSetUpAgain, onResetSettings, tracks }: Props) {
   const preferences = usePreferences();
   const switchColor = useSwitchColor(accent);
-  const [cacheBytes, setCacheBytes] = useState(artworkCacheBytes);
+  // Read after the page shows: it walks every saved cover on the JS thread.
+  const [cacheBytes, setCacheBytes] = useState<number | null>(null);
   const [sizes, setSizes] = useState<{ photos: number; history: number } | null>(null);
   const [backupMade, setBackupMade] = useState<number | null>(null);
   const [busy, setBusy] = useState<'backup' | 'restore' | null>(null);
   useEffect(() => {
+    const frame = requestAnimationFrame(() => setCacheBytes(artworkCacheBytes()));
     void savedDataSizes().then(setSizes, () => undefined);
     void AsyncStorage.getItem(BACKUP_MADE_KEY).then(
       (value) => setBackupMade(value ? Number(value) || null : null),
       () => undefined,
     );
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -1368,10 +1372,10 @@ function AppPage({ accent, onSetUpAgain, onResetSettings, tracks }: Props) {
         <Find id="cache">
           <SettingsRow
             title="Cover cache"
-            subtitle={cacheBytes > 0 ? 'Tap to clear. Covers come back as songs show up' : 'Empty'}
-            detail={formatBytes(cacheBytes)}
+            subtitle={cacheBytes === 0 ? 'Empty' : 'Tap to clear. Covers come back as songs show up'}
+            detail={cacheBytes === null ? '…' : formatBytes(cacheBytes)}
             chevron={false}
-            disabled={cacheBytes === 0}
+            disabled={!cacheBytes}
             onPress={confirmClearCache}
           />
         </Find>
@@ -1626,3 +1630,6 @@ function AboutPage({ accent }: Props) {
     </>
   );
 }
+
+// Skips renders when its props are unchanged (the app re-renders on every play, pause and song change).
+export const SettingsTab = memo(SettingsTabBase);

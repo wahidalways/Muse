@@ -13,6 +13,7 @@ import { NamePrompt } from '../components/NamePrompt';
 import { showToast } from '../components/Toast';
 import { addToPlaylist, createPlaylist } from '../library/playlists';
 import { getPlaybackController } from '../playback/PlaybackController';
+import { usePlaybackValue } from '../playback/usePlayback';
 import { useAppStyles } from '../theme/styles';
 import { hapticSelection } from '../utils/haptics';
 import { QueueDragGhost, QueueRow, useQueueDrag, type QueueScroller } from './UpNextList';
@@ -42,7 +43,6 @@ export function QueuePane({
   queue,
   currentIndex,
   recent,
-  isPlaying,
   shuffle,
   repeatMode,
   onSelect,
@@ -55,6 +55,7 @@ export function QueuePane({
   currentIndex: number;
   /** Recently played songs, newest first. */
   recent: MusicTrack[];
+  /** Read by the playing row's bars on their own (NowBars), so play and pause do not redraw every row. */
   isPlaying: boolean;
   shuffle: boolean;
   repeatMode: RepeatMode;
@@ -168,7 +169,7 @@ export function QueuePane({
                 <AlbumArtwork track={item.track} size={40} />
                 {!past && (
                   <View style={styles.libraryArtOverlay}>
-                    <EqualizerBars playing={isPlaying} size={14} />
+                    <NowBars />
                   </View>
                 )}
               </View>
@@ -262,7 +263,7 @@ export function QueuePane({
           );
       }
     },
-    [chip, startDrag, values, firstQueueIndex, isPlaying, move, onCycleRepeat, onRemove, onSelect, onToggleShuffle, repeatMode, shuffle, styles, upcoming.length],
+    [chip, startDrag, values, firstQueueIndex, move, onCycleRepeat, onRemove, onSelect, onToggleShuffle, repeatMode, shuffle, styles, upcoming.length],
   );
 
   return (
@@ -301,4 +302,10 @@ export function QueuePane({
       />
     </>
   );
+}
+
+/** The playing row's bars. They follow play and pause by themselves. */
+function NowBars() {
+  const isPlaying = usePlaybackValue((snapshot) => snapshot.isPlaying);
+  return <EqualizerBars playing={isPlaying} size={14} />;
 }

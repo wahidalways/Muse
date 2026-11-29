@@ -6,7 +6,7 @@
     "autolinking": {
       "nativeModulesDir": "./modules",
       "android": {
-        "buildFromSource": ["expo-audio"]
+        "buildFromSource": ["expo-audio", "expo-blur"]
       }
     },
     "install": {

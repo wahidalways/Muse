@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { getPlaybackController } from '../playback/PlaybackController';
@@ -14,7 +14,7 @@ const HANDS_OFF_MS = 2500;
  * follow the song: the line playing is bright and kept near the top third,
  * and tapping a line plays from there. Plain lyrics are shown as text.
  */
-export function LyricsView({
+function LyricsViewBase({
   lyrics,
   onSeekTo,
 }: {
@@ -73,6 +73,19 @@ function SyncedLines({ lyrics, onSeekTo }: { lyrics: Lyrics; onSeekTo: (seconds:
   const lineTops = useRef<number[]>([]);
   const viewHeight = useRef(0);
   const handsOffUntil = useRef(0);
+  const placeLine = useCallback((index: number, top: number) => {
+    lineTops.current[index] = top;
+  }, []);
+  const playFromLine = useCallback(
+    (time: number | null) => {
+      if (time !== null) {
+        hapticSelection();
+        handsOffUntil.current = 0;
+        onSeekTo(time);
+      }
+    },
+    [onSeekTo],
+  );
 
   useEffect(() => {
     const top = lineTops.current[active];
@@ -97,29 +110,51 @@ function SyncedLines({ lyrics, onSeekTo }: { lyrics: Lyrics; onSeekTo: (seconds:
       }}
     >
       {lyrics.lines.map((line, index) => (
-        <Pressable
+        <LyricLine
           key={`${index}:${line.time}`}
-          accessibilityRole="button"
-          accessibilityLabel={line.text || 'Instrumental'}
-          accessibilityHint="Plays from this line"
-          accessibilityState={{ selected: index === active }}
-          onLayout={(event) => {
-            lineTops.current[index] = event.nativeEvent.layout.y;
-          }}
-          onPress={() => {
-            if (line.time !== null) {
-              hapticSelection();
-              handsOffUntil.current = 0;
-              onSeekTo(line.time);
-            }
-          }}
-        >
-          <Text style={[styles.playerLyricsLine, index === active && styles.playerLyricsLineActive]}>
-            {line.text || '♪'}
-          </Text>
-        </Pressable>
+          index={index}
+          text={line.text}
+          time={line.time}
+          active={index === active}
+          onPlace={placeLine}
+          onPlay={playFromLine}
+        />
       ))}
       <Text style={styles.playerLyricsNote}>From the song file. Tap a line to play from there.</Text>
     </ScrollView>
   );
 }
+
+/** One line. Only the line that lights up and the one that dims re-render when the song moves on. */
+const LyricLine = memo(function LyricLine({
+  index,
+  text,
+  time,
+  active,
+  onPlace,
+  onPlay,
+}: {
+  index: number;
+  text: string;
+  time: number | null;
+  active: boolean;
+  onPlace: (index: number, top: number) => void;
+  onPlay: (time: number | null) => void;
+}) {
+  const styles = useAppStyles();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={text || 'Instrumental'}
+      accessibilityHint="Plays from this line"
+      accessibilityState={{ selected: active }}
+      onLayout={(event) => onPlace(index, event.nativeEvent.layout.y)}
+      onPress={() => onPlay(time)}
+    >
+      <Text style={[styles.playerLyricsLine, active && styles.playerLyricsLineActive]}>{text || '♪'}</Text>
+    </Pressable>
+  );
+});
+
+// Skips the full player's renders unless the lyrics themselves change.
+export const LyricsView = memo(LyricsViewBase);

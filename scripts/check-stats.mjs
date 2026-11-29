@@ -312,6 +312,37 @@ assert.deepEqual(matchRanges('Beyoncé', ['beyonce']), [[0, 7]]);
 assert.deepEqual(matchRanges('Love On Top', ['on', 'love']), [[0, 4], [5, 7]]);
 assert.deepEqual(matchRanges('Heart', ['ar']), [], 'same word-start rule as matching');
 assert.deepEqual(matchRanges('Glove', ['love', 'ove']), [[1, 5]], 'overlaps merge');
+{
+  // The ASCII shortcut must give exactly what the full per-character folding gives.
+  const slowNormalize = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase().trim();
+  const slowFold = (text) => {
+    let folded = '';
+    const origin = [];
+    for (let index = 0; index < text.length; ) {
+      const character = String.fromCodePoint(text.codePointAt(index));
+      for (const piece of character.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()) {
+        folded += piece;
+        for (let unit = 0; unit < piece.length; unit += 1) origin.push(index);
+      }
+      index += character.length;
+    }
+    return { folded, origin };
+  };
+  const pieces = ['Love', ' On ', 'TOP', '-', 'drake', '(Deluxe)', '  ', 'mp3', 'AR', 'heart', '2 AM', 'I', 'x'];
+  let seed = 7;
+  const next = () => (seed = (seed * 48271) % 2147483647);
+  for (let round = 0; round < 3000; round += 1) {
+    const text = Array.from({ length: 1 + (next() % 6) }, () => pieces[next() % pieces.length]).join('');
+    assert.equal(normalizeSearch(text), slowNormalize(text), text);
+    const { folded, origin } = slowFold(text);
+    assert.equal(folded, text.toLocaleLowerCase(), 'ASCII folds in place');
+    assert.ok(origin.every((from, at) => from === at), 'ASCII keeps every index');
+  }
+  // Non-ASCII still takes the full path.
+  assert.equal(normalizeSearch(' Beyoncé Ünïcode '), 'beyonce unicode');
+  assert.deepEqual(matchRanges('Café Lumière', ['lumiere']), [[5, 12]]);
+  assert.deepEqual(matchRanges('Mix Love', ['love']), [[4, 8]]);
+}
 
 // The index skips the folder path and file extension.
 const indexedTrack = {

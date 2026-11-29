@@ -170,6 +170,8 @@ type NowPlaying = {
   onOpenChange: (open: boolean) => void;
   /** The mini <-> full player morph, which this song in the bar takes part in. */
   transition: PlayerTransition;
+  /** The full player covers the bar: the progress line rests instead of gliding unseen. */
+  isCovered: boolean;
 };
 
 type BarProps = {
@@ -472,6 +474,7 @@ function SongInBar({
   onOpenPlayer,
   onOpenChange,
   transition,
+  isCovered,
 }: NowPlaying) {
   const styles = useAppStyles();
   // The floating card's swipes: sideways to skip, up to pull the player out.
@@ -559,7 +562,7 @@ function SongInBar({
           <PlaybackGlyph mode="next" color="text" size={16} />
         </PressableScale>
       </View>
-      <MiniProgressLine fallbackDuration={track.duration} isPlaying={isPlaying} />
+      <MiniProgressLine fallbackDuration={track.duration} isPlaying={isPlaying} live={!isCovered} />
     </Animated.View>
   );
 }
@@ -569,7 +572,7 @@ function SongInBar({
  * glides to the new tab. Dragging sideways lifts a lens past the bar that
  * magnifies the icons under it; let go to open the tab under it.
  */
-function TabPill({
+function TabPillBase({
   activeTab,
   onSelectTab,
   onSearch,
@@ -1024,3 +1027,6 @@ const localStyles = StyleSheet.create({
     borderRadius: 20,
   },
 });
+
+// The bar re-renders on every play, pause and song change; the tabs only when the tab or layout changes.
+const TabPill = memo(TabPillBase);

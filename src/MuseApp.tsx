@@ -1232,7 +1232,7 @@ export function MuseApp({
     setScreen('onboarding');
   }, []);
 
-  const openSettings = async () => {
+  const openSettings = useCallback(async () => {
     try {
       await Linking.openSettings();
     } catch (error) {
@@ -1241,7 +1241,7 @@ export function MuseApp({
       );
       setScreen('error');
     }
-  };
+  }, []);
 
   const toggleFolder = (folderId: string) => {
     setBlockedFolderIds((current) =>
@@ -1319,11 +1319,11 @@ export function MuseApp({
     }
   }, [folderReturnTab, formatsBeforeEdit]);
 
-  const openFolderSettings = () => {
+  const openFolderSettings = useCallback(() => {
     setFormatsBeforeEdit(getPreferences().hiddenFormats);
     setFolderReturnTab(activeTab);
     setScreen('folders');
-  };
+  }, [activeTab]);
 
   const canGoBack =
     !isLoading &&
@@ -1510,7 +1510,7 @@ export function MuseApp({
       setFolders(musicLibrary.folders);
       setTracks(musicLibrary.tracks);
       await saveLibraryCache(musicLibrary).catch(() => undefined);
-      if (!currentTrack) {
+      if (!playbackController.getSnapshot().currentTrack) {
         await playbackController.restore(musicLibrary.tracks, blockedFolderIds);
       }
     } catch {
@@ -1521,8 +1521,18 @@ export function MuseApp({
     } finally {
       setIsLoading(false);
     }
-  }, [blockedFolderIds, currentTrack, playbackController]);
+  }, [blockedFolderIds, playbackController]);
   const openStats = useCallback(() => setIsStatsOpen(true), []);
+  const closeStats = useCallback(() => setIsStatsOpen(false), []);
+  const closeSettingsPage = useCallback(() => setSettingsPage(null), []);
+  const openEqualizerFromSettings = useCallback(() => {
+    setEqualizerBackTab('settings');
+    setActiveTab('equalizer');
+  }, []);
+  const searchEverywhere = useCallback((query: string) => {
+    setSearchQuery(query);
+    setIsSearchOpen(true);
+  }, []);
 
   // The library is a virtualized list, so it cannot sit inside the shared
   // ScrollView. It gets its own scroll container instead.
@@ -1661,6 +1671,14 @@ export function MuseApp({
     () => [styles.content, { paddingTop: 18 + insets.top, paddingBottom: dockHeight + 16 }],
     [dockHeight, insets.top, styles.content],
   );
+  const listPageContent = useMemo(
+    () => [styles.libraryListContent, { paddingTop: 18 + insets.top, paddingBottom: dockHeight + 16 }],
+    [dockHeight, insets.top, styles.libraryListContent],
+  );
+  const searchPageContent = useMemo(
+    () => [styles.libraryListContent, { paddingTop: 18 + insets.top, paddingBottom: dockHeight + dockLift + 16 }],
+    [dockHeight, dockLift, insets.top, styles.libraryListContent],
+  );
   // The full player is a sheet over the app. The tabs stay mounted under it,
   // so dragging it down shows them and closing it costs no re-mount. It stays
   // mounted itself too (invisible when closed), so opening starts at once.
@@ -1668,18 +1686,12 @@ export function MuseApp({
     screen === 'app' && isFullPlayerOpen ? currentTrack : null;
   const playerTrack = screen === 'app' ? currentTrack : null;
   const playerTrackId = playerTrack?.id;
-  const playCount = useMemo(
-    () =>
-      preferences.showPlayCount && playerTrackId
-        ? visibleHistory.filter((event) => event.trackId === playerTrackId).length
-        : null,
-    [playerTrackId, preferences.showPlayCount, visibleHistory],
-  );
   // Song info in the player's menu counts plays whether or not the setting shows them.
   const playerTotalPlays = useMemo(
     () => (playerTrackId ? visibleHistory.filter((event) => event.trackId === playerTrackId).length : 0),
     [playerTrackId, visibleHistory],
   );
+  const playCount = preferences.showPlayCount && playerTrackId ? playerTotalPlays : null;
   const menuTrackId = trackMenu?.track.id;
   const menuPlayCount = useMemo(
     () => (menuTrackId ? visibleHistory.filter((event) => event.trackId === menuTrackId).length : 0),
@@ -1758,11 +1770,13 @@ export function MuseApp({
             onOpenPlayer: openFullPlayer,
             onOpenChange: changePlayerOpen,
             transition: playerTransition,
+            isCovered: isFullPlayerOpen,
           }
         : null,
     [
       changePlayerOpen,
       currentTrack,
+      isFullPlayerOpen,
       openFullPlayer,
       isBuffering,
       isPlaying,
@@ -1819,7 +1833,7 @@ export function MuseApp({
                         goalMinutes={goalMinutes}
                         onChangeGoal={changeGoal}
                         onPlayTrack={playTrack}
-                        onBack={() => setIsStatsOpen(false)}
+                        onBack={closeStats}
                       />
                     </Animated.View>
                 </View>
@@ -1862,10 +1876,7 @@ export function MuseApp({
 
             <TabLayer active={!isSearchOpen && activeTab === 'library'} warm={warmTabs > 1} swipe={pendingSwipe}>
               <LibraryTab
-                onSearchEverywhere={(query) => {
-                  setSearchQuery(query);
-                  setIsSearchOpen(true);
-                }}
+                onSearchEverywhere={searchEverywhere}
                 folders={folders}
                 tracks={tracks}
                 blockedFolderIds={blockedFolderIds}
@@ -1883,10 +1894,7 @@ export function MuseApp({
                 onChangeSortBy={setLibrarySort}
                 sortDirection={librarySortDirection}
                 onChangeSortDirection={setLibrarySortDirection}
-                contentContainerStyle={[
-                  styles.libraryListContent,
-                  { paddingTop: 18 + insets.top, paddingBottom: dockHeight + 16 },
-                ]}
+                contentContainerStyle={listPageContent}
               />
             </TabLayer>
 
@@ -1901,10 +1909,7 @@ export function MuseApp({
                 isPlaying={isPlaying}
                 onPlayFromList={playFromList}
                 onOpenTrackMenu={openTrackMenu}
-                contentContainerStyle={[
-                  styles.libraryListContent,
-                  { paddingTop: 18 + insets.top, paddingBottom: dockHeight + 16 },
-                ]}
+                contentContainerStyle={listPageContent}
               />
             </TabLayer>
 
@@ -1923,7 +1928,7 @@ export function MuseApp({
                   <SettingsTab
                     page={settingsPage}
                     onOpenPage={setSettingsPage}
-                    onBack={() => setSettingsPage(null)}
+                    onBack={closeSettingsPage}
                     isLoading={isLoading}
                     theme={theme}
                     accent={accent}
@@ -1933,10 +1938,7 @@ export function MuseApp({
                     appearance={appearance}
                     onSelectAppearance={onSelectAppearance}
                     equalizerPreset={equalizerPresetName}
-                    onOpenEqualizer={() => {
-                      setEqualizerBackTab('settings');
-                      setActiveTab('equalizer');
-                    }}
+                    onOpenEqualizer={openEqualizerFromSettings}
                     onSelectAccent={onSelectAccent}
                     onToggleAmoled={onToggleAmoled}
                     isFullScreen={isFullScreen}
@@ -1977,10 +1979,7 @@ export function MuseApp({
                   isPlaying={isPlaying}
                   onPlaySong={playFromList}
                   onOpenRoute={openSearchResult}
-                  contentContainerStyle={[
-                    styles.libraryListContent,
-                    { paddingTop: 18 + insets.top, paddingBottom: dockHeight + dockLift + 16 },
-                  ]}
+                  contentContainerStyle={searchPageContent}
                 />
               </Animated.View>
             )}
