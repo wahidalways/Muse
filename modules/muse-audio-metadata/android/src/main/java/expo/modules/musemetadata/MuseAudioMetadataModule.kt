@@ -77,6 +77,12 @@ class MuseAudioMetadataModule : Module() {
   private var volumeObserver: ContentObserver? = null
   /** Headphones or Bluetooth audio came back. Registered only while JS listens. */
   private var deviceCallback: AudioDeviceCallback? = null
+  /**
+   * The launch's cover-cache trim (ArtworkCacheTrim.kt). Every cover read waits
+   * for it, so no file is deleted after its uri was handed out this session.
+   */
+  @Volatile
+  private var artworkTrim: Thread? = null
 
   override fun definition() = ModuleDefinition {
     Name("MuseAudioMetadata")
@@ -155,6 +161,12 @@ class MuseAudioMetadataModule : Module() {
       if (previous !is CrashRecorder) {
         Thread.setDefaultUncaughtExceptionHandler(CrashRecorder(crashFile(context), previous))
       }
+      // Off the main thread, from the start, so it is done before the first cover is asked for.
+      val artwork = File(context.cacheDir, "muse-artwork")
+      artworkTrim = Thread({
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+        runCatching { trimArtworkCache(artwork) }
+      }, "muse-artwork-trim").apply { start() }
     }
 
     // Many 90/120 Hz phones keep apps they do not know at 60 Hz, which halves
@@ -647,6 +659,7 @@ class MuseAudioMetadataModule : Module() {
 
   /** Saved covers live under cache/muse-artwork (Settings › Storage clears it); full-size ones in "full". */
   private fun artworkDirectory(cacheDir: File, child: String? = null): File {
+    artworkTrim?.join()
     val root = File(cacheDir, "muse-artwork")
     return (if (child == null) root else File(root, child)).apply { mkdirs() }
   }
