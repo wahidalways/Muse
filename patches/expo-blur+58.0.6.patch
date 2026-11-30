@@ -470,11 +470,14 @@ index 0000000..73d5859
 +    }
 +}
 diff --git a/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt b/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt
-index 213c076..cf1c5d5 100644
+index 213c076..a6de9b2 100644
 --- a/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt
 +++ b/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt
-@@ -8,7 +8,7 @@ import android.graphics.Path
+@@ -6,9 +6,10 @@ import android.graphics.Canvas
+ import android.graphics.Color
+ import android.graphics.Path
  import android.graphics.RectF
++import android.graphics.drawable.GradientDrawable
  import android.os.Build
  import android.util.TypedValue
 -import eightbitlab.com.blurview.BlurView
@@ -482,7 +485,7 @@ index 213c076..cf1c5d5 100644
  import expo.modules.blur.enums.BlurMethod
  import expo.modules.blur.enums.TintStyle
  import expo.modules.kotlin.AppContext
-@@ -39,7 +39,8 @@ class ExpoBlurView(context: Context, appContext: AppContext) : ExpoView(context,
+@@ -39,7 +40,8 @@ class ExpoBlurView(context: Context, appContext: AppContext) : ExpoView(context,
    private var borderRadii = FloatArray(8)
    private var needsClippingPathUpdate = true
  
@@ -492,16 +495,36 @@ index 213c076..cf1c5d5 100644
      it.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
      addView(it)
    }
-@@ -54,6 +55,8 @@ class ExpoBlurView(context: Context, appContext: AppContext) : ExpoView(context,
+@@ -54,9 +56,28 @@ class ExpoBlurView(context: Context, appContext: AppContext) : ExpoView(context,
        )
      }
      needsClippingPathUpdate = true
 +    // Muse patch: the blur draws these corners itself where it can, so it is not clipped every frame.
 +    blurView.setCornerRadii(borderRadii)
++    (background as? GradientDrawable)?.cornerRadii = borderRadii
      invalidate()
    }
  
-@@ -179,7 +182,8 @@ class ExpoBlurView(context: Context, appContext: AppContext) : ExpoView(context,
++  /**
++   * Muse patch: the tint this view paints as its background (before the blur
++   * target is known it is all there is, and it stays behind the blur after)
++   * is drawn in the view's rounded shape, since nothing clips it any more.
++   */
++  override fun setBackgroundColor(color: Int) {
++    background = if (color == Color.TRANSPARENT) {
++      null
++    } else {
++      GradientDrawable().apply {
++        setColor(color)
++        cornerRadii = borderRadii
++      }
++    }
++  }
++
+   fun setBlurTargetId(blurTargetId: Int?) {
+     if (blurTargetId == this.blurTargetId) {
+       return
+@@ -179,7 +200,8 @@ class ExpoBlurView(context: Context, appContext: AppContext) : ExpoView(context,
    }
  
    override fun draw(canvas: Canvas) {
