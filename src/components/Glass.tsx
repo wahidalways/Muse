@@ -1,4 +1,4 @@
-import { useContext, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { useContext, useSyncExternalStore, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { ThemeContext } from '../theme/theme';
@@ -13,6 +13,26 @@ const BLUR: Record<GlassStyle, number> = { frosted: 60, full: 100, solid: 0 };
 
 /** Room around the glass for its shadow in the rim layer (the deepest shadow reaches about 40 dp). */
 const SHADOW_ROOM = 64;
+
+/**
+ * The rim layer is switched on once Muse has settled after launch. Built on
+ * the first frame, it and the shaders it needs held that frame up (about
+ * 30 ms of render-thread work in a trace). Until then the rim is drawn
+ * directly, as before; the picture is the same either way.
+ */
+const RIM_LAYER_DELAY_MS = 2000;
+let rimLayersOn = false;
+const rimLayerListeners = new Set<() => void>();
+setTimeout(() => {
+  rimLayersOn = true;
+  rimLayerListeners.forEach((listener) => listener());
+}, RIM_LAYER_DELAY_MS);
+function subscribeRimLayers(listener: () => void) {
+  rimLayerListeners.add(listener);
+  return () => {
+    rimLayerListeners.delete(listener);
+  };
+}
 
 /**
  * Theme colors for glass. Kept out of styles.ts on purpose: its theme
@@ -104,6 +124,7 @@ export function Glass({
   children: ReactNode;
 }) {
   const glass = useGlassColors();
+  const rimLayer = useSyncExternalStore(subscribeRimLayers, () => rimLayersOn);
   const corners = {
     borderTopLeftRadius: seam === 'top' ? 0 : radius,
     borderTopRightRadius: seam === 'top' ? 0 : radius,
@@ -116,7 +137,7 @@ export function Glass({
     <View style={[glassStyles.shell, corners, { borderColor: 'transparent', borderTopWidth: topWidth }, style]}>
       <View
         pointerEvents="none"
-        renderToHardwareTextureAndroid
+        renderToHardwareTextureAndroid={rimLayer}
         style={[glassStyles.rimLayer, { top: -SHADOW_ROOM - topWidth }]}
       >
         <View
