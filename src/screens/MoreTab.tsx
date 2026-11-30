@@ -120,6 +120,10 @@ const BROWSE_KIND: Record<LibraryGroupView, GroupKind | 'folders'> = { albums: '
 type OwnOrder = { label: string; order: Record<SortDirection, string>; hint?: string };
 const LIST_SORT = 'list';
 
+/** The smart lists built from listening history; the rest ignore it. */
+const FROM_PLAYS = new Set<SmartListId>(['mostPlayed', 'recentlyPlayed']);
+const NO_PLAYS: ListeningEvent[] = [];
+
 const SMART: { id: SmartListId; title: string; hint: string; empty: string; icon: ControlIconName; own?: OwnOrder; skip?: LibrarySort }[] = [
   { id: 'favorites', icon: 'heart-outline', title: 'Favorites', hint: 'Songs you loved', empty: 'Tap the heart on any song to keep it here.' },
   {
@@ -243,7 +247,7 @@ type Shared = {
   contentContainerStyle: StyleProp<ViewStyle>;
 };
 
-export function MoreTab({
+function MoreTabBase({
   stack,
   onPush,
   onPop,
@@ -651,10 +655,20 @@ function CollectionsHome({
     return ['new', ...(needle ? sorted.filter((item) => item.playlist.name.toLowerCase().includes(needle)) : sorted)];
   }, [all, query, shown, sorted]);
   const hidden = all ? 0 : behind.length;
-  // Recomputed when songs, plays, ratings or favorites change; not on play/pause.
+  // Recomputed when songs, ratings or favorites change; the two lists built
+  // from plays also on each new play. The others keep their arrays, so their
+  // tiles skip that render.
+  const steadySmart = useMemo(
+    () => new Map(SMART.filter((info) => !FROM_PLAYS.has(info.id)).map((info) => [info.id, smartList(info.id, tracks, NO_PLAYS, ratings, favorites).tracks])),
+    [favorites, ratings, tracks],
+  );
   const smart = useMemo(
-    () => SMART.map((info) => ({ info, tracks: smartList(info.id, tracks, history, ratings, favorites).tracks })),
-    [favorites, history, ratings, tracks],
+    () =>
+      SMART.map((info) => ({
+        info,
+        tracks: steadySmart.get(info.id) ?? smartList(info.id, tracks, history, ratings, favorites).tracks,
+      })),
+    [favorites, history, ratings, steadySmart, tracks],
   );
   const libraryTabs = usePreferences().libraryTabs;
   const browse = useMemo(() => {
@@ -1394,3 +1408,6 @@ function PlaylistPage({
     </>
   );
 }
+
+// Skips renders when its props are unchanged (the app re-renders on every play, pause and song change).
+export const MoreTab = memo(MoreTabBase);

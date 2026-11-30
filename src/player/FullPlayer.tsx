@@ -47,7 +47,6 @@ import { coverColor, useSongCover } from '../library/covers';
 import { tintTones, type CoverColor } from '../theme/dynamicAccent';
 import { HoldToView } from '../components/HoldToView';
 import { openCoverViewer } from '../components/CoverSheets';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { ThemeContext } from '../theme/theme';
 import { usePreferences, type PlayerSkin } from '../settings/preferences';
 import { groupKeyFor } from '../library/browse';
@@ -98,6 +97,16 @@ const MINIMAL_FONT_SCALE = 1.3;
 const VINYL_SHARE = 0.92;
 /** The top row's cover in Lyrics and Up Next. */
 const THUMB = 56;
+
+/**
+ * The sheet's top edge: the mini card's top at 0, the screen top at 1. At
+ * module scope, so the morph's animated styles keep the same worklet across
+ * renders (a new one each render rebuilt them, mid-morph included).
+ */
+function sheetTop(open: number, transition: PlayerTransition, windowHeight: number) {
+  'worklet';
+  return interpolate(open, [0, 1], [sheetTravel(transition, windowHeight), 0], Extrapolation.EXTEND);
+}
 
 type PlayerMode = 'cover' | 'lyrics' | 'queue';
 
@@ -327,17 +336,6 @@ export const FullPlayer = memo(function FullPlayer({
     },
   });
 
-  /** The sheet's top edge: the mini card's top at 0, the screen top at 1. */
-  const sheetTop = (open: number) => {
-    'worklet';
-    return interpolate(
-      open,
-      [0, 1],
-      [sheetTravel(transition, windowHeight), 0],
-      Extrapolation.EXTEND,
-    );
-  };
-
   const rootStyle = useAnimatedStyle(() => ({
     // Fully closed draws nothing, so the hidden player costs no frames.
     opacity: progress.get() > 0.001 ? 1 : 0,
@@ -361,7 +359,7 @@ export const FullPlayer = memo(function FullPlayer({
     return {
       opacity: interpolate(open, [0, 0.25], [0, 1], Extrapolation.CLAMP),
       transform: [
-        { translateY: sheetTop(open) },
+        { translateY: sheetTop(open, transition, windowHeight) },
         { translateX: interpolate(open, [0, 1], [startShift, 0], Extrapolation.CLAMP) },
         { scaleX },
       ],
@@ -370,7 +368,7 @@ export const FullPlayer = memo(function FullPlayer({
   // The controls ride the sheet and fade in once it is mostly open.
   const contentStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.get(), [0.45, 0.95], [0, 1], Extrapolation.CLAMP),
-    transform: [{ translateY: sheetTop(progress.get()) }],
+    transform: [{ translateY: sheetTop(progress.get(), transition, windowHeight) }],
   }));
 
   // Where the big picture and the top row's cover rest, measured against the
@@ -597,7 +595,7 @@ export const FullPlayer = memo(function FullPlayer({
     const origin = transition.origin.get();
     const hasMini = mini.width > 0;
     const heroCx = hero.x + hero.size / 2;
-    const heroCy = hero.y + hero.size / 2 + sheetTop(open);
+    const heroCy = hero.y + hero.size / 2 + sheetTop(open, transition, windowHeight);
     const landScale = (hero.size / artworkSize) * artworkScale.get();
     // Without a mini player on screen, it simply rides up with the sheet.
     const fromCx = hasMini ? mini.x - origin.x + mini.width / 2 : heroCx;
@@ -857,17 +855,13 @@ export const FullPlayer = memo(function FullPlayer({
       >
         {tint && (
           // Two tones from the cover's colour, drawn once per song.
-          <Animated.View key={`${tint[0]}${tint[1]}`} entering={TINT_CHANGE} style={StyleSheet.absoluteFill}>
-            <Svg width="100%" height="100%">
-              <Defs>
-                <LinearGradient id="coverTint" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0" stopColor={tint[0]} />
-                  <Stop offset="1" stopColor={tint[1]} />
-                </LinearGradient>
-              </Defs>
-              <Rect x="0" y="0" width="100%" height="100%" fill="url(#coverTint)" />
-            </Svg>
-          </Animated.View>
+          // Drawn by Android's gradient shader on the GPU: as an SVG it was a
+          // full-screen bitmap (about 10 MB) painted on the UI thread per tint.
+          <Animated.View
+            key={`${tint[0]}${tint[1]}`}
+            entering={TINT_CHANGE}
+            style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(to bottom, ${tint[0]}, ${tint[1]})` }]}
+          />
         )}
       </Animated.View>
       <Animated.View

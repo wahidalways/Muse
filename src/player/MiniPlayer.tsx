@@ -232,7 +232,8 @@ export function MiniProgressLine({
   live?: boolean;
 }) {
   const styles = useAppStyles();
-  const { currentTime, duration } = usePlaybackProgress();
+  // Not live: covered by the full player (hidden from screen readers then) or folded away.
+  const { currentTime, duration } = usePlaybackProgress(live !== false);
   const length = duration > 0 ? duration : fallbackDuration;
   const elapsed = Math.min(currentTime, length);
   const left = Math.max(0, length - elapsed);

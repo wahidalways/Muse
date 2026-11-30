@@ -1,6 +1,6 @@
 # Third-party notices
 
-Muse plays APE, WavPack and Apple Lossless files with decoders translated to Kotlin from the open-source projects below. Their licenses ask that these notices travel with Muse.
+Muse plays APE, WavPack and Apple Lossless files with decoders translated to Kotlin from the open-source projects below, and its glass bars use a changed part of BlurView. Their licenses ask that these notices travel with Muse.
 
 ## Monkey's Audio (APE)
 https://monkeysaudio.com
@@ -37,6 +37,16 @@ https://github.com/macosforge/alac
 Muse's AlacDecoder.kt is a modified Kotlin translation of ALACDecoder.cpp, ag_dec.c, dp_dec.c and matrix_dec.c.
 
 Copyright (c) 2011 Apple Inc. All rights reserved.
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.
+
+## BlurView
+https://github.com/Dimezis/BlurView
+Muse's CroppedBlurView.java and CroppedRenderNodeBlurController.java are changed from BlurView 3.1.0, so the glass bars blur only the part of the screen behind them.
+
+Copyright 2025 Dmytro Saviuk
 
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 

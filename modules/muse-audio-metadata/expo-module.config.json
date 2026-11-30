@@ -6,7 +6,8 @@
     "modules": [
       "expo.modules.musemetadata.MuseAudioMetadataModule",
       "expo.modules.musemetadata.MuseAudioEffectsModule",
-      "expo.modules.musemetadata.MuseFilesModule"
+      "expo.modules.musemetadata.MuseFilesModule",
+      "expo.modules.musemetadata.MuseViewsModule"
     ]
   }
 }

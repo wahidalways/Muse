@@ -1,6 +1,7 @@
+import { AppState } from 'react-native';
 import { getArtworkFile, getCoverThumb, getFullCover, getLockScreenCover } from '../../modules/muse-audio-metadata';
 import { generatedArtFor, generatedArtName } from '../components/AlbumArtwork';
-import { museArtFile } from '../components/MuseArtCapture';
+import { museArtFile, savedMuseArtFile } from '../components/MuseArtCapture';
 import { getSongCover } from '../library/covers';
 import { getPreferences } from '../settings/preferences';
 import type { MusicTrack } from '../types';
@@ -22,7 +23,14 @@ export function lockScreenCoverKey(track: MusicTrack): string {
 export async function lockScreenArtwork(track: MusicTrack): Promise<string | null> {
   const cover = getSongCover(track.id);
   const { artworkStyle, bestFileCover, artSet } = getPreferences();
-  const museArt = () => museArtFile(`${artSet}:${generatedArtName(track)}`, generatedArtFor(track, artSet));
+  const artKey = `${artSet}:${generatedArtName(track)}`;
+  // Drawing Muse art waits for a frame and a timer, and both stop while Muse
+  // is in the background: then only a picture already made is used, so the
+  // title is not held back. The picture follows when Muse comes back.
+  const museArt = () =>
+    AppState.currentState === 'active'
+      ? museArtFile(artKey, generatedArtFor(track, artSet))
+      : Promise.resolve(savedMuseArtFile(artKey));
   if (artworkStyle === 'generated' || cover?.kind === 'muse') {
     return museArt();
   }

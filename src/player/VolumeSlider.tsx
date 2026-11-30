@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -23,7 +23,7 @@ export function canShowVolumeSlider(): boolean {
  * The phone's media volume: the same one the volume buttons move, so each
  * follows the other. Hidden where it cannot be read (Expo Go).
  */
-export function VolumeSlider({ active = true }: { active?: boolean }) {
+function VolumeSliderBase({ active = true }: { active?: boolean }) {
   const styles = useAppStyles();
   const [initial] = useState(getMediaVolume);
   const [percent, setPercent] = useState(Math.round((initial ?? 0) * 100));
@@ -115,3 +115,6 @@ export function VolumeSlider({ active = true }: { active?: boolean }) {
     </View>
   );
 }
+
+// Skips the full player's renders (song details, lyrics, tint) when its own props did not change.
+export const VolumeSlider = memo(VolumeSliderBase);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
@@ -12,7 +12,7 @@ export { indexLetter, letterPositions } from '../library/alphabet';
  * there; a big bubble shows the letter under the finger. Only letters the
  * list has are shown, so every one lands somewhere.
  */
-export function AlphabetIndex({
+function AlphabetIndexBase({
   positions,
   onJump,
   top,
@@ -108,3 +108,6 @@ export function AlphabetIndex({
     </View>
   );
 }
+
+// Skips renders when its props are unchanged (the app re-renders on every play, pause and song change).
+export const AlphabetIndex = memo(AlphabetIndexBase);

@@ -1,5 +1,6 @@
 import { File } from 'expo-file-system';
 import { useEffect, useMemo } from 'react';
+import { AppState } from 'react-native';
 import { requestWidgetUpdate } from 'react-native-android-widget';
 
 import { getCoverThumb, getWidgetCover } from '../../modules/muse-audio-metadata';
@@ -82,7 +83,7 @@ export function WidgetSync({
 
   useEffect(() => {
     let isActive = true;
-    const timer = setTimeout(() => {
+    const update = () => {
       void (async () => {
         const state: WidgetState = {
           hasTrack: track !== null,
@@ -106,7 +107,16 @@ export function WidgetSync({
           requestWidgetUpdate({ widgetName: name, renderWidget: (info) => renderMuseWidget(name, state, info, true) }).catch(() => undefined);
         }
       })();
-    }, SETTLE_MS);
+    };
+    // Timers stop while Muse is in the background (screen off, another app in
+    // front), so songs changing there update the widgets at once.
+    if (AppState.currentState !== 'active') {
+      update();
+      return () => {
+        isActive = false;
+      };
+    }
+    const timer = setTimeout(update, SETTLE_MS);
     return () => {
       isActive = false;
       clearTimeout(timer);

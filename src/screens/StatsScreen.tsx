@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { memo, useDeferredValue, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 // The gesture library's ScrollView claims sideways drags before the tab swipe.
@@ -43,7 +43,7 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const CALENDAR_WEEKS = 18;
 const SWAP = FadeIn.duration(220).easing(EASE_OUT);
 
-export function StatsScreen({
+function StatsScreenBase({
   history: liveHistory,
   historyLoaded,
   historyError,
@@ -595,3 +595,6 @@ export function StatsScreen({
     </View>
   );
 }
+
+// Skips renders when its props are unchanged (the app re-renders on every play, pause and song change).
+export const StatsScreen = memo(StatsScreenBase);

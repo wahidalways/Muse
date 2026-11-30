@@ -79,6 +79,7 @@
       ],
       "./plugins/withAppIcons",
       "./plugins/withoutGifWebp",
+      "./plugins/withProfileable",
       [
         "react-native-android-widget",
         {

@@ -28,7 +28,7 @@ import {
 } from '../src/library/search.ts';
 import { formatAudioDetails, formatBytes, formatPlayCount, formatSleepTimer } from '../src/utils/format.ts';
 import { accentForCover, tintTones } from '../src/theme/dynamicAccent.ts';
-import { withQueued } from '../src/playback/queueOrder.ts';
+import { savedSpot, withQueued } from '../src/playback/queueOrder.ts';
 import { minimalLabels, minimalTitleSize } from '../src/player/minimalType.ts';
 import { cleanWords, coverQuery, mergeCovers, parseApple, parseDeezer, rankCovers, scoreCover, splitArtistTitle } from '../src/library/coverSearch.ts';
 import { ringPath } from '../src/components/ringPath.ts';
@@ -312,6 +312,37 @@ assert.deepEqual(matchRanges('Beyoncé', ['beyonce']), [[0, 7]]);
 assert.deepEqual(matchRanges('Love On Top', ['on', 'love']), [[0, 4], [5, 7]]);
 assert.deepEqual(matchRanges('Heart', ['ar']), [], 'same word-start rule as matching');
 assert.deepEqual(matchRanges('Glove', ['love', 'ove']), [[1, 5]], 'overlaps merge');
+{
+  // The ASCII shortcut must give exactly what the full per-character folding gives.
+  const slowNormalize = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase().trim();
+  const slowFold = (text) => {
+    let folded = '';
+    const origin = [];
+    for (let index = 0; index < text.length; ) {
+      const character = String.fromCodePoint(text.codePointAt(index));
+      for (const piece of character.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()) {
+        folded += piece;
+        for (let unit = 0; unit < piece.length; unit += 1) origin.push(index);
+      }
+      index += character.length;
+    }
+    return { folded, origin };
+  };
+  const pieces = ['Love', ' On ', 'TOP', '-', 'drake', '(Deluxe)', '  ', 'mp3', 'AR', 'heart', '2 AM', 'I', 'x'];
+  let seed = 7;
+  const next = () => (seed = (seed * 48271) % 2147483647);
+  for (let round = 0; round < 3000; round += 1) {
+    const text = Array.from({ length: 1 + (next() % 6) }, () => pieces[next() % pieces.length]).join('');
+    assert.equal(normalizeSearch(text), slowNormalize(text), text);
+    const { folded, origin } = slowFold(text);
+    assert.equal(folded, text.toLocaleLowerCase(), 'ASCII folds in place');
+    assert.ok(origin.every((from, at) => from === at), 'ASCII keeps every index');
+  }
+  // Non-ASCII still takes the full path.
+  assert.equal(normalizeSearch(' Beyoncé Ünïcode '), 'beyonce unicode');
+  assert.deepEqual(matchRanges('Café Lumière', ['lumiere']), [[5, 12]]);
+  assert.deepEqual(matchRanges('Mix Love', ['love']), [[4, 8]]);
+}
 
 // The index skips the folder path and file extension.
 const indexedTrack = {
@@ -503,6 +534,15 @@ console.log('stats checks passed');
   assert.equal(ids(withQueued(queue, 1, [t('c')], 'end')), 'abdec');
   assert.equal(ids(withQueued(queue, 3, [t('a')], 'next')), 'abcdae', 'played songs are not moved');
   assert.equal(ids(withQueued(queue, 4, [t('x'), t('y')], 'next')), 'abcdexy');
+}
+// Restore: the queue is saved only when it changes, the position key on every song.
+{
+  const state = { trackIds: ['a', 'b', 'c', 'b'], currentTrackId: 'a', queueIndex: 0, position: 5 };
+  assert.deepEqual(savedSpot(state, { currentTrackId: 'a', queueIndex: 0, position: 42 }), { currentTrackId: 'a', queueIndex: 0, position: 42 }, 'same song: its position');
+  assert.deepEqual(savedSpot(state, { currentTrackId: 'b', queueIndex: 3, position: 7 }), { currentTrackId: 'b', queueIndex: 3, position: 7 }, 'a later song in the same queue, at its own spot');
+  assert.deepEqual(savedSpot(state, { currentTrackId: 'x', queueIndex: 1, position: 7 }), { currentTrackId: 'a', queueIndex: 0, position: 5 }, 'not this queue: the saved queue wins');
+  assert.deepEqual(savedSpot(state, { currentTrackId: 'b', queueIndex: 9, position: 7 }), { currentTrackId: 'a', queueIndex: 0, position: 5 }, 'out of range');
+  assert.deepEqual(savedSpot(state, null), { currentTrackId: 'a', queueIndex: 0, position: 5 }, 'no position key');
 }
 console.log('queue order checks passed');
 

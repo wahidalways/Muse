@@ -1,0 +1,553 @@
+diff --git a/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedBlurView.java b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedBlurView.java
+new file mode 100644
+index 0000000..cc3ee2d
+--- /dev/null
++++ b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedBlurView.java
+@@ -0,0 +1,62 @@
++/*
++ * Muse (2026), an addition to BlurView 3.1.0 (Copyright 2025 Dmytro Saviuk, Apache License 2.0).
++ * A BlurView that, on Android 12 and newer, blurs only the band of the
++ * target behind it (CroppedRenderNodeBlurController). Older Android keeps the
++ * library's own software path. Lives in the library's package to reach its
++ * package-private parts.
++ */
++package eightbitlab.com.blurview;
++
++import android.annotation.SuppressLint;
++import android.content.Context;
++
++import androidx.annotation.ColorInt;
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++public class CroppedBlurView extends BlurView {
++    @ColorInt
++    private int overlay = PreDrawBlurController.TRANSPARENT;
++    @Nullable
++    private float[] cornerRadii;
++
++    public CroppedBlurView(Context context) {
++        super(context);
++    }
++
++    @SuppressLint("NewApi")
++    @Override
++    public BlurViewFacade setupWith(@NonNull BlurTarget target, BlurAlgorithm algorithm, float scaleFactor, boolean applyNoise) {
++        if (!BlurTarget.canUseHardwareRendering) {
++            return super.setupWith(target, algorithm, scaleFactor, applyNoise);
++        }
++        blurController.destroy();
++        CroppedRenderNodeBlurController controller = new CroppedRenderNodeBlurController(this, target, overlay, scaleFactor, applyNoise);
++        controller.setCornerRadii(cornerRadii);
++        blurController = controller;
++        return blurController;
++    }
++
++    /**
++     * Rounded corners in px (8 values). Drawn by the blur itself where it can
++     * (shapesItself), so nothing has to clip it.
++     */
++    @SuppressLint("NewApi")
++    public void setCornerRadii(@Nullable float[] radii) {
++        cornerRadii = radii;
++        if (blurController instanceof CroppedRenderNodeBlurController) {
++            ((CroppedRenderNodeBlurController) blurController).setCornerRadii(radii);
++        }
++    }
++
++    /** True when the blur draws its own rounded corners (Android 12+), so a clip is not needed. */
++    public boolean shapesItself() {
++        return blurController instanceof CroppedRenderNodeBlurController;
++    }
++
++    @Override
++    public BlurViewFacade setOverlayColor(@ColorInt int overlayColor) {
++        overlay = overlayColor;
++        return super.setOverlayColor(overlayColor);
++    }
++}
+diff --git a/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java
+new file mode 100644
+index 0000000..73d5859
+--- /dev/null
++++ b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java
+@@ -0,0 +1,397 @@
++/*
++ * BlurView, Copyright 2025 Dmytro Saviuk (github.com/Dimezis/BlurView), Apache License 2.0.
++ * Changed for Muse (2026): a copy of RenderNodeBlurController from BlurView
++ * 3.1.0 that blurs only the band of the target behind the BlurView (full
++ * width, plus a margin above and below wider than the blur reaches) instead
++ * of the whole target. The pixels inside the BlurView are the same; the layer
++ * is a fraction of the screen, so far less is redrawn and blurred per frame.
++ * When the view moves out of its band between draws (a slide, a fold), the
++ * band moves with it before the frame is drawn.
++ *
++ * With corner radii (setCornerRadii), the blurred layer is cut to the rounded
++ * shape inside its own effect, by an alpha mask drawn once per size, and the
++ * noise and tint are drawn as the same rounded shape. Nothing has to clip the
++ * layer, so no clip mask is rasterised again on every frame.
++ */
++package eightbitlab.com.blurview;
++
++import android.graphics.Bitmap;
++import android.graphics.BitmapFactory;
++import android.graphics.BitmapShader;
++import android.graphics.BlendMode;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Matrix;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.PorterDuff;
++import android.graphics.PorterDuffXfermode;
++import android.graphics.RecordingCanvas;
++import android.graphics.RectF;
++import android.graphics.RenderEffect;
++import android.graphics.RenderNode;
++import android.graphics.Shader;
++import android.graphics.drawable.Drawable;
++import android.os.Build;
++import android.util.Log;
++import android.view.ViewTreeObserver;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.annotation.RequiresApi;
++
++import eightbitlab.com.blurview.SizeScaler.Size;
++
++@RequiresApi(api = Build.VERSION_CODES.S)
++public class CroppedRenderNodeBlurController implements BlurController {
++    /**
++     * The crop starts on this grid, counted from the target's top left, so the
++     * blur's own downsampling lines up exactly as it does for the whole target.
++     */
++    private static final int CROP_GRID = 64;
++
++    private final int[] targetLocation = new int[2];
++    private final int[] blurViewLocation = new int[2];
++
++    private final BlurView blurView;
++    private final BlurTarget target;
++    private final RenderNode blurNode = new RenderNode("BlurView node");
++    private final float scaleFactor;
++    private final boolean applyNoise;
++
++    private Drawable frameClearDrawable;
++    private int overlayColor;
++    private float blurRadius = 1f;
++    private boolean enabled = true;
++    /** The band of the target that is blurred, in the target's coordinates. */
++    private final int cropLeft = 0;
++    private int cropTop = -1;
++    private int cropBottom = -1;
++    private int cropWidth = -1;
++
++    /** Corner radii in px (8 values, as Path.addRoundRect takes them), or null for a square view. */
++    @Nullable
++    private float[] cornerRadii;
++    private final Path shapePath = new Path();
++    private final RectF shapeRect = new RectF();
++    private final Paint overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++    @Nullable
++    private Bitmap shapeMask;
++    private int shapeWidth = -1;
++    private int shapeHeight = -1;
++    /** Where the view sits in the band, as last given to the mask (it must follow the view). */
++    private int maskX = Integer.MIN_VALUE;
++    private int maskY = Integer.MIN_VALUE;
++    @Nullable
++    private static Paint shapedNoisePaint;
++
++    // Potentially cached stuff from the slow software path
++    @Nullable
++    private Bitmap cachedBitmap;
++    @Nullable
++    private RenderScriptBlur fallbackBlur;
++
++    private final ViewTreeObserver.OnPreDrawListener drawListener = () -> {
++        saveOnScreenLocation();
++        if (enabled && placeCrop()) {
++            drawSnapshot();
++        }
++        updateRenderNodeProperties();
++        return true;
++    };
++
++    public CroppedRenderNodeBlurController(@NonNull BlurView blurView, @NonNull BlurTarget target, int overlayColor, float scaleFactor, boolean applyNoise) {
++        this.blurView = blurView;
++        this.overlayColor = overlayColor;
++        this.target = target;
++        this.scaleFactor = scaleFactor;
++        this.applyNoise = applyNoise;
++        blurView.setWillNotDraw(false);
++        blurView.getViewTreeObserver().addOnPreDrawListener(drawListener);
++    }
++
++    @Override
++    public boolean draw(Canvas canvas) {
++        if (!enabled) {
++            return true;
++        }
++        saveOnScreenLocation();
++
++        if (canvas.isHardwareAccelerated()) {
++            hardwarePath(canvas);
++        } else {
++            softwarePath(canvas);
++        }
++        return true;
++    }
++
++    private void hardwarePath(Canvas canvas) {
++        placeCrop();
++        boolean shaped = updateShape();
++        updateRenderNodeProperties();
++        drawSnapshot();
++
++        canvas.drawRenderNode(blurNode);
++        if (applyNoise) {
++            if (shaped) {
++                canvas.drawPath(shapePath, noisePaint(blurView));
++            } else {
++                Noise.apply(canvas, blurView.getContext(), blurView.getWidth(), blurView.getHeight());
++            }
++        }
++        if (overlayColor != Color.TRANSPARENT) {
++            if (shaped) {
++                overlayPaint.setColor(overlayColor);
++                canvas.drawPath(shapePath, overlayPaint);
++            } else {
++                canvas.drawColor(overlayColor);
++            }
++        }
++    }
++
++    /** Rounded corners for the blur, in px (8 values), or null for square. */
++    public void setCornerRadii(@Nullable float[] radii) {
++        boolean rounded = false;
++        if (radii != null) {
++            for (float radius : radii) {
++                rounded |= radius > 0f;
++            }
++        }
++        cornerRadii = rounded ? radii.clone() : null;
++        shapeWidth = -1;
++        blurView.invalidate();
++    }
++
++    /**
++     * Makes the rounded shape (a path, and an anti-aliased alpha mask for the
++     * blur's effect) when the size or radii change. False when square.
++     */
++    private boolean updateShape() {
++        int width = blurView.getWidth();
++        int height = blurView.getHeight();
++        if (cornerRadii == null || width <= 0 || height <= 0) {
++            if (shapeMask != null) {
++                shapeMask = null;
++                maskX = Integer.MIN_VALUE;
++            }
++            return false;
++        }
++        if (width == shapeWidth && height == shapeHeight && shapeMask != null) {
++            return true;
++        }
++        shapeWidth = width;
++        shapeHeight = height;
++        shapeRect.set(0, 0, width, height);
++        shapePath.reset();
++        shapePath.addRoundRect(shapeRect, cornerRadii, Path.Direction.CW);
++        Bitmap mask = Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8);
++        new Canvas(mask).drawPath(shapePath, new Paint(Paint.ANTI_ALIAS_FLAG));
++        shapeMask = mask;
++        maskX = Integer.MIN_VALUE;
++        return true;
++    }
++
++    /** Noise.apply's paint, for drawing the noise in the rounded shape instead of the whole rect. */
++    private static Paint noisePaint(BlurView view) {
++        if (shapedNoisePaint == null) {
++            Bitmap source = BitmapFactory.decodeResource(view.getResources(), com.eightbitlab.blurview.R.drawable.blue_noise);
++            Bitmap alphaBitmap = Bitmap.createBitmap(source.getWidth(), source.getHeight(), Bitmap.Config.ARGB_8888);
++            Paint alpha = new Paint();
++            alpha.setAlpha(38); // 15% opacity, as Noise
++            new Canvas(alphaBitmap).drawBitmap(source, 0, 0, alpha);
++            Paint paint = new Paint();
++            paint.setAntiAlias(true);
++            paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
++            paint.setShader(new BitmapShader(alphaBitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
++            shapedNoisePaint = paint;
++        }
++        return shapedNoisePaint;
++    }
++
++    /**
++     * Places the band the blur reads: the full width of the target, from a
++     * margin above this view to a margin below it. The margin is wider than
++     * the blur reaches (Android turns a radius r into a gaussian whose kernel
++     * ends near 1.73r + 1.5), and the band is clamped to the target, so its
++     * edges get the same clamped treatment as the whole target did. The band
++     * only moves when the view leaves it, and then in CROP_GRID steps.
++     *
++     * @return true when the band changed and the snapshot must be recorded again.
++     */
++    private boolean placeCrop() {
++        int margin = (int) Math.ceil(blurRadius * scaleFactor * 2) + 4;
++        int top = getTop();
++        int needTop = Math.max(0, top - margin);
++        int needBottom = Math.min(target.getHeight(), top + blurView.getHeight() + margin);
++        int width = target.getWidth();
++        if (width == cropWidth && cropTop >= 0 && cropTop <= needTop && cropBottom >= needBottom) {
++            return false;
++        }
++        cropTop = Math.max(0, Math.floorDiv(needTop, CROP_GRID) * CROP_GRID);
++        // One grid step of slack below, so a slow slide does not move the band every frame.
++        cropBottom = Math.min(target.getHeight(), needBottom + CROP_GRID);
++        cropWidth = width;
++        blurNode.setPosition(0, 0, Math.max(1, width), Math.max(1, cropBottom - cropTop));
++        return true;
++    }
++
++    private void updateRenderNodeProperties() {
++        // The node's top left is the crop's top left; this view sits (left, top) into the target.
++        float layoutTranslationX = cropLeft - getLeft();
++        float layoutTranslationY = cropTop - getTop();
++
++        blurNode.setPivotX(blurView.getWidth() / 2f - layoutTranslationX);
++        blurNode.setPivotY(blurView.getHeight() / 2f - layoutTranslationY);
++        blurNode.setTranslationX(layoutTranslationX);
++        blurNode.setTranslationY(layoutTranslationY);
++        // The mask sits at the view's place in the band: follow it when it moves.
++        if (shapeMask != null && (getLeft() - cropLeft != maskX || getTop() - cropTop != maskY)) {
++            applyBlur();
++        }
++    }
++
++    private void drawSnapshot() {
++        RecordingCanvas recordingCanvas = blurNode.beginRecording();
++        recordingCanvas.translate(-cropLeft, -cropTop);
++        if (frameClearDrawable != null) {
++            frameClearDrawable.draw(recordingCanvas);
++        }
++        recordingCanvas.drawRenderNode(target.renderNode);
++        applyBlur();
++        blurNode.endRecording();
++    }
++
++    private void softwarePath(Canvas canvas) {
++        SizeScaler sizeScaler = new SizeScaler(scaleFactor);
++        Size original = new Size(blurView.getWidth(), blurView.getHeight());
++        Size scaled = sizeScaler.scale(original);
++        if (cachedBitmap == null || cachedBitmap.getWidth() != scaled.width || cachedBitmap.getHeight() != scaled.height) {
++            cachedBitmap = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888);
++        }
++        Canvas softwareCanvas = new Canvas(cachedBitmap);
++
++        softwareCanvas.save();
++        setupCanvasMatrix(softwareCanvas, original, scaled);
++        if (frameClearDrawable != null) {
++            frameClearDrawable.draw(canvas);
++        }
++        try {
++            target.draw(softwareCanvas);
++        } catch (Exception e) {
++            Log.e("BlurView", "Error during snapshot capturing", e);
++        }
++        softwareCanvas.restore();
++
++        if (fallbackBlur == null) {
++            fallbackBlur = new RenderScriptBlur(blurView.getContext());
++        }
++        fallbackBlur.blur(cachedBitmap, blurRadius);
++
++        canvas.save();
++        canvas.scale((float) original.width / scaled.width, (float) original.height / scaled.height);
++        fallbackBlur.render(canvas, cachedBitmap);
++        canvas.restore();
++        if (applyNoise) {
++            Noise.apply(canvas, blurView.getContext(), blurView.getWidth(), blurView.getHeight());
++        }
++        if (overlayColor != Color.TRANSPARENT) {
++            canvas.drawColor(overlayColor);
++        }
++    }
++
++    private void setupCanvasMatrix(Canvas canvas, Size targetSize, Size scaledSize) {
++        float scaleFactorH = (float) targetSize.height / scaledSize.height;
++        float scaleFactorW = (float) targetSize.width / scaledSize.width;
++
++        float scaledLeftPosition = -getLeft() / scaleFactorW;
++        float scaledTopPosition = -getTop() / scaleFactorH;
++
++        canvas.translate(scaledLeftPosition, scaledTopPosition);
++        canvas.scale(1 / scaleFactorW, 1 / scaleFactorH);
++    }
++
++    private int getTop() {
++        return blurViewLocation[1] - targetLocation[1];
++    }
++
++    private int getLeft() {
++        return blurViewLocation[0] - targetLocation[0];
++    }
++
++    @Override
++    public void updateBlurViewSize() {
++        // No-op, the size is updated in draw method, it's cheap and not called frequently
++    }
++
++    @Override
++    public void destroy() {
++        blurView.getViewTreeObserver().removeOnPreDrawListener(drawListener);
++        blurNode.discardDisplayList();
++        if (fallbackBlur != null) {
++            fallbackBlur.destroy();
++            fallbackBlur = null;
++        }
++    }
++
++    @Override
++    public BlurViewFacade setBlurEnabled(boolean enabled) {
++        this.enabled = enabled;
++        blurView.invalidate();
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setBlurAutoUpdate(boolean enabled) {
++        blurView.getViewTreeObserver().removeOnPreDrawListener(drawListener);
++        if (enabled) {
++            blurView.getViewTreeObserver().addOnPreDrawListener(drawListener);
++        }
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setFrameClearDrawable(@Nullable Drawable frameClearDrawable) {
++        this.frameClearDrawable = frameClearDrawable;
++        return this;
++    }
++
++    @Override
++    public BlurViewFacade setBlurRadius(float radius) {
++        this.blurRadius = radius;
++        applyBlur();
++        return this;
++    }
++
++    private void applyBlur() {
++        // scaleFactor is only used to increase the blur radius
++        // because RenderEffect already scales down the snapshot when needed.
++        float realBlurRadius = blurRadius * scaleFactor;
++        RenderEffect blur = RenderEffect.createBlurEffect(realBlurRadius, realBlurRadius, Shader.TileMode.CLAMP);
++        Bitmap mask = shapeMask;
++        if (mask != null) {
++            // Keeps the blurred content only inside the rounded shape (after the blur, so the edge stays sharp).
++            maskX = getLeft() - cropLeft;
++            maskY = getTop() - cropTop;
++            BitmapShader shape = new BitmapShader(mask, Shader.TileMode.DECAL, Shader.TileMode.DECAL);
++            Matrix place = new Matrix();
++            place.setTranslate(maskX, maskY);
++            shape.setLocalMatrix(place);
++            blur = RenderEffect.createBlendModeEffect(RenderEffect.createShaderEffect(shape), blur, BlendMode.SRC_IN);
++        }
++        blurNode.setRenderEffect(blur);
++    }
++
++    @Override
++    public BlurViewFacade setOverlayColor(int overlayColor) {
++        if (this.overlayColor != overlayColor) {
++            this.overlayColor = overlayColor;
++            blurView.invalidate();
++        }
++        return this;
++    }
++
++    private void saveOnScreenLocation() {
++        target.getLocationOnScreen(targetLocation);
++        blurView.getLocationOnScreen(blurViewLocation);
++    }
++}
+diff --git a/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt b/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt
+index 213c076..a6de9b2 100644
+--- a/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt
++++ b/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt
+@@ -6,9 +6,10 @@ import android.graphics.Canvas
+ import android.graphics.Color
+ import android.graphics.Path
+ import android.graphics.RectF
++import android.graphics.drawable.GradientDrawable
+ import android.os.Build
+ import android.util.TypedValue
+-import eightbitlab.com.blurview.BlurView
++import eightbitlab.com.blurview.CroppedBlurView
+ import expo.modules.blur.enums.BlurMethod
+ import expo.modules.blur.enums.TintStyle
+ import expo.modules.kotlin.AppContext
+@@ -39,7 +40,8 @@ class ExpoBlurView(context: Context, appContext: AppContext) : ExpoView(context,
+   private var borderRadii = FloatArray(8)
+   private var needsClippingPathUpdate = true
+ 
+-  private val blurView = BlurView(context).also {
++  // Muse patch: blurs only the band behind the view (see CroppedRenderNodeBlurController).
++  private val blurView = CroppedBlurView(context).also {
+     it.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+     addView(it)
+   }
+@@ -54,9 +56,28 @@ class ExpoBlurView(context: Context, appContext: AppContext) : ExpoView(context,
+       )
+     }
+     needsClippingPathUpdate = true
++    // Muse patch: the blur draws these corners itself where it can, so it is not clipped every frame.
++    blurView.setCornerRadii(borderRadii)
++    (background as? GradientDrawable)?.cornerRadii = borderRadii
+     invalidate()
+   }
+ 
++  /**
++   * Muse patch: the tint this view paints as its background (before the blur
++   * target is known it is all there is, and it stays behind the blur after)
++   * is drawn in the view's rounded shape, since nothing clips it any more.
++   */
++  override fun setBackgroundColor(color: Int) {
++    background = if (color == Color.TRANSPARENT) {
++      null
++    } else {
++      GradientDrawable().apply {
++        setColor(color)
++        cornerRadii = borderRadii
++      }
++    }
++  }
++
+   fun setBlurTargetId(blurTargetId: Int?) {
+     if (blurTargetId == this.blurTargetId) {
+       return
+@@ -179,7 +200,8 @@ class ExpoBlurView(context: Context, appContext: AppContext) : ExpoView(context,
+   }
+ 
+   override fun draw(canvas: Canvas) {
+-    if (borderRadii.none { it > 0f }) {
++    // Muse patch: no clip when the blur already draws the rounded corners (Android 12+, GPU drawing only).
++    if (borderRadii.none { it > 0f } || (blurConfiguration == BlurViewConfiguration.DIMEZIS && blurView.shapesItself() && canvas.isHardwareAccelerated)) {
+       super.draw(canvas)
+       return
+     }
+diff --git a/node_modules/expo-blur/build/BlurView.js b/node_modules/expo-blur/build/BlurView.js
+index 14dd855..30d4f9c 100644
+--- a/node_modules/expo-blur/build/BlurView.js
++++ b/node_modules/expo-blur/build/BlurView.js
+@@ -117,7 +117,11 @@ function getNativeBlurViewRadiusStyle(style) {
+     if (flatStyle.borderCurve != null) {
+         radiusStyle.borderCurve = flatStyle.borderCurve;
+     }
+-    radiusStyle.overflow = 'hidden';
++    // Muse patch: on Android the native view rounds its corners itself (the blur
++    // draws them on Android 12+, a clip before that), so no extra clip here.
++    if (Platform.OS !== 'android') {
++        radiusStyle.overflow = 'hidden';
++    }
+     return radiusStyle;
+ }
+ function getAndroidBlurViewBorderRadii(style) {

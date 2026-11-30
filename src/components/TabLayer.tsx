@@ -1,6 +1,8 @@
 import { createContext, memo, useContext, useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { HideView } from '../../modules/muse-audio-metadata/views';
 import { useAppStyles } from '../theme/styles';
 import { EASE_OUT } from '../motion/motion';
 
@@ -32,7 +34,9 @@ type Props = {
  *
  * A switch never dips through the empty background: the new page shows at
  * once underneath, and the old one, lifted above it, dissolves away. Pages
- * are opaque so the two never show through each other.
+ * are opaque so the two never show through each other. Once it has faded,
+ * a hidden page also leaves drawing (HideView), so the render thread stops
+ * walking it on every frame.
  */
 function TabLayerBase({ active, warm = false, swipe, children }: Props) {
   const styles = useAppStyles();
@@ -43,12 +47,38 @@ function TabLayerBase({ active, warm = false, swipe, children }: Props) {
     setHasMounted(true);
   }
   const opacity = useSharedValue(active ? 1 : 0);
+  // True once a hidden page has finished fading out. A page warmed while
+  // hidden starts false too, so it is drawn once (see-through) before it
+  // leaves drawing, and its first visit stays instant.
+  const [faded, setFaded] = useState(false);
+  if (active && faded) {
+    setFaded(false);
+  }
   useEffect(() => {
-    const instant = reduceMotion || (swipe?.current ?? 0) !== 0;
-    opacity.set(active ? 1 : instant ? 0 : withTiming(0, FADE_OUT));
-    // Only the moment of leaving matters, not later changes to reduceMotion.
+    if (active) {
+      opacity.set(1);
+      return;
+    }
+    if (!hasMounted) {
+      // Nothing to hide yet; the countdown starts when a warm page mounts.
+      return;
+    }
+    if (reduceMotion || (swipe?.current ?? 0) !== 0) {
+      opacity.set(0);
+      const frame = requestAnimationFrame(() => setFaded(true));
+      return () => cancelAnimationFrame(frame);
+    }
+    opacity.set(
+      withTiming(0, FADE_OUT, (finished) => {
+        // Not when the page came back mid-fade.
+        if (finished) {
+          scheduleOnRN(setFaded, true);
+        }
+      }),
+    );
+    // Only the moment of leaving (or of a warm mount) matters, not later changes to reduceMotion.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, opacity]);
+  }, [active, opacity, hasMounted]);
   const fadeStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
 
   if (!hasMounted) {
@@ -62,7 +92,9 @@ function TabLayerBase({ active, warm = false, swipe, children }: Props) {
       // Leaving pages sit above the new one while they dissolve.
       style={[StyleSheet.absoluteFill, styles.screen, { zIndex: active ? 0 : 1 }, fadeStyle]}
     >
-      <PageVisible.Provider value={visible}>{children}</PageVisible.Provider>
+      <HideView hidden={!active && faded} style={StyleSheet.absoluteFill}>
+        <PageVisible.Provider value={visible}>{children}</PageVisible.Provider>
+      </HideView>
     </Animated.View>
   );
 }

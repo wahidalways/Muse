@@ -77,6 +77,12 @@ class MuseAudioMetadataModule : Module() {
   private var volumeObserver: ContentObserver? = null
   /** Headphones or Bluetooth audio came back. Registered only while JS listens. */
   private var deviceCallback: AudioDeviceCallback? = null
+  /**
+   * The launch's cover-cache trim (ArtworkCacheTrim.kt). Every cover read waits
+   * for it, so no file is deleted after its uri was handed out this session.
+   */
+  @Volatile
+  private var artworkTrim: Thread? = null
 
   override fun definition() = ModuleDefinition {
     Name("MuseAudioMetadata")
@@ -155,6 +161,12 @@ class MuseAudioMetadataModule : Module() {
       if (previous !is CrashRecorder) {
         Thread.setDefaultUncaughtExceptionHandler(CrashRecorder(crashFile(context), previous))
       }
+      // Off the main thread, from the start, so it is done before the first cover is asked for.
+      val artwork = File(context.cacheDir, "muse-artwork")
+      artworkTrim = Thread({
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+        runCatching { trimArtworkCache(artwork) }
+      }, "muse-artwork-trim").apply { start() }
     }
 
     // Many 90/120 Hz phones keep apps they do not know at 60 Hz, which halves
@@ -313,7 +325,11 @@ class MuseAudioMetadataModule : Module() {
         changeStamp(
           resolver,
           MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
-          PICKED_ONLY_EXTENSIONS.joinToString(" OR ") { "LOWER($name) LIKE ?" },
+          // Only files Android leaves unclassified (where these formats land; any it
+          // calls audio are in the audio stamp below): the media type is indexed, so
+          // the name match no longer runs over every photo and video on each return.
+          "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ${MediaStore.Files.FileColumns.MEDIA_TYPE_NONE} AND (" +
+            PICKED_ONLY_EXTENSIONS.joinToString(" OR ") { "LOWER($name) LIKE ?" } + ")",
           PICKED_ONLY_EXTENSIONS.map { "%.$it" }.toTypedArray(),
         )
       } else {
@@ -643,6 +659,7 @@ class MuseAudioMetadataModule : Module() {
 
   /** Saved covers live under cache/muse-artwork (Settings › Storage clears it); full-size ones in "full". */
   private fun artworkDirectory(cacheDir: File, child: String? = null): File {
+    artworkTrim?.join()
     val root = File(cacheDir, "muse-artwork")
     return (if (child == null) root else File(root, child)).apply { mkdirs() }
   }
@@ -697,7 +714,9 @@ class MuseAudioMetadataModule : Module() {
   private fun readFullCover(resolver: ContentResolver, cacheDir: File, trackId: String, best: Boolean): Map<String, Any>? {
     val directory = artworkDirectory(cacheDir, "full")
     val name = if (best) "best-$trackId" else "file-$trackId"
-    directory.listFiles()?.firstOrNull { it.nameWithoutExtension == name && it.length() > 0 }?.let {
+    // The only two names ever saved here (FilePicture.extension), checked directly:
+    // the folder gains a cover per song played, so listing it grew slower every song.
+    sequenceOf("jpg", "png").map { File(directory, "$name.$it") }.firstOrNull { it.length() > 0 }?.let {
       return describeImage(it)
     }
     val bytes = (if (best) bestPicture(picturesOf(resolver, trackId))?.bytes else null)

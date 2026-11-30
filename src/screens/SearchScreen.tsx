@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
+import { memo, useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { ScrollView, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import type { ListeningEvent, MusicFolder, MusicTrack } from '../types';
@@ -15,6 +15,35 @@ import type { MoreRoute } from './MoreTab';
 import { useAppStyles } from '../theme/styles';
 import { sortMusicTracks } from '../library/sortTracks';
 
+type LibraryParts = {
+  artists: TrackGroup[];
+  albums: TrackGroup[];
+  genres: TrackGroup[];
+  byId: Map<string, MusicTrack>;
+  aToZ: MusicTrack[];
+};
+const builtParts = new WeakMap<MusicTrack[], LibraryParts>();
+
+/**
+ * The library grouped for Search, built once per library (the same list) and
+ * kept: Search unmounts when it closes, and regrouping on every open showed.
+ */
+function libraryParts(tracks: MusicTrack[]): LibraryParts {
+  let parts = builtParts.get(tracks);
+  if (!parts) {
+    parts = {
+      artists: groupTracks(tracks, 'artist'),
+      albums: groupTracks(tracks, 'album'),
+      genres: groupTracks(tracks, 'genre'),
+      byId: new Map(tracks.map((track) => [track.id, track])),
+      // Cached sort keys, not a collator: every collator compare goes through Java on Android.
+      aToZ: sortMusicTracks(tracks, 'title', 'ascending'),
+    };
+    builtParts.set(tracks, parts);
+  }
+  return parts;
+}
+
 /** Songs shown under "All" before "See all", so other kinds stay in view. */
 const SONG_PREVIEW = 5;
 /** Songs listed A to Z before anything is typed. Typing finds the rest. */
@@ -30,7 +59,7 @@ const FILTERS: { id: Exclude<Filter, 'all'>; label: string }[] = [
   { id: 'folders', label: 'Folders' },
 ];
 
-export function SearchScreen({
+function SearchScreenBase({
   query,
   tracks,
   folders,
@@ -59,18 +88,11 @@ export function SearchScreen({
   // Typing stays quick; results catch up a moment later.
   const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<Filter>('all');
-  const source = useMemo(
-    () => ({
-      tracks,
-      artists: groupTracks(tracks, 'artist'),
-      albums: groupTracks(tracks, 'album'),
-      genres: groupTracks(tracks, 'genre'),
-      playlists,
-      folders,
-    }),
-    [folders, playlists, tracks],
-  );
-  const byId = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks]);
+  const source = useMemo(() => {
+    const { artists, albums, genres } = libraryParts(tracks);
+    return { tracks, artists, albums, genres, playlists, folders };
+  }, [folders, playlists, tracks]);
+  const { byId } = libraryParts(tracks);
   const results = useMemo(
     () => (deferredQuery.trim() ? searchLibrary(deferredQuery, source) : EMPTY_RESULTS),
     [deferredQuery, source],
@@ -303,11 +325,7 @@ function SongsFirst({
         .filter((track): track is MusicTrack => track !== undefined),
     [byId, history],
   );
-  const aToZ = useMemo(
-    // Cached sort keys, not a collator: every collator compare goes through Java on Android.
-    () => sortMusicTracks(tracks, 'title', 'ascending'),
-    [tracks],
-  );
+  const { aToZ } = libraryParts(tracks);
   const browse = aToZ.slice(0, BROWSE_SONGS);
   const topGenres = genres
     .filter((genre) => genre.key !== '')
@@ -528,3 +546,6 @@ function PlaylistLeading({ playlist, byId }: { playlist: Playlist; byId: Map<str
     .filter((track): track is MusicTrack => track !== undefined);
   return <PlaylistCover playlist={playlist} tracks={listTracks} size={44} radius={10} />;
 }
+
+// Skips renders when its props are unchanged (the app re-renders on every play, pause and song change).
+export const SearchScreen = memo(SearchScreenBase);

@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useRef,
@@ -6,7 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { PixelRatio, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import {
   GestureDetector,
@@ -138,10 +139,18 @@ function useSmoothProgress(
   return { ratio, resync };
 }
 
-/** Fill translated across a clipped track: transform only, no layout per frame. */
+/**
+ * Fill translated across a clipped track: transform only, no layout per frame.
+ * The glide moves a fraction of a pixel each frame, so the offset is kept to
+ * whole screen pixels: an unchanged value updates nothing, and a frame is only
+ * drawn when the line really moves (a few times a second for a song, instead
+ * of at the screen's full refresh rate).
+ */
 function useFillStyle(ratio: SharedValue<number>, width: SharedValue<number>) {
+  const scale = PixelRatio.get();
+  const offset = useDerivedValue(() => Math.round((ratio.get() - 1) * width.get() * scale) / scale);
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: (ratio.get() - 1) * width.get() }],
+    transform: [{ translateX: offset.get() }],
   }));
 }
 
@@ -205,7 +214,7 @@ function wavePath(end: number, middle: number, amplitude: number, phase: number,
  * motion on. A tall handle sits in a gap in the track, a dot marks the end,
  * and dragging shows the time in a bubble over the handle.
  */
-export function ProgressSlider({
+function ProgressSliderBase({
   fallbackDuration,
   onSeek,
   variant,
@@ -574,3 +583,6 @@ const progressStyles = StyleSheet.create({
     width: '100%',
   },
 });
+
+// Skips the full player's renders (song details, lyrics, tint) when its own props did not change.
+export const ProgressSlider = memo(ProgressSliderBase);
