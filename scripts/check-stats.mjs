@@ -28,7 +28,7 @@ import {
 } from '../src/library/search.ts';
 import { formatAudioDetails, formatBytes, formatPlayCount, formatSleepTimer } from '../src/utils/format.ts';
 import { accentForCover, tintTones } from '../src/theme/dynamicAccent.ts';
-import { withQueued } from '../src/playback/queueOrder.ts';
+import { savedSpot, withQueued } from '../src/playback/queueOrder.ts';
 import { minimalLabels, minimalTitleSize } from '../src/player/minimalType.ts';
 import { cleanWords, coverQuery, mergeCovers, parseApple, parseDeezer, rankCovers, scoreCover, splitArtistTitle } from '../src/library/coverSearch.ts';
 import { ringPath } from '../src/components/ringPath.ts';
@@ -534,6 +534,15 @@ console.log('stats checks passed');
   assert.equal(ids(withQueued(queue, 1, [t('c')], 'end')), 'abdec');
   assert.equal(ids(withQueued(queue, 3, [t('a')], 'next')), 'abcdae', 'played songs are not moved');
   assert.equal(ids(withQueued(queue, 4, [t('x'), t('y')], 'next')), 'abcdexy');
+}
+// Restore: the queue is saved only when it changes, the position key on every song.
+{
+  const state = { trackIds: ['a', 'b', 'c', 'b'], currentTrackId: 'a', queueIndex: 0, position: 5 };
+  assert.deepEqual(savedSpot(state, { currentTrackId: 'a', queueIndex: 0, position: 42 }), { currentTrackId: 'a', queueIndex: 0, position: 42 }, 'same song: its position');
+  assert.deepEqual(savedSpot(state, { currentTrackId: 'b', queueIndex: 3, position: 7 }), { currentTrackId: 'b', queueIndex: 3, position: 7 }, 'a later song in the same queue, at its own spot');
+  assert.deepEqual(savedSpot(state, { currentTrackId: 'x', queueIndex: 1, position: 7 }), { currentTrackId: 'a', queueIndex: 0, position: 5 }, 'not this queue: the saved queue wins');
+  assert.deepEqual(savedSpot(state, { currentTrackId: 'b', queueIndex: 9, position: 7 }), { currentTrackId: 'a', queueIndex: 0, position: 5 }, 'out of range');
+  assert.deepEqual(savedSpot(state, null), { currentTrackId: 'a', queueIndex: 0, position: 5 }, 'no position key');
 }
 console.log('queue order checks passed');
 

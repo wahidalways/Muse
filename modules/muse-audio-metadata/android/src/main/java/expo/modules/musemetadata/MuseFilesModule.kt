@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.musemetadata.playback.MuseOutput
@@ -48,7 +49,7 @@ class MuseFilesModule : Module() {
           Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
       )
       activity.startActivityForResult(intent, PICK_FOLDER)
-    }
+    }.runOnQueue(Queues.MAIN) // Activity calls belong on the main thread; this one does no I/O.
 
     Function("hasAllFilesAccess") {
       appContext.reactContext?.let { LibraryFiles.hasAllFilesAccess(it) } ?: false
@@ -100,7 +101,15 @@ class MuseFilesModule : Module() {
       trashPromise?.resolve(false)
       trashPromise = promise
       trashPicked = picked
-      appContext.throwingActivity.startIntentSenderForResult(request.intentSender, TRASH, null, 0, 0, 0)
+      // The prompt opens from the main thread, as Activity calls should.
+      val activity = appContext.throwingActivity
+      activity.runOnUiThread {
+        // A failure rejects the call, as it did when this ran on the module's queue (a throw here would crash).
+        runCatching { activity.startIntentSenderForResult(request.intentSender, TRASH, null, 0, 0, 0) }.onFailure { error ->
+          if (trashPromise === promise) trashPromise = null
+          promise.reject("ERR_TRASH", error.message, error)
+        }
+      }
     }
 
     OnActivityResult { _: Activity, payload ->

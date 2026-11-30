@@ -11,6 +11,9 @@ import { useGlassStyle, type GlassStyle } from '../theme/glassStyle';
  */
 const BLUR: Record<GlassStyle, number> = { frosted: 60, full: 100, solid: 0 };
 
+/** Room around the glass for its shadow in the rim layer (the deepest shadow reaches about 40 dp). */
+const SHADOW_ROOM = 64;
+
 /**
  * Theme colors for glass. Kept out of styles.ts on purpose: its theme
  * converter maps every background to a solid color and would drop the alpha.
@@ -76,10 +79,12 @@ export function useGlassColors() {
  * Frosted glass that blurs whatever scrolls behind it. On Android the blur
  * reads from `blurTarget`, the view wrapping the page content.
  *
- * The outer layer carries the rim, shadow and glow and does not clip, so
- * they can spill past the edge. The blur and fill inside take the same
- * rounded corners themselves: the blur draws its own (Android 12+), so
- * nothing clips it every frame.
+ * The rim, shadow and glow sit behind the glass in a layer of their own,
+ * with room for the shadow to spill past the edge. That layer is drawn once:
+ * drawn on the glass itself, React Native cut their rounded clips again on
+ * the CPU every frame the screen changed. The blur and fill take the same
+ * rounded corners themselves (the blur draws its own on Android 12+), so
+ * nothing clips them either.
  *
  * `seam` joins two pieces into one card (the Joined mini player on the
  * tabs): that side is square, the upper piece keeps its hairline there as
@@ -105,22 +110,31 @@ export function Glass({
     borderBottomLeftRadius: seam === 'bottom' ? 0 : radius,
     borderBottomRightRadius: seam === 'bottom' ? 0 : radius,
   };
+  const topWidth = seam === 'top' ? 0 : StyleSheet.hairlineWidth;
   return (
-    <View
-      style={[
-        glassStyles.shell,
-        corners,
-        {
-          borderColor: glass.edge,
-          // Light catches the top edge first, as on real glass. A lower piece
-          // has no top edge of its own: the piece above draws the divider.
-          borderTopColor: seam === 'top' ? 'transparent' : glass.rim,
-          borderTopWidth: seam === 'top' ? 0 : StyleSheet.hairlineWidth,
-          boxShadow: seam === 'bottom' ? undefined : glass.shadow,
-        },
-        style,
-      ]}
-    >
+    // The rim's widths stay on the glass (transparent), so everything inside sits where it did.
+    <View style={[glassStyles.shell, corners, { borderColor: 'transparent', borderTopWidth: topWidth }, style]}>
+      <View
+        pointerEvents="none"
+        renderToHardwareTextureAndroid
+        style={[glassStyles.rimLayer, { top: -SHADOW_ROOM - topWidth }]}
+      >
+        <View
+          style={[
+            glassStyles.shell,
+            glassStyles.rim,
+            corners,
+            {
+              borderColor: glass.edge,
+              // Light catches the top edge first, as on real glass. A lower piece
+              // has no top edge of its own: the piece above draws the divider.
+              borderTopColor: seam === 'top' ? 'transparent' : glass.rim,
+              borderTopWidth: topWidth,
+              boxShadow: seam === 'bottom' ? undefined : glass.shadow,
+            },
+          ]}
+        />
+      </View>
       {glass.style !== 'solid' && (
         // Android 12+ blurs for real; older phones get the tint alone.
         <BlurView
@@ -140,5 +154,18 @@ export function Glass({
 const glassStyles = StyleSheet.create({
   shell: {
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  rimLayer: {
+    position: 'absolute',
+    left: -SHADOW_ROOM - StyleSheet.hairlineWidth,
+    right: -SHADOW_ROOM - StyleSheet.hairlineWidth,
+    bottom: -SHADOW_ROOM - StyleSheet.hairlineWidth,
+  },
+  rim: {
+    position: 'absolute',
+    left: SHADOW_ROOM,
+    right: SHADOW_ROOM,
+    top: SHADOW_ROOM,
+    bottom: SHADOW_ROOM,
   },
 });

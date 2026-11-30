@@ -17,7 +17,7 @@ import { getTrackSpeed, subscribeTrackSpeeds } from '../library/trackSpeeds';
 import { startEqualizer } from '../equalizer/equalizerStore';
 import { isBitPerfectEngaged, subscribeOutput } from './output';
 import type { MusicTrack, RepeatMode } from '../types';
-import { withQueued } from './queueOrder';
+import { savedSpot, withQueued } from './queueOrder';
 
 export const PLAYBACK_STATE_KEY = '@muse/playback-state/v1';
 /** The position alone, saved every few seconds while playing so the whole queue is not rewritten each time. Backups skip it (playback-state prefix). */
@@ -951,13 +951,7 @@ export class PlaybackController {
       }
       const savedState = parseSavedPlaybackState(savedValue);
       const savedPosition = parseSavedPosition(positionValue);
-      if (
-        savedPosition &&
-        savedPosition.currentTrackId === savedState.currentTrackId &&
-        savedPosition.queueIndex === savedState.queueIndex
-      ) {
-        savedState.position = savedPosition.position;
-      }
+      Object.assign(savedState, savedSpot(savedState, savedPosition));
       const blocked = new Set(blockedFolderIds);
       const availableTracks = new Map(
         libraryTracks
@@ -1579,7 +1573,8 @@ export class PlaybackController {
     this.lastSavedAt = Date.now();
     const position = Math.max(0, this.progress.currentTime);
     const positionValue = JSON.stringify({ currentTrackId: currentTrack.id, queueIndex, position });
-    const shape = [queue, this.originalQueue, currentTrack.id, queueIndex, shuffle, repeatMode, this.snapshot.queueSource];
+    // The song and its spot are in the position key; the queue is rewritten only when it changes.
+    const shape = [queue, this.originalQueue, shuffle, repeatMode, this.snapshot.queueSource];
     const onError = (error: unknown) => {
       this.setError(error instanceof Error ? error.message : 'Could not save your player settings.');
     };
