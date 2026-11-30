@@ -76,9 +76,10 @@ export function useGlassColors() {
  * Frosted glass that blurs whatever scrolls behind it. On Android the blur
  * reads from `blurTarget`, the view wrapping the page content.
  *
- * Two layers: the outer one carries the rim, shadow and glow and does not
- * clip, so they can spill past the edge; the inner one clips the blur and
- * fill to the rounded shape.
+ * The outer layer carries the rim, shadow and glow and does not clip, so
+ * they can spill past the edge. The blur and fill inside take the same
+ * rounded corners themselves: the blur draws its own (Android 12+), so
+ * nothing clips it every frame.
  *
  * `seam` joins two pieces into one card (the Joined mini player on the
  * tabs): that side is square, the upper piece keeps its hairline there as
@@ -120,19 +121,17 @@ export function Glass({
         style,
       ]}
     >
-      <View style={[StyleSheet.absoluteFill, glassStyles.clip, corners]}>
-        {glass.style !== 'solid' && (
-          // Android 12+ blurs for real; older phones get the tint alone.
-          <BlurView
-            blurTarget={blurTarget}
-            blurMethod="dimezisBlurViewSdk31Plus"
-            intensity={BLUR[glass.style]}
-            tint={glass.tint}
-            style={StyleSheet.absoluteFill}
-          />
-        )}
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: glass.fill }]} />
-      </View>
+      {glass.style !== 'solid' && (
+        // Android 12+ blurs for real; older phones get the tint alone.
+        <BlurView
+          blurTarget={blurTarget}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          intensity={BLUR[glass.style]}
+          tint={glass.tint}
+          style={[StyleSheet.absoluteFill, corners]}
+        />
+      )}
+      <View style={[StyleSheet.absoluteFill, corners, { backgroundColor: glass.fill }]} />
       {children}
     </View>
   );
@@ -141,8 +140,5 @@ export function Glass({
 const glassStyles = StyleSheet.create({
   shell: {
     borderWidth: StyleSheet.hairlineWidth,
-  },
-  clip: {
-    overflow: 'hidden',
   },
 });
