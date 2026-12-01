@@ -126,6 +126,8 @@ const UNDERLINE_TRAIL_DELAY = 90;
 /** The line's drawn width; scaleX stretches it to each word's width. */
 const UNDERLINE_BASE = 100;
 const TOOLS_TIMING = { duration: 180, easing: EASE_OUT };
+/** Scroll positions arrive every 32 ms (scrollEventThrottle); the titles ease between them, so they move every frame. */
+const FOLD_STEP = { duration: 32, easing: Easing.linear };
 
 const getTrackKey = (track: MusicTrack) => track.id;
 const getGroupKey = (group: TrackGroup) => group.key;
@@ -727,18 +729,23 @@ function LibraryTabBase({
       }
     },
   );
+  const foldY = useSharedValue(0);
+  useAnimatedReaction(
+    () => scrollY.get(),
+    (y) => foldY.set(withTiming(y, FOLD_STEP)),
+  );
   const titleFoldStyle = useAnimatedStyle(() => {
-    const fold = interpolate(scrollY.get(), [4, 48], [0, 1], Extrapolation.CLAMP);
+    const fold = interpolate(foldY.get(), [4, 48], [0, 1], Extrapolation.CLAMP);
     return {
       opacity: 1 - fold,
       transform: [{ translateY: -8 * fold }, { scale: 1 - 0.06 * fold }],
     };
   });
   const slimBackStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(scrollY.get(), [20, 50], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(foldY.get(), [20, 50], [0, 1], Extrapolation.CLAMP),
   }));
   const slimTitleStyle = useAnimatedStyle(() => {
-    const shown = interpolate(scrollY.get(), [36, 60], [0, 1], Extrapolation.CLAMP);
+    const shown = interpolate(foldY.get(), [36, 60], [0, 1], Extrapolation.CLAMP);
     return { opacity: shown, transform: [{ translateY: (1 - shown) * 6 }] };
   });
   const toolsStyle = useAnimatedStyle(() => ({
@@ -1195,6 +1202,9 @@ function LibraryTabBase({
             // Scrolling the results puts the keyboard away, as in Search.
             keyboardDismissMode="on-drag"
             onScroll={barScroll}
+            // Also turns on Android's fling-end event, which carries the final offset: a
+            // throttled last scroll event left the titles folded with the list at the top.
+            onMomentumScrollEnd={barScroll}
             scrollEventThrottle={32}
             showsVerticalScrollIndicator={false}
             onViewableItemsChanged={onViewableItemsChanged}
@@ -1217,6 +1227,9 @@ function LibraryTabBase({
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             onScroll={barScroll}
+            // Also turns on Android's fling-end event, which carries the final offset: a
+            // throttled last scroll event left the titles folded with the list at the top.
+            onMomentumScrollEnd={barScroll}
             scrollEventThrottle={32}
             showsVerticalScrollIndicator={false}
           />
