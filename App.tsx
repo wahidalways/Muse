@@ -75,7 +75,10 @@ export default function App() {
         setAppearance(
           savedTheme === null || savedTheme === 'system'
             ? 'system'
-            : legacyAmoled ||
+            : // A saved Light stays Light: AMOLED is kept as chosen while Light is on.
+              savedTheme === 'light'
+              ? 'light'
+              : legacyAmoled ||
                 savedTheme === 'dark' ||
                 savedTheme === 'muse' ||
                 savedTheme === 'ocean' ||
