@@ -414,13 +414,16 @@ const styleDefinitions = {
   },
   // Title and artist line up with the artwork's left edge, with the
   // favorite heart on the right, and clear space below the artwork.
+  fullPlayerTrackBlock: {
+    width: '100%',
+    marginTop: 28,
+    marginBottom: 6,
+  },
   fullPlayerTrackInfo: {
     flexDirection: 'row',
     alignItems: 'center',
     width: '100%',
     gap: 12,
-    marginTop: 28,
-    marginBottom: 6,
   },
   fullPlayerTrackCopy: {
     flex: 1,
@@ -483,6 +486,8 @@ const styleDefinitions = {
     alignItems: 'center',
     gap: 6,
     marginTop: 8,
+    // The badge's height, so the row is as tall empty (details being read) as full.
+    minHeight: 17,
   },
   playerMetaAudio: {
     flexDirection: 'row',
@@ -795,6 +800,15 @@ const styleDefinitions = {
     justifyContent: 'space-between',
     paddingVertical: 2,
   },
+  /** The side labels' song layer: as tall as the cover, queue place on top, genre and year at the foot. */
+  playerMinimalSideSong: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  /** Its glyph level with the queue place label beside the cover (label centre 10 down, glyph 22). */
+  playerMinimalHeart: {
+    marginTop: -12,
+  },
   playerMinimalLabel: {
     color: colors.muted,
     fontFamily: 'monospace',
@@ -995,6 +1009,15 @@ const styleDefinitions = {
     color: colors.muted,
     fontSize: 13,
     fontVariant: ['tabular-nums'],
+  },
+  // The folded "Played before" row: slim, so the song playing sits near the top.
+  playerPanePlayed: {
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 12,
+    paddingRight: 16,
   },
   playerPaneHead: {
     flexDirection: 'row',

@@ -55,34 +55,20 @@ export function accentForCover(
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * The full player's two background tones (Cover color wash): lighter on top,
- * deep at the bottom. With a measured cover they follow it: its main color on
- * top and its second color at the bottom; a vivid cover washes vivid, a muted
- * one soft, and a bright cover lifts the top. Lightness stays in the range
- * where the player's text and controls read in each theme. A hue alone (Muse
- * art, older builds) gives the fixed look from before.
+ * The full player's background tones (Cover color wash): a quiet hint of the
+ * cover's main color at the top, and the same color fully clear, for the
+ * gradient to fade into the player's own background (FullPlayer fades it out
+ * by 65% of the height, so the controls sit on the plain background). A vivid cover tints a little more than a muted one,
+ * never enough to compete with the cover; the text above it reads as on the
+ * plain background. A hue alone (Muse art, older builds) tints as a middling cover.
  */
-export function tintTones(
-  color: Pick<CoverColor, 'hue' | 'saturation' | 'lightness' | 'secondHue'>,
-  theme: 'light' | 'dark',
-): [string, string] {
-  const dark = theme === 'dark';
-  const { saturation, lightness = 0.5, secondHue } = color;
+export function tintTones(color: Pick<CoverColor, 'hue' | 'saturation'>, theme: 'light' | 'dark'): [string, string] {
   const hue = Math.round(color.hue) % 360;
-  // Without a second color the top shifts a little, so the two tones still differ.
-  const top = secondHue === undefined ? (hue + 14) % 360 : hue;
-  const bottom = secondHue === undefined ? hue : Math.round(secondHue) % 360;
-  const tone = (h: number, s: number, l: number) => `hsl(${h}, ${Math.round(s)}%, ${Math.round(l)}%)`;
-  if (saturation === undefined) {
-    return dark ? [tone(top, 36, 27), tone(bottom, 30, 8)] : [tone(top, 52, 88), tone(bottom, 30, 79)];
-  }
-  return dark
-    ? [
-        tone(top, clamp(18 + 48 * saturation, 18, 60), clamp(21 + 12 * lightness, 21, 33)),
-        tone(bottom, clamp(16 + 32 * saturation, 16, 44), secondHue === undefined ? 8 : 11),
-      ]
-    : [
-        tone(top, clamp(30 + 46 * saturation, 30, 72), clamp(84 + 6 * lightness, 84, 90)),
-        tone(bottom, clamp(18 + 30 * saturation, 18, 46), 79),
-      ];
+  const saturation = color.saturation ?? 0.5;
+  const [s, l] = theme === 'dark' ? [clamp(20 + 26 * saturation, 20, 40), 18] : [clamp(22 + 30 * saturation, 22, 46), 88];
+  const tone = (alpha: number) => `hsla(${hue}, ${Math.round(s)}%, ${l}%, ${alpha})`;
+  return [tone(1), tone(0)];
 }
+
+/** Where the wash has faded into the player's own background, as a share of its height. */
+export const TINT_FADE = 0.65;

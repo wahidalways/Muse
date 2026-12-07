@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { AlbumArtwork } from '../../../components/AlbumArtwork';
 import type { SeekBar } from '../../../settings/preferences';
 import type { MusicTrack } from '../../../types';
+import type { SongMotion } from '../../SongStage';
 import { formatTrackDuration, summarizeAudio } from '../../../utils/format';
 import { usePlayerPlayButton } from '../../../components/icons';
 import { usePreferences } from '../../../settings/preferences';
@@ -22,15 +23,17 @@ function SleeveBackdrop({
   theme,
   coverColor,
   isOpen,
+  motion,
 }: {
   track: MusicTrack;
   theme: 'light' | 'dark';
   coverColor: PlayerBodyProps['coverColor'];
   isPlaying: boolean;
   isOpen: boolean;
+  motion: SongMotion;
 }) {
   const { board } = useEdition(track, coverColor, theme, true);
-  return <Board color={board} animate={isOpen} />;
+  return <Board color={board} animate={isOpen} motion={motion} />;
 }
 
 /** A still of the sleeve at the phone's size, for the skin picker. */

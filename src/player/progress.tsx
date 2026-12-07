@@ -6,10 +6,13 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentRef,
   type ReactNode,
 } from 'react';
 import { PixelRatio, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle } from 'react-native';
 import { Pressable } from '../components/Pressable';
+import { useFirstLayout } from '../utils/useFirstLayout';
+import { PLAYER_SEEK, useRememberedSize } from '../utils/useRememberedSize';
 import {
   GestureDetector,
   useCompetingGestures,
@@ -60,6 +63,13 @@ function useTrackProgress(fallbackDuration: number, live = true) {
   };
 }
 
+/** Where the song is now, 0 to 1. */
+export function progressRatio(fallbackDuration: number): number {
+  const { currentTime, duration: reported } = getPlaybackController().getProgress();
+  const duration = reported > 0 ? reported : fallbackDuration;
+  return duration > 0 ? clamp(currentTime / duration, 0, 1) : 0;
+}
+
 /**
  * Song position from 0 to 1, as a value the UI thread animates.
  *
@@ -75,7 +85,8 @@ export function useSmoothProgress(
   /** False while hidden (the closed player): the bar steps once a report instead of gliding every frame. */
   live = true,
 ): { ratio: SharedValue<number>; resync: () => void } {
-  const ratio = useSharedValue(0);
+  // Starts where the song is: set later from JS, a bar mounted mid-song would show 0 until JS is free.
+  const ratio = useSharedValue(progressRatio(fallbackDuration));
   const glideDuration = useRef<number | null>(null);
   const syncRef = useRef<(() => void) | null>(null);
 
@@ -244,8 +255,7 @@ function ProgressSliderBase({
   const colors = useMemo(() => ({ active, inactive }), [active, inactive]);
   const controller = getPlaybackController();
 
-  const [layoutWidth, setLayoutWidth] = useState(0);
-  const width = useSharedValue(0);
+  const { size: layoutWidth, value: width, onSize: onWidth } = useRememberedSize(`slider-${variant}`, variant === 'full' ? PLAYER_SEEK : undefined);
   const isScrubbing = useSharedValue(false);
   const { ratio, resync } = useSmoothProgress(fallbackDuration, isScrubbing, animate);
   const durationValue = useSharedValue(fallbackDuration);
@@ -376,10 +386,7 @@ function ProgressSliderBase({
         height={size.height}
         fallbackDuration={fallbackDuration}
         onSeek={onSeek}
-        onWidth={(next) => {
-          width.set(next);
-          setLayoutWidth(next);
-        }}
+        onWidth={onWidth}
         live={animate}
       >
         {layoutWidth > 0 &&
@@ -627,6 +634,9 @@ function SeekArea({
       onSeek(clamp((currentTime + seconds) / duration, 0, 1));
     }
   };
+  // Its width before the first paint: the track draws nothing until it has one.
+  const area = useRef<ComponentRef<typeof View>>(null);
+  useFirstLayout(area, (width) => onWidth(width));
   return (
     <GestureDetector gesture={gesture}>
       <View
@@ -645,6 +655,7 @@ function SeekArea({
         onAccessibilityAction={(event) =>
           seekBy(event.nativeEvent.actionName === 'increment' ? 10 : -10)
         }
+        ref={area}
         onLayout={(event: LayoutChangeEvent) => onWidth(event.nativeEvent.layout.width)}
         style={{ height, justifyContent: 'center' }}
       >

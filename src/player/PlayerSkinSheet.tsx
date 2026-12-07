@@ -19,6 +19,7 @@ import { ControlIcon, PlaybackGlyph, usePlayerPlayButton } from '../components/i
 import { Segmented } from '../components/SettingsList';
 import { showToast } from '../components/Toast';
 import { SKIN_SEEK_BAR, setPreference, usePreferences, useSeekBar, type PlayerSkin, type SeekBar } from '../settings/preferences';
+import { TINT_FADE } from '../theme/dynamicAccent';
 import { ThemeContext } from '../theme/theme';
 import { useAppStyles } from '../theme/styles';
 import { formatTrackDuration } from '../utils/format';
@@ -144,7 +145,8 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
   });
   const previewSize = (height: number) => Math.round(height * (screenWidth / screenHeight));
   const previewWidth = room ? previewSize(room.height) : 0;
-  const pageWidth = previewWidth + PAGE_GAP;
+  // 0 until measured: with the gap alone, the starting offset read as a page far past the end (Instrument).
+  const pageWidth = previewWidth > 0 ? previewWidth + PAGE_GAP : 0;
   // The page the last tick was for, so a chip's jump and its landing tick once.
   const ticked = useRef(index);
   // The page nearest the middle is the one shown: its name, chip and seek bar follow the swipe.
@@ -389,7 +391,7 @@ export const SkinPreview = memo(function SkinPreview({
   // Classic, Full-bleed and Vinyl group the title, seek bar and controls, as the player does with room to spare.
   const gap = skin === 'minimal' ? null : <View style={{ height: GROUP_GAP_MAX }} />;
   const title = (
-    <View style={[styles.fullPlayerTrackInfo, skin === 'bleed' && styles.playerBleedInfo]}>
+    <View style={[styles.fullPlayerTrackBlock, styles.fullPlayerTrackInfo, skin === 'bleed' && styles.playerBleedInfo]}>
       <View style={styles.fullPlayerTrackCopy}>
         <Text numberOfLines={1} style={[styles.fullPlayerTrackTitle, skin === 'bleed' && styles.playerBleedTitle]}>
           {track.title}
@@ -482,7 +484,7 @@ export const SkinPreview = memo(function SkinPreview({
             <Defs>
               <LinearGradient id="skinTint" x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor={tint[0]} />
-                <Stop offset="1" stopColor={tint[1]} />
+                <Stop offset={TINT_FADE} stopColor={tint[0]} stopOpacity={0} />
               </LinearGradient>
             </Defs>
             <Rect x="0" y="0" width="100%" height="100%" fill="url(#skinTint)" />

@@ -1,22 +1,43 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import Animated, { Easing, SlideInLeft, SlideInRight, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  SlideInDown,
+  SlideInLeft,
+  SlideInRight,
+  SlideInUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Pressable } from '../../../components/Pressable';
 import { toggleFavorite, useIsFavorite } from '../../../library/favorites';
 import { POP_SPRING, PRESS_IN_SPRING, PRESS_OUT_SPRING } from '../../../motion/motion';
-import { usePlaybackValue } from '../../../playback/usePlayback';
 import type { MusicTrack } from '../../../types';
+import type { SongMotion } from '../../SongStage';
 import type { PlayerBodyProps } from '../types';
 import { useCoverColor } from '../useCoverColor';
 import { editionFor, type Edition } from './edition';
 
 /** A cover colour still being read reads as "none" for a moment; hold the last edition this long before going neutral. */
 const NEUTRAL_AFTER_MS = 300;
-/** The next edition's board slides in like the next record pulled from a crate. */
+/**
+ * The next edition's board comes in with its sleeve: from the side a swipe brings it, and for a skip from below
+ * as the old sleeve is lifted away (from above for Previous, as the last one is put back).
+ */
 const PULL = Easing.bezier(0.6, 0, 0.2, 1);
-const BOARD_IN_NEXT = SlideInRight.duration(600).easing(PULL);
-const BOARD_IN_PREVIOUS = SlideInLeft.duration(600).easing(PULL);
+const BOARD_MS = 460;
+const BOARD_IN = {
+  next: SlideInRight.duration(BOARD_MS).easing(PULL),
+  previous: SlideInLeft.duration(BOARD_MS).easing(PULL),
+  lifted: SlideInDown.duration(BOARD_MS).easing(PULL),
+  putBack: SlideInUp.duration(BOARD_MS).easing(PULL),
+  still: FadeIn.duration(300),
+};
+const boardIn = ({ direction, swiped, fadeOnly }: SongMotion) =>
+  fadeOnly ? BOARD_IN.still : swiped ? (direction === 1 ? BOARD_IN.next : BOARD_IN.previous) : direction === 1 ? BOARD_IN.lifted : BOARD_IN.putBack;
 
 /**
  * The song's edition colours. `readOwn` also reads the cover's colour here
@@ -54,13 +75,13 @@ export function useEdition(
  * (transform only, on the UI thread) that starts off screen on its first frame.
  * It fills the full player's card, which rounds the corners.
  */
-export function Board({ color, animate }: { color: string; animate: boolean }) {
-  const index = usePlaybackValue((snapshot) => snapshot.queueIndex);
-  const [layers, setLayers] = useState({ under: color, over: color, index, forward: true });
+export function Board({ color, animate, motion }: { color: string; animate: boolean; motion: SongMotion }) {
+  const [layers, setLayers] = useState<{ under: string; over: string; enter: ReturnType<typeof boardIn> }>({ under: color, over: color, enter: BOARD_IN.still });
   if (color !== layers.over) {
-    setLayers({ under: layers.over, over: color, index, forward: index >= layers.index });
+    // The way the song changed, read as the new colour arrives (the player only moves to a skip's song after it shows).
+    setLayers({ under: layers.over, over: color, enter: boardIn(motion) });
   }
-  const entering = animate && layers.under !== layers.over ? (layers.forward ? BOARD_IN_NEXT : BOARD_IN_PREVIOUS) : undefined;
+  const entering = animate && layers.under !== layers.over ? layers.enter : undefined;
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clip]}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: layers.under }]} />

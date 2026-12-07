@@ -8,10 +8,12 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Pressable } from '../components/Pressable';
+import { useFirstLayout } from '../utils/useFirstLayout';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   FadeIn,
+  FadeOut,
   ReduceMotion,
   cancelAnimation,
   interpolate,
@@ -37,15 +39,16 @@ import { MarqueeText } from '../components/MarqueeText';
 import { PressableScale } from '../components/PressableScale';
 import { showToast } from '../components/Toast';
 import { EASE_OUT, project, rubberband } from '../motion/motion';
-import { useTrackSwipe } from './useTrackSwipe';
+import { SongStage, useSongChange } from './SongStage';
 import { ProgressSlider, useFillStyle, useSmoothProgress } from './progress';
 import { PLAYER_SETTLE_MS, SHEET_OPAQUE_AT, settlePlayer, sheetTravel, type PlayerTransition } from './playerTransition';
 import { CARD_RADIUS } from './MiniPlayer';
 import { useAppStyles } from '../theme/styles';
 import { formatPlayCount, formatSleepTimer, summarizeAudio } from '../utils/format';
-import { getAudioDetails, getLyrics } from '../../modules/muse-audio-metadata';
-import { coverColor, useSongCover } from '../library/covers';
-import { tintTones, type CoverColor } from '../theme/dynamicAccent';
+import { getLyrics } from '../../modules/muse-audio-metadata';
+import { cachedAudioDetails, readAhead, readAudioDetails } from './readAhead';
+import { cachedCoverColor, coverColor, useSongCover } from '../library/covers';
+import { TINT_FADE, tintTones, type CoverColor } from '../theme/dynamicAccent';
 import { HoldToView } from '../components/HoldToView';
 import { openCoverViewer } from '../components/CoverSheets';
 import { ThemeContext } from '../theme/theme';
@@ -65,6 +68,7 @@ import { LyricsView } from './LyricsView';
 import { QueuePane } from './QueuePane';
 import { playerSwipeEnabled } from './UpNextList';
 import { VinylDisc } from './VinylDisc';
+import { useCoverColor } from './skins/useCoverColor';
 import { PlayerSkinSheet, skinLabel } from './PlayerSkinSheet';
 import { GROUP_GAP_MAX } from './playerFrame';
 import { LensSeek } from './skins/lens/LensSeek';
@@ -73,7 +77,14 @@ import { useBodySkin } from './skins/registry';
 import type { PlayerBodyProps } from './skins/types';
 
 // Module scope: layout-animation builders are not rebuilt on every render.
-const TINT_CHANGE = FadeIn.duration(500).easing(EASE_OUT);
+/**
+ * A new song's wash blends over the last one's, like the light changing: the new one rises early and
+ * the old lets go late, so the blend never dips through the plain background, whichever is drawn on top.
+ */
+const WASH_IN = FadeIn.duration(800).easing(Easing.out(Easing.cubic));
+const WASH_OUT = FadeOut.duration(800).easing(Easing.in(Easing.cubic));
+/** A song's details land after its title (they are read once it shows): they fade in rather than pop. */
+const META_IN = FadeIn.duration(200).easing(EASE_OUT);
 /** Room the volume slider takes, so the artwork shrinks to fit on short screens. */
 const VOLUME_ROW_HEIGHT = 40;
 /** Below this a cover is close to grey, so the background stays plain. */
@@ -220,12 +231,6 @@ export const FullPlayer = memo(function FullPlayer({
   const skin: PlayerSkin = preferences.playerSkin;
   const seekBar = useSeekBar(skin);
   const reduceMotion = useReducedMotion();
-  // Song changes (swipes on the cover, the skip buttons, a song ending) run
-  // through the same hook as the mini player: the old song slides out on
-  // the UI thread, the new one swaps in out of sight and slides in. The
-  // cover, title and everything about the song follow `shown`.
-  const swipe = useTrackSwipe({ track, onNext, onPrevious, trackAfterSkip, follow: 'finger', slideIn: skin !== 'lens' });
-  const shown = swipe.shownTrack;
   // One menu for the song and the player: 'actions', or straight on 'info'.
   const [menu, setMenu] = useState<'actions' | 'info' | null>(null);
   const [sheet, setSheet] = useState<'speed' | 'skin' | null>(null);
@@ -246,6 +251,14 @@ export const FullPlayer = memo(function FullPlayer({
   if (mode !== 'cover' && pane !== mode) {
     setPane(mode);
   }
+  // Song changes (swipes on the cover, the skip buttons, a song ending) hand off: the old song stays until the
+  // new one is ready, then slides out as the new one slides in (each skin wraps its picture and words in a
+  // SongStage). The cover, title and everything about the song follow `shown`.
+  const swipe = useSongChange({ track, onNext, onPrevious, trackAfterSkip, still: !isOpen || mode !== 'cover', fadeOnly: reduceMotion });
+  const shown = swipe.shownTrack;
+  // Where the song on screen sits in the queue: its "7 of 15" and "next up" change with it, not ahead of it.
+  const shownAt = shown.id === track.id ? currentIndex : queue.findIndex((song) => song.id === shown.id);
+  const shownIndex = shownAt >= 0 ? shownAt : currentIndex;
   // Only when it can really appear, so the cover never leaves an empty gap for it.
   const showVolume = preferences.showVolumeSlider && canShowVolumeSlider();
   const { theme } = useContext(ThemeContext);
@@ -270,10 +283,10 @@ export const FullPlayer = memo(function FullPlayer({
   // The title sits with the seek bar and buttons (Classic, Full-bleed, Vinyl). The room between the picture
   // and the title, with the gaps shut, opens title-seek, seek-buttons and buttons-bar first; the rest stays above the title.
   const [heroSpare, setHeroSpare] = useState(0);
-  // Full-bleed's picture stops at the screen's width, so a tall phone leaves much more room: past the
-  // caps it is shared four ways, or it all lands above the title and the title floats off the picture.
-  const bleedExtra = skin === 'bleed' ? Math.max(0, heroSpare - 3 * GROUP_GAP_MAX) / 4 : 0;
-  const groupGap = skin === 'minimal' ? 0 : Math.round(Math.min(GROUP_GAP_MAX, Math.max(0, heroSpare / 3)) + bleedExtra);
+  // Full-bleed's picture stops at the screen's width, so a tall phone leaves much more room: it is shared evenly
+  // four ways (above the title and the three gaps), so the title neither hugs the picture nor floats off it.
+  const groupGap =
+    skin === 'minimal' ? 0 : skin === 'bleed' ? Math.round(Math.max(0, heroSpare) / 4) : Math.round(Math.min(GROUP_GAP_MAX, Math.max(0, heroSpare / 3)));
   const groupSpacer = groupGap > 0 ? <View style={{ height: groupGap }} /> : null;
   // Each skin's main picture, and its size: the cover, the whole width, the record or a small cover.
   /** Where the header ends, its margins included: Lyrics and Up Next start there, and Full-bleed reaches above it. */
@@ -464,6 +477,13 @@ export const FullPlayer = memo(function FullPlayer({
   const lyricsKnown = lyrics?.trackId === shown.id;
   const trackLyrics = lyricsKnown ? lyrics.lyrics : null;
   const hasNoLyrics = lyricsKnown && trackLyrics === null;
+  // The Lyrics button keeps the last song's look until this song's lyrics are read: no flicker on a song change.
+  const lyricsLook = lyricsKnown ? { has: trackLyrics !== null, synced: trackLyrics?.synced ?? null } : null;
+  const [lastLyricsLook, setLastLyricsLook] = useState(lyricsLook);
+  if (lyricsLook && (lyricsLook.has !== lastLyricsLook?.has || lyricsLook.synced !== lastLyricsLook.synced)) {
+    setLastLyricsLook(lyricsLook);
+  }
+  const shownLyricsLook = lyricsLook ?? lastLyricsLook;
   const seekToSeconds = useCallback(
     (seconds: number) => {
       const { duration } = getPlaybackController().getProgress();
@@ -474,7 +494,7 @@ export const FullPlayer = memo(function FullPlayer({
     [onSeek],
   );
 
-  // The cover's colors, for the two-tone background behind the player. It
+  // The cover's color, for the hint of it behind the player. It
   // follows the cover the song shows: one chosen in Change cover, or the file's.
   const ownCover = useSongCover(shown.id);
   // Muse art (everywhere, or chosen for this song) has a known colour, so no cover is read for it.
@@ -494,7 +514,7 @@ export const FullPlayer = memo(function FullPlayer({
     let isActive = true;
     const cancel = afterOpening(() => {
       void Promise.all([
-        wantsDetails ? getAudioDetails(shown.id).catch(() => null) : null,
+        wantsDetails ? readAudioDetails(shown.id) : null,
         wantsLyrics ? getLyrics(shown.id).catch(() => null) : null,
         wantsTint ? coverColor(shown.id).catch(() => null) : null,
       ]).then(([details, text, color]) => {
@@ -518,14 +538,38 @@ export const FullPlayer = memo(function FullPlayer({
       cancel();
     };
   }, [afterOpening, audioDetailsFor, coverKey, isOpen, lyricsFor, preferences.coverBackground, showAudioDetails, showsMuseArt, shown.filename, shown.id, tintFor]);
+  // The songs either side, read ahead: a skip then shows its details, wash and board with the title, not after it.
+  const nextId = queue[currentIndex + 1]?.id;
+  const previousId = queue[currentIndex - 1]?.id;
+  const readsColor = preferences.coverBackground && preferences.artworkStyle !== 'generated';
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    return afterOpening(() =>
+      readAhead([nextId, previousId].filter((id): id is string => id !== undefined), { details: showAudioDetails, color: readsColor }),
+    );
+  }, [afterOpening, isOpen, nextId, previousId, readsColor, showAudioDetails]);
+  // A colour read ahead (or for an earlier visit), until this song's own read lands.
+  const aheadColor = preferences.coverBackground && !showsMuseArt && coverTint?.key !== coverKey ? cachedCoverColor(shown.id) : undefined;
   const tintColor = !preferences.coverBackground
     ? null
     : showsMuseArt
       ? { hue: generatedArtHue(shown, preferences.artSet) }
       : coverTint?.key === coverKey
         ? coverTint.color
-        : null;
+        : aheadColor && aheadColor.colorfulness >= MIN_TINT_COLORFULNESS
+          ? aheadColor
+          : null;
   const tint = tintColor === null ? null : tintTones(tintColor, theme);
+  // The wash shown: held while the next song's colour is read, so it blends from this one, never from nothing.
+  const tintKnown = !preferences.coverBackground || showsMuseArt || coverTint?.key === coverKey || aheadColor !== undefined;
+  const [wash, setWash] = useState(tint);
+  if (tintKnown && (wash?.[0] ?? null) !== (tint?.[0] ?? null)) {
+    setWash(tint);
+  }
+  // The record's light colour: read on its own, so it lands with the record, not with the song's details.
+  const vinylColor = useCoverColor(shown, skin === 'vinyl');
   // See-through chips and lines that read on the tinted background.
   const chip = theme === 'light' ? 'rgba(25, 34, 24, 0.08)' : 'rgba(255, 255, 255, 0.12)';
   // Lyrics or Up Next showing: the accent's soft tint, as on the song playing in Up Next.
@@ -537,7 +581,22 @@ export const FullPlayer = memo(function FullPlayer({
     onOpenGroup({ kind: 'group', group, key: groupKeyFor(shown, group) });
   };
 
-  const audio = showAudioDetails && audioDetails?.trackId === shown.id ? audioDetails.summary : null;
+  // This song's details: read for it, or read ahead before the skip.
+  const aheadDetails = showAudioDetails && audioDetails?.trackId !== shown.id ? cachedAudioDetails(shown.id) : undefined;
+  const audio = !showAudioDetails
+    ? null
+    : audioDetails?.trackId === shown.id
+      ? audioDetails.summary
+      : aheadDetails !== undefined
+        ? summarizeAudio(aheadDetails, shown.filename)
+        : null;
+  // Details there as the song shows come with its title; only ones read after it fade in.
+  const [metaStart, setMetaStart] = useState({ id: shown.id, audio: audio !== null, plays: playCount !== null });
+  if (metaStart.id !== shown.id) {
+    setMetaStart({ id: shown.id, audio: audio !== null, plays: playCount !== null });
+  }
+  const audioIn = metaStart.id === shown.id && metaStart.audio ? undefined : META_IN;
+  const playsIn = metaStart.id === shown.id && metaStart.plays ? undefined : META_IN;
 
   // Starts at its resting size, so opening the player does not animate it.
   // Settings › Now Playing can keep it full size while paused.
@@ -744,7 +803,7 @@ export const FullPlayer = memo(function FullPlayer({
         style={styles.playerMetaRow}
       >
         {audio ? (
-          <View style={styles.playerMetaAudio}>
+          <Animated.View entering={audioIn} style={styles.playerMetaAudio}>
             {audio.format ? (
               <View style={[styles.playerMetaBadge, { borderColor: metaColor }]}>
                 <Text style={styles.playerMetaBadgeText}>{audio.format}</Text>
@@ -756,31 +815,37 @@ export const FullPlayer = memo(function FullPlayer({
                 {audio.specs.join(' · ')}
               </Text>
             ) : null}
-          </View>
+          </Animated.View>
         ) : null}
         {audio && playCount !== null ? <Text style={[styles.fullPlayerTrackMeta, styles.playerMetaPlaysText]}>·</Text> : null}
         {playCount !== null ? (
-          <View style={styles.playerMetaPlays}>
+          <Animated.View entering={playsIn} style={styles.playerMetaPlays}>
             <ControlIcon name="play" size={10} color={metaColor} />
             <Text style={[styles.fullPlayerTrackMeta, styles.playerMetaPlaysText]}>
               {playCount.toLocaleString('en-US')}
             </Text>
-          </View>
+          </Animated.View>
         ) : null}
       </Pressable>
+    ) : showAudioDetails ? (
+      // Its place, kept while the song's details are read, so the words above never shift when they land.
+      <View style={styles.playerMetaRow} />
     ) : null;
+  // The heart is centred on the title and artist, not the details under them, so it stays put when they are off.
   const titleRow = (
-    <View style={[styles.fullPlayerTrackInfo, skin === 'bleed' && styles.playerBleedInfo]}>
-      <View style={styles.fullPlayerTrackCopy}>
-        <MarqueeText
-          text={shown.title}
-          style={[styles.fullPlayerTrackTitle, skin === 'bleed' && styles.playerBleedTitle]}
-          paused={!isOpen || !isCover || !isPlaying}
-        />
-        {artistLine}
-        {metaLine}
+    <View style={[styles.fullPlayerTrackBlock, skin === 'bleed' && styles.playerBleedInfo]}>
+      <View style={styles.fullPlayerTrackInfo}>
+        <View style={styles.fullPlayerTrackCopy}>
+          <MarqueeText
+            text={shown.title}
+            style={[styles.fullPlayerTrackTitle, skin === 'bleed' && styles.playerBleedTitle]}
+            paused={!isOpen || !isCover || !isPlaying}
+          />
+          {artistLine}
+        </View>
+        {heart}
       </View>
-      {heart}
+      {metaLine}
     </View>
   );
   // The cover exactly as stored (never the small list copy), and held for a second to see it full size.
@@ -795,7 +860,7 @@ export const FullPlayer = memo(function FullPlayer({
       onOpen={() => openCoverViewer(shown)}
     >
       {skin === 'vinyl' ? (
-        <VinylDisc track={shown} size={visualSize} spin={spin} />
+        <VinylDisc track={shown} size={visualSize} spin={spin} color={vinylColor} />
       ) : (
         <AlbumArtwork track={shown} size={visualSize} radius={skin === 'bleed' || skin === 'minimal' ? visualRadius : undefined} full />
       )}
@@ -808,21 +873,25 @@ export const FullPlayer = memo(function FullPlayer({
       collapsable={false}
       style={skin === 'bleed' ? [styles.playerBleedArt, { marginTop: -(bodyTop + headerBottom) }] : undefined}
     >
-      <Animated.View
-        style={[
-          skin === 'classic' && {
-            borderRadius: heroRadius,
-            // A soft, deep shadow lifts the cover off the backdrop.
-            boxShadow: '0px 14px 30px rgba(0, 0, 0, 0.25)',
-          },
-          skin === 'vinyl' && {
-            borderRadius: visualSize / 2,
-            boxShadow: '0px 22px 40px rgba(0, 0, 0, 0.35)',
-          },
-          visualStyle,
-        ]}
-      >
-        {visual}
+      <Animated.View style={visualStyle}>
+        {/* A new song's picture slides in as the old one's leaves; Full-bleed's (as wide as the screen) cross-fades, Vinyl's record rolls. */}
+        <SongStage motion={swipe.motion} songKey={shown.id} look={skin === 'bleed' ? 'fade' : 'slide'} roll={skin === 'vinyl' ? visualSize / 2 : undefined}>
+          <View
+            style={[
+              skin === 'classic' && {
+                borderRadius: heroRadius,
+                // A soft, deep shadow lifts the cover off the backdrop.
+                boxShadow: '0px 14px 30px rgba(0, 0, 0, 0.25)',
+              },
+              skin === 'vinyl' && {
+                borderRadius: visualSize / 2,
+                boxShadow: '0px 22px 40px rgba(0, 0, 0, 0.35)',
+              },
+            ]}
+          >
+            {visual}
+          </View>
+        </SongStage>
       </Animated.View>
     </View>
   );
@@ -832,65 +901,69 @@ export const FullPlayer = memo(function FullPlayer({
     const fontScale = Math.min(windowFontScale, MINIMAL_FONT_SCALE);
     // shortcut: a fixed height cut-off, not a measured fit; measure the free space if short phones still crowd.
     const titleSize = minimalTitleSize(shown.title, (windowWidth - 2 * SHEET_PADDING) / fontScale, windowHeight < 720 ? 56 : 72);
-    const [placeLabel, tagLabel] = minimalLabels(shown, currentIndex, queue.length);
+    const [placeLabel, tagLabel] = minimalLabels(shown, shownIndex, queue.length);
     hero = (
       <>
         <View style={styles.playerMinimalTop}>
           {visualBlock}
           <Animated.View style={[styles.playerMinimalSide, heroRestStyle]}>
-            <Text numberOfLines={2} style={styles.playerMinimalLabel}>
-              {placeLabel}
-            </Text>
-            <Text numberOfLines={2} style={styles.playerMinimalLabel}>
-              {tagLabel}
-            </Text>
+            <SongStage motion={swipe.motion} songKey={shown.id} style={styles.playerMinimalSideSong} layerStyle={styles.playerMinimalSideSong}>
+              <Text numberOfLines={2} style={styles.playerMinimalLabel}>
+                {placeLabel}
+              </Text>
+              <Text numberOfLines={2} style={styles.playerMinimalLabel}>
+                {tagLabel}
+              </Text>
+            </SongStage>
           </Animated.View>
-          <Animated.View style={heroRestStyle}>{heart}</Animated.View>
+          <Animated.View style={[styles.playerMinimalHeart, heroRestStyle]}>{heart}</Animated.View>
         </View>
         <Animated.View style={[styles.playerMinimalWords, heroRestStyle]}>
-          {/* Too long for three lines: it ends in "…", and a tap shows it whole in Song info. */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityHint="Opens song info"
-            onPress={() => {
-              hapticSelection();
-              setMenu('info');
-            }}
-          >
-            <Text
-              numberOfLines={MINIMAL_TITLE_LINES}
-              textBreakStrategy="balanced"
-              maxFontSizeMultiplier={MINIMAL_FONT_SCALE}
-              style={[styles.playerMinimalTitle, minimalTitleStyle(titleSize)]}
-            >
-              {shown.title}
-            </Text>
-          </Pressable>
-          {/* Links to the artist and album. The slop makes each tap area about 48 dp tall without spacing the lines apart. */}
-          <Pressable
-            accessibilityRole={shown.artist ? 'link' : 'text'}
-            disabled={!shown.artist}
-            hitSlop={{ top: 4, bottom: 8 }}
-            onPress={() => openGroup('artist')}
-            style={[styles.playerMinimalLink]}
-          >
-            <Text numberOfLines={1} style={styles.playerMinimalArtist}>
-              {shown.artist ?? 'Unknown artist'}
-            </Text>
-          </Pressable>
-          {shown.album ? (
+          <SongStage motion={swipe.motion} songKey={shown.id}>
+            {/* Too long for three lines: it ends in "…", and a tap shows it whole in Song info. */}
             <Pressable
-              accessibilityRole="link"
-              hitSlop={{ top: 4, bottom: 12 }}
-              onPress={() => openGroup('album')}
-              style={[styles.playerMinimalLink]}
+              accessibilityRole="button"
+              accessibilityHint="Opens song info"
+              onPress={() => {
+                hapticSelection();
+                setMenu('info');
+              }}
             >
-              <Text numberOfLines={1} style={styles.playerMinimalAlbum}>
-                {shown.album}
+              <Text
+                numberOfLines={MINIMAL_TITLE_LINES}
+                textBreakStrategy="balanced"
+                maxFontSizeMultiplier={MINIMAL_FONT_SCALE}
+                style={[styles.playerMinimalTitle, minimalTitleStyle(titleSize)]}
+              >
+                {shown.title}
               </Text>
             </Pressable>
-          ) : null}
-          {metaLine}
+            {/* Links to the artist and album. The slop makes each tap area about 48 dp tall without spacing the lines apart. */}
+            <Pressable
+              accessibilityRole={shown.artist ? 'link' : 'text'}
+              disabled={!shown.artist}
+              hitSlop={{ top: 4, bottom: 8 }}
+              onPress={() => openGroup('artist')}
+              style={[styles.playerMinimalLink]}
+            >
+              <Text numberOfLines={1} style={styles.playerMinimalArtist}>
+                {shown.artist ?? 'Unknown artist'}
+              </Text>
+            </Pressable>
+            {shown.album ? (
+              <Pressable
+                accessibilityRole="link"
+                hitSlop={{ top: 4, bottom: 12 }}
+                onPress={() => openGroup('album')}
+                style={[styles.playerMinimalLink]}
+              >
+                <Text numberOfLines={1} style={styles.playerMinimalAlbum}>
+                  {shown.album}
+                </Text>
+              </Pressable>
+            ) : null}
+            {metaLine}
+          </SongStage>
         </Animated.View>
       </>
     );
@@ -898,14 +971,16 @@ export const FullPlayer = memo(function FullPlayer({
     hero = (
       <>
         {visualBlock}
-        <View style={styles.playerHeroSpare} onLayout={(event) => setHeroSpare(Math.round(event.nativeEvent.layout.height) + 3 * groupGap)} />
+        <HeroSpare onHeight={(height) => setHeroSpare(Math.round(height) + 3 * groupGap)} />
         <Animated.View style={[styles.playerTitleGroup, heroRestStyle]}>
           {skin === 'bleed' && (
             <Text numberOfLines={1} style={styles.playerBleedFrom}>
               {queueSource ? `PLAYING FROM ${queueSource.toUpperCase()}` : 'NOW PLAYING'}
             </Text>
           )}
-          {titleRow}
+          <SongStage motion={swipe.motion} songKey={shown.id}>
+            {titleRow}
+          </SongStage>
         </Animated.View>
       </>
     );
@@ -937,7 +1012,7 @@ export const FullPlayer = memo(function FullPlayer({
     ? {
         track: shown,
         queue,
-        currentIndex,
+        currentIndex: shownIndex,
         isPlaying,
         isBuffering,
         shuffle,
@@ -976,7 +1051,7 @@ export const FullPlayer = memo(function FullPlayer({
         onChooseMode: chooseMode,
         onViewCover: () => openCoverViewer(shown),
         dismissGesture: dismissPan,
-        swipe: { gesture: swipe.gesture, style: swipe.style },
+        swipe: { gesture: swipe.gesture, motion: swipe.motion },
         heroArtRef,
         onHeroArtLayout: measureHeroArt,
         heroArtStyle: visualStyle,
@@ -991,8 +1066,8 @@ export const FullPlayer = memo(function FullPlayer({
           setHeaderBottom(Math.round(y + height));
         },
         mode,
-        hasLyrics: lyricsKnown ? trackLyrics !== null : null,
-        lyricsSynced: lyricsKnown && trackLyrics ? trackLyrics.synced : null,
+        hasLyrics: shownLyricsLook ? shownLyricsLook.has : null,
+        lyricsSynced: shownLyricsLook?.synced ?? null,
         pane: {
           shown: pane,
           style: paneStyle,
@@ -1024,15 +1099,16 @@ export const FullPlayer = memo(function FullPlayer({
         style={[StyleSheet.absoluteFill, styles.screen, sheetLayout.card, cardStyle]}
       >
         {bodySkin ? (
-          <bodySkin.Backdrop track={shown} theme={theme} coverColor={tintColor} isPlaying={isPlaying} isOpen={isOpen} />
-        ) : tint && (
-          // Two tones from the cover's colour, drawn once per song.
+          <bodySkin.Backdrop track={shown} theme={theme} coverColor={tintColor} isPlaying={isPlaying} isOpen={isOpen} motion={swipe.motion} />
+        ) : wash && (
+          // A hint of the cover's colour at the top, fading into the background; drawn once per song.
           // Drawn by Android's gradient shader on the GPU: as an SVG it was a
           // full-screen bitmap (about 10 MB) painted on the UI thread per tint.
           <Animated.View
-            key={`${tint[0]}${tint[1]}`}
-            entering={TINT_CHANGE}
-            style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(to bottom, ${tint[0]}, ${tint[1]})` }]}
+            key={wash[0]}
+            entering={WASH_IN}
+            exiting={WASH_OUT}
+            style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(to bottom, ${wash[0]}, ${wash[1]} ${TINT_FADE * 100}%)` }]}
           />
         )}
       </Animated.View>
@@ -1109,7 +1185,7 @@ export const FullPlayer = memo(function FullPlayer({
                   <Animated.View
                     pointerEvents={isCover ? 'auto' : 'none'}
                     importantForAccessibility={isCover ? 'auto' : 'no-hide-descendants'}
-                    style={[styles.playerHeroArea, skin === 'minimal' && styles.playerHeroAreaMinimal, swipe.style]}
+                    style={[styles.playerHeroArea, skin === 'minimal' && styles.playerHeroAreaMinimal]}
                   >
                     {hero}
                   </Animated.View>
@@ -1132,6 +1208,7 @@ export const FullPlayer = memo(function FullPlayer({
                       onSeek={onSeek}
                       timeStyle={styles.playerTimeText}
                       style={{ marginTop: 0 }}
+                      sizeKey="player"
                     />
                   ) : (
                     <ProgressSlider
@@ -1250,7 +1327,7 @@ export const FullPlayer = memo(function FullPlayer({
                   style={[styles.playerTopRowArt, skin === 'vinyl' && { borderRadius: THUMB / 2 }, thumbStyle]}
                 >
                   {skin === 'vinyl' ? (
-                    <VinylDisc track={shown} size={THUMB} />
+                    <VinylDisc track={shown} size={THUMB} color={vinylColor} />
                   ) : (
                     <AlbumArtwork track={shown} size={THUMB} radius={10} />
                   )}
@@ -1281,14 +1358,14 @@ export const FullPlayer = memo(function FullPlayer({
           <View accessibilityRole="toolbar" style={styles.playerBar}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={hasNoLyrics ? 'Lyrics, none in this song' : 'Lyrics'}
+              accessibilityLabel={shownLyricsLook?.has === false ? 'Lyrics, none in this song' : 'Lyrics'}
               accessibilityState={{ selected: mode === 'lyrics' }}
               onPress={() => chooseMode('lyrics')}
               style={({ pressed }) => [
                 styles.playerBarButton,
                 pressed && { backgroundColor: chip },
                 mode === 'lyrics' && { backgroundColor: barOn },
-                hasNoLyrics && styles.playerBarDim,
+                shownLyricsLook?.has === false && styles.playerBarDim,
               ]}
             >
               <ControlIcon name="lyrics" size={18} tone={mode === 'lyrics' ? 'accent' : 'muted'} />
@@ -1345,7 +1422,7 @@ export const FullPlayer = memo(function FullPlayer({
         style={[sheetLayout.flyingArt, { width: artworkSize, height: artworkSize, borderRadius: flyRadius }, flyStyle]}
       >
         {skin === 'vinyl' ? (
-          <VinylDisc track={shown} size={artworkSize} />
+          <VinylDisc track={shown} size={artworkSize} color={vinylColor} />
         ) : (
           <AlbumArtwork track={shown} size={artworkSize} radius={0} full />
         )}
@@ -1355,6 +1432,17 @@ export const FullPlayer = memo(function FullPlayer({
 });
 
 /** A thin line under the top row: where the song is. Glides on the UI thread like the mini player's line. */
+/**
+ * The room left around the cover in Classic, Full-bleed and Vinyl, which opens the gaps between the groups.
+ * Measured before its first paint (a skin switch otherwise showed the groups jump apart a moment later).
+ */
+function HeroSpare({ onHeight }: { onHeight: (height: number) => void }) {
+  const styles = useAppStyles();
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  useFirstLayout(ref, (_width, height) => onHeight(height));
+  return <View ref={ref} style={styles.playerHeroSpare} onLayout={(event) => onHeight(event.nativeEvent.layout.height)} />;
+}
+
 function PaneProgress({ track, color }: { track: MusicTrack; color: string }) {
   const styles = useAppStyles();
   const { ratio } = useSmoothProgress(track.duration);

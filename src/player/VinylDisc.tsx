@@ -1,70 +1,62 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import type { MusicTrack } from '../types';
 import { AlbumArtwork } from '../components/AlbumArtwork';
+import type { PlayerBodyProps } from './skins/types';
+import { useCoverColor } from './skins/useCoverColor';
+import { EDGE_SHADE, GROOVES, LAMP_TURN, lamp } from './vinylLook';
 
 /** The label (the song's cover) covers this much of the record's width. */
 export const VINYL_LABEL = 0.42;
-/** Groove rings, as a share of the record's radius. */
-const GROOVES = [0.96, 0.88, 0.8, 0.72, 0.64, 0.56];
 // A record is black in both themes, so these are set here, not in the theme.
-const RECORD = '#121212';
-const GROOVE = 'rgba(255, 255, 255, 0.06)';
+const RECORD = '#101010';
 const LABEL_RIM = '#0B0B0B';
-/**
- * Light falling across the record from the top left, corner to corner. Drawn
- * by Android's gradient shader: as an SVG it was a record-sized bitmap.
- */
-const SHEEN =
-  'linear-gradient(135deg, rgba(255, 255, 255, 0) 18%, rgba(255, 255, 255, 0.07) 32%, rgba(255, 255, 255, 0) 46%, ' +
-  'rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, 0.05) 74%, rgba(255, 255, 255, 0) 88%)';
+const GROOVES_AND_EDGE = `${GROOVES}, ${EDGE_SHADE}`;
 
 /**
- * The Vinyl skin's record, with the cover as its label. Grooves and the
- * light on them are drawn once and stay still; only the label turns
- * (`spin`, in degrees), since turning round grooves looks the same.
+ * The Vinyl skin's record, with the cover as its label: black, under a lamp
+ * whose light (a fan either side of the label, and the rim) takes a soft shade
+ * of the cover's colour with Settings › Cover color wash on, and is white with
+ * it off or for grey covers. The record and its light never change while a song
+ * plays, so they are drawn once into a GPU texture; only the label turns
+ * (`spin`, in degrees). `color` is the song's cover colour when the caller has
+ * read it (null for none); left out, the record reads its own.
  */
 export const VinylDisc = memo(function VinylDisc({
   track,
   size,
   spin,
+  color,
 }: {
   track: MusicTrack;
   size: number;
   spin?: SharedValue<number>;
+  color?: PlayerBodyProps['coverColor'];
 }) {
+  const own = useCoverColor(track, color === undefined);
+  const hue = (color === undefined ? own : color)?.hue ?? null;
+  // shortcut: a cover's colour read after the record shows changes its light at once (a soft tint, mostly
+  // read within the song-change slide); fade between two lamps if it is ever seen to jump.
+  const light = useMemo(() => lamp(hue), [hue]);
   const label = Math.round(size * VINYL_LABEL);
   const labelStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${spin ? spin.get() : 0}deg` }],
   }));
+  const round = { borderRadius: size / 2 };
   return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        backgroundColor: RECORD,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      {GROOVES.map((share) => (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      {/* Still while the label turns: one texture, not three shaded layers redrawn each frame. */}
+      <View renderToHardwareTextureAndroid pointerEvents="none" style={[StyleSheet.absoluteFill, round, { backgroundColor: RECORD }]}>
+        <View style={[StyleSheet.absoluteFill, round, { backgroundImage: light.fan, transform: [{ rotate: `${LAMP_TURN}deg` }] }]} />
         <View
-          key={share}
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            width: size * share,
-            height: size * share,
-            borderRadius: (size * share) / 2,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: GROOVE,
-          }}
+          style={[
+            StyleSheet.absoluteFill,
+            round,
+            { backgroundImage: GROOVES_AND_EDGE, borderWidth: Math.max(StyleSheet.hairlineWidth, size * 0.004), borderColor: light.rim },
+          ]}
         />
-      ))}
-      {/* Light falling across the record from the top left; it does not turn. */}
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: size / 2, backgroundImage: SHEEN }]} />
+      </View>
       <Animated.View
         style={[
           {

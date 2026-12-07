@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { PixelRatio, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -16,6 +16,9 @@ import { clamp } from '../../../motion/motion';
 import { getPlaybackController } from '../../../playback/PlaybackController';
 import { usePlaybackProgress } from '../../../playback/usePlayback';
 import { formatTrackDuration } from '../../../utils/format';
+import { useFirstLayout } from '../../../utils/useFirstLayout';
+import { PLAYER_SEEK, useRememberedSize } from '../../../utils/useRememberedSize';
+import { progressRatio } from '../../progress';
 import { withAlpha } from './edition';
 import { TYPE } from './fonts';
 
@@ -28,7 +31,8 @@ const MAX_DRIFT_SECONDS = 0.35;
  * Not `live` (hidden): it steps once a report instead.
  */
 function useSongRatio(fallbackDuration: number, live: boolean, isScrubbing?: SharedValue<boolean>) {
-  const ratio = useSharedValue(0);
+  // Starts where the song is: set later from JS, a line mounted mid-song would show 0 until JS is free.
+  const ratio = useSharedValue(progressRatio(fallbackDuration));
   const glide = useRef<number | null>(null);
   const syncRef = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -114,7 +118,7 @@ export const InkLine = memo(function InkLine({
   style: StyleProp<ViewStyle>;
 }) {
   const { ratio } = useSongRatio(fallbackDuration, live);
-  const width = useSharedValue(0);
+  const { value: width, onSize: onWidth } = useRememberedSize('sleeve-ink-line');
   const fillStyle = useFillStyle(ratio, width);
   const { currentTime, duration } = usePlaybackProgress(live);
   const length = duration > 0 ? duration : fallbackDuration;
@@ -125,7 +129,7 @@ export const InkLine = memo(function InkLine({
       accessibilityLabel={
         length > 0 ? `${formatTrackDuration(elapsed)} played, ${formatTrackDuration(length - elapsed)} left` : 'Song position'
       }
-      onLayout={(event: LayoutChangeEvent) => width.set(event.nativeEvent.layout.width)}
+      onLayout={(event: LayoutChangeEvent) => onWidth(event.nativeEvent.layout.width)}
       style={[styles.line, { backgroundColor: withAlpha(color, 0.18) }, style]}
     >
       <Animated.View style={[styles.fill, { backgroundColor: color, opacity: isPlaying ? 1 : 0.38 }, fillStyle]} />
@@ -152,8 +156,7 @@ export const Ruler = memo(function Ruler({
   const controller = getPlaybackController();
   const isScrubbing = useSharedValue(false);
   const { ratio, resync } = useSongRatio(fallbackDuration, live, isScrubbing);
-  const width = useSharedValue(0);
-  const [layoutWidth, setLayoutWidth] = useState(0);
+  const { size: layoutWidth, value: width, onSize: onWidth } = useRememberedSize('sleeve-ruler', PLAYER_SEEK);
   const durationValue = useSharedValue(fallbackDuration);
   const shownSecond = useSharedValue(-1);
   const [scrubSeconds, setScrubSeconds] = useState<number | null>(null);
@@ -260,10 +263,7 @@ export const Ruler = memo(function Ruler({
         fallbackDuration={fallbackDuration}
         onSeek={onSeek}
         live={live}
-        onWidth={(next) => {
-          width.set(next);
-          setLayoutWidth(next);
-        }}
+        onWidth={onWidth}
       >
         <View style={[styles.rule, { backgroundColor: faint }]} />
         {ticks.map((x) => (
@@ -304,6 +304,9 @@ function SeekArea({
       onSeek(clamp((progress.currentTime + seconds) / duration, 0, 1));
     }
   };
+  // Its width before the first paint: the ruler draws its ticks from it.
+  const area = useRef<ComponentRef<typeof View>>(null);
+  useFirstLayout(area, (width) => onWidth(width));
   return (
     <GestureDetector gesture={gesture}>
       <View
@@ -321,6 +324,7 @@ function SeekArea({
           { name: 'decrement', label: 'Back 10 seconds' },
         ]}
         onAccessibilityAction={(event) => seekBy(event.nativeEvent.actionName === 'increment' ? 10 : -10)}
+        ref={area}
         onLayout={(event: LayoutChangeEvent) => onWidth(event.nativeEvent.layout.width)}
         style={styles.seek}
       >

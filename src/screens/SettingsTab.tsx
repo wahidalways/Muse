@@ -239,6 +239,8 @@ type Props = {
   onOpenEqualizer: () => void;
   /** Replays setup's look, player, battery, you and tour steps. Folders are left alone. */
   onSetUpAgain: () => void;
+  /** Expo Go only: setup from Welcome, closing back to Home without saving anything about folders. */
+  onPreviewOnboarding: () => void;
   /** The library, for the song count and the Look & feel preview. */
   tracks: MusicTrack[];
   /** How many plays listening history holds. */
@@ -343,7 +345,7 @@ function SettingsTabBase(props: Props) {
             <PageBody {...props} page={page} />
           </>
         ) : (
-          <MainList onOpenPage={onOpenPage} />
+          <MainList onOpenPage={onOpenPage} onPreviewOnboarding={props.onPreviewOnboarding} />
         )}
       </Animated.View>
     </FindContext.Provider>
@@ -362,7 +364,7 @@ function RoundButton({ icon, label, onPress }: { icon: 'search'; label: string; 
 // ---------------------------------------------------------------------------
 // The main list: one row per page, saying what it holds.
 
-function MainList({ onOpenPage }: { onOpenPage: (page: SettingsPage) => void }) {
+function MainList({ onOpenPage, onPreviewOnboarding }: { onOpenPage: (page: SettingsPage) => void; onPreviewOnboarding: () => void }) {
   const styles = useAppStyles();
   const waiting = useUpdatePrompt().waitingVersion;
   const [isDemoOpen, setIsDemoOpen] = useState(false);
@@ -409,6 +411,7 @@ function MainList({ onOpenPage }: { onOpenPage: (page: SettingsPage) => void }) 
           />
         )}
         {isRunningInExpoGo() && <SettingsRow icon="gift" tint={TILE.teal} title="Preview What's new" subtitle="Expo Go only: the sheet after updating, with the new designs" onPress={() => setIsWhatsNewOpen(true)} />}
+        {isRunningInExpoGo() && <SettingsRow icon="rocket" tint={TILE.teal} title="Preview onboarding" subtitle="Expo Go only: setup from Welcome, as on a first run" onPress={onPreviewOnboarding} />}
       </SettingsSection>
     </>
   );
@@ -798,7 +801,7 @@ function PlayerPage({ accent }: Props) {
         <Find id="coverBackground">
           <SettingsSwitchRow
             title="Cover color wash"
-            subtitle="A soft wash of the cover's color behind the player"
+            subtitle="A hint of the cover's color behind the player"
             value={preferences.coverBackground}
             onValueChange={(value) => setPreference('coverBackground', value)}
             accent={switchColor}

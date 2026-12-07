@@ -1,14 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, type ComponentRef } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  Easing,
-  Extrapolation,
-  interpolate,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { AlbumArtwork } from '../../../components/AlbumArtwork';
 import { FavoriteButton } from '../../../components/FavoriteButton';
 import { HoldToView } from '../../../components/HoldToView';
@@ -21,9 +14,12 @@ import { usePreferences, useSeekBar } from '../../../settings/preferences';
 import type { RepeatMode } from '../../../types';
 import { formatPlayCount, formatSleepTimer } from '../../../utils/format';
 import { hapticSelection } from '../../../utils/haptics';
+import { useFirstLayout } from '../../../utils/useFirstLayout';
+import { useRememberedSize } from '../../../utils/useRememberedSize';
 import { MiniProgressLine } from '../../MiniPlayer';
 import { ProgressSlider } from '../../progress';
 import { HEART_PULL, PLAYER_HEADER } from '../../playerFrame';
+import { SongStage } from '../../SongStage';
 import { useSecondsLeft } from '../../useSecondsLeft';
 import { VolumeSlider } from '../../VolumeSlider';
 import { PaneLookProvider } from '../PaneLook';
@@ -43,7 +39,6 @@ const PANE_BOTTOM = BAR_GLASS + 6;
 const THUMB = 52;
 const LINK_SLOP = { top: 9, bottom: 9 };
 /** A new song's cover rises out of the deck and overshoots a touch. */
-const SONG_RISE = { duration: 560, easing: Easing.bezier(0.22, 1.18, 0.36, 1) };
 /**
  * The least room between the header and the cover: Classic's 12, so the cover starts where it does
  * in the other skins. Extra height opens the deck's three gaps first, up to GAP_MAX each.
@@ -131,9 +126,12 @@ export function LensBody({
   const decorate = isOpen && isCover && !reduceMotion;
   const seekBar = useSeekBar('lens');
   // The cover area's height with the deck's gaps shut: what is spare beyond TOP_ROOM opens them.
-  const [room, setRoom] = useState(0);
+  // Starts at the last one measured, so after a skin switch the deck's gaps are open in the first frame, not with a jump.
+  const { size: room, onSize: setRoom } = useRememberedSize('lens-room');
   const gap = deckGap(room, art);
   const spacer = gap > 0 ? <View style={{ height: gap }} /> : null;
+  const coverAreaRef = useRef<ComponentRef<typeof View>>(null);
+  useFirstLayout(coverAreaRef, (_width, height) => setRoom(Math.round(height) + 3 * gap));
   // The audio line keeps its place while a new song's details are read, so the deck never shrinks and the cover never jumps.
   const { showAudioDetails } = usePreferences();
   const hasDetailsRow = showAudioDetails || playCount !== null;
@@ -150,29 +148,6 @@ export function LensBody({
   }));
   const circleStyle = useAnimatedStyle(() => ({ opacity: paneShown.get() }));
 
-  // A new song: its cover rises out of the deck with a little overshoot and the words roll in.
-  const change = useSharedValue(0);
-  const lastSong = useRef(track.id);
-  // A layout effect, so the rise starts with the swap's commit, not a frame after the cover showed at rest.
-  useLayoutEffect(() => {
-    if (lastSong.current === track.id) {
-      return;
-    }
-    lastSong.current = track.id;
-    if (decorate) {
-      change.set(1);
-      change.set(withTiming(0, SONG_RISE));
-    }
-  }, [change, decorate, track.id]);
-  const riseStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(change.get(), [0.55, 1], [1, 0], Extrapolation.CLAMP),
-    transform: [{ translateY: change.get() * 46 }, { scale: 1 - change.get() * 0.07 }],
-  }));
-  const rollStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(change.get(), [0, 0.6], [1, 0], Extrapolation.CLAMP),
-    transform: [{ translateY: change.get() * 10 }],
-  }));
-
   const hidden = isCover ? 'auto' : 'no-hide-descendants';
   return (
     <View style={b.fill}>
@@ -183,19 +158,23 @@ export function LensBody({
           <Header c={c} queueSource={queueSource} onClose={onClose} onOpenMenu={onOpenMenu} onLayout={onHeaderLayout} circleStyle={circleStyle} />
           <GestureDetector gesture={swipe.gesture}>
             <Animated.View
+              ref={coverAreaRef}
               pointerEvents={isCover ? 'auto' : 'none'}
               importantForAccessibility={hidden}
               onLayout={(event) => setRoom(Math.round(event.nativeEvent.layout.height) + 3 * gap)}
-              style={[b.coverArea, swipe.style]}
+              style={b.coverArea}
             >
               <View ref={heroArtRef} onLayout={onHeroArtLayout} collapsable={false}>
                 <Animated.View style={heroArtStyle}>
-                  <Animated.View style={[{ borderRadius: ART_RADIUS, boxShadow: c.coverShadow }, riseStyle]}>
-                    <HoldToView size={art} radius={ART_RADIUS} label={`Cover of ${track.title}`} onOpen={onViewCover}>
-                      <AlbumArtwork track={track} size={art} radius={ART_RADIUS} full />
-                    </HoldToView>
-                    <View pointerEvents="none" style={[b.coverEdge, { borderColor: c.coverEdge }]} />
-                  </Animated.View>
+                  {/* A song change: the old cover sinks away and the new one rises out of the deck. */}
+                  <SongStage motion={swipe.motion} songKey={track.id} look="deck">
+                    <View style={{ borderRadius: ART_RADIUS, boxShadow: c.coverShadow }}>
+                      <HoldToView size={art} radius={ART_RADIUS} label={`Cover of ${track.title}`} onOpen={onViewCover}>
+                        <AlbumArtwork track={track} size={art} radius={ART_RADIUS} full />
+                      </HoldToView>
+                      <View pointerEvents="none" style={[b.coverEdge, { borderColor: c.coverEdge }]} />
+                    </View>
+                  </SongStage>
                 </Animated.View>
               </View>
             </Animated.View>
@@ -206,40 +185,46 @@ export function LensBody({
               <Animated.View style={[b.deckGlass, glassFill(c), deckGlassStyle]} />
             </View>
             <Animated.View pointerEvents={isCover ? 'box-none' : 'none'} importantForAccessibility={hidden} style={restStyle}>
-              <Animated.View style={rollStyle}>
-                <Pressable accessibilityRole="button" accessibilityLabel={track.title} accessibilityHint="Opens song info" onPress={onOpenInfo}>
-                  <View importantForAccessibility="no-hide-descendants">
-                    <MarqueeText
-                      text={track.title}
-                      style={[b.title, { fontFamily: c.semibold, color: c.text }]}
-                      paused={!isOpen || !isCover || !isPlaying}
-                      fadeColor={c.glass}
-                    />
-                  </View>
-                </Pressable>
-                <View style={b.artistRow}>
-                  <View style={b.links}>
-                    {track.artist ? (
-                      <Pressable accessibilityRole="link" accessibilityLabel={`Go to ${track.artist}`} hitSlop={LINK_SLOP} onPress={() => onOpenGroup('artist')} style={b.artistLink}>
-                        <Text numberOfLines={1} style={[b.artist, { fontFamily: c.medium, color: c.text }]}>
-                          {track.artist}
-                        </Text>
-                      </Pressable>
-                    ) : (
-                      <Text numberOfLines={1} style={[b.artist, { fontFamily: c.regular, color: c.muted }]}>
-                        Unknown artist
-                      </Text>
-                    )}
-                    {track.album ? (
-                      <>
-                        <Text style={[b.artist, b.dot, { fontFamily: c.regular, color: c.muted }]}>·</Text>
-                        <Pressable accessibilityRole="link" accessibilityLabel={`Go to ${track.album}`} hitSlop={LINK_SLOP} onPress={() => onOpenGroup('album')} style={b.albumLink}>
+              {/* A new song's words hand off with its cover, from the side it came from. */}
+              <SongStage motion={swipe.motion} songKey={track.id} look="rise">
+                {/* The heart is centred on the title and artist together, as in Classic. */}
+                <View style={b.nameRow}>
+                  <View style={b.names}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={track.title} accessibilityHint="Opens song info" onPress={onOpenInfo}>
+                      <View importantForAccessibility="no-hide-descendants">
+                        <MarqueeText
+                          text={track.title}
+                          style={[b.title, { fontFamily: c.semibold, color: c.text }]}
+                          paused={!isOpen || !isCover || !isPlaying}
+                          fadeColor={c.glass}
+                        />
+                      </View>
+                    </Pressable>
+                    <View style={b.artistRow}>
+                      <View style={b.links}>
+                        {track.artist ? (
+                          <Pressable accessibilityRole="link" accessibilityLabel={`Go to ${track.artist}`} hitSlop={LINK_SLOP} onPress={() => onOpenGroup('artist')} style={b.artistLink}>
+                            <Text numberOfLines={1} style={[b.artist, { fontFamily: c.medium, color: c.text }]}>
+                              {track.artist}
+                            </Text>
+                          </Pressable>
+                        ) : (
                           <Text numberOfLines={1} style={[b.artist, { fontFamily: c.regular, color: c.muted }]}>
-                            {track.album}
+                            Unknown artist
                           </Text>
-                        </Pressable>
-                      </>
-                    ) : null}
+                        )}
+                        {track.album ? (
+                          <>
+                            <Text style={[b.artist, b.dot, { fontFamily: c.regular, color: c.muted }]}>·</Text>
+                            <Pressable accessibilityRole="link" accessibilityLabel={`Go to ${track.album}`} hitSlop={LINK_SLOP} onPress={() => onOpenGroup('album')} style={b.albumLink}>
+                              <Text numberOfLines={1} style={[b.artist, { fontFamily: c.regular, color: c.muted }]}>
+                                {track.album}
+                              </Text>
+                            </Pressable>
+                          </>
+                        ) : null}
+                      </View>
+                    </View>
                   </View>
                   <View style={b.heart}>
                     <FavoriteButton trackId={track.id} title={track.title} size={22} />
@@ -287,10 +272,10 @@ export function LensBody({
                 ) : hasDetailsRow ? (
                   <View style={b.details} />
                 ) : null}
-              </Animated.View>
+              </SongStage>
               {spacer}
               {seekBar === 'waveform' ? (
-                <LensSeek track={track} c={c} isOpen={isOpen} live={isOpen && isCover} decorate={decorate} onSeek={onSeek} />
+                <LensSeek track={track} c={c} isOpen={isOpen} live={isOpen && isCover} decorate={decorate} onSeek={onSeek} sizeKey="lens" />
               ) : (
                 <ProgressSlider
                   fallbackDuration={track.duration}
@@ -526,7 +511,7 @@ export function Bar({
   const speed = useTrackSpeed(trackId);
   const secondsLeft = useSecondsLeft(sleepTimerEndsAt);
   const sleep = sleepAtTrackEnd ? 'Song end' : secondsLeft > 0 ? formatSleepTimer(secondsLeft) : '';
-  // Narrow phones (or a long sleep label) tighten the bar and drop "Off" and the words "Up Next" (its count stays), so all four fit.
+  // Narrow phones (or a long sleep label) tighten the bar and drop "Off" and the words "Up Next" (its icon stays), so all four fit.
   const compact = screenWidth < (sleep.length > 5 ? 420 : 384);
   return (
     <View accessibilityRole="toolbar" style={b.bar}>
@@ -568,7 +553,6 @@ export function Bar({
         compact={compact}
         icon="queue"
         label={compact ? '' : 'Up Next'}
-        count={upNextCount}
         on={mode === 'queue'}
         a11yLabel={upNextCount === undefined ? 'Up Next' : `Up Next, ${upNextCount} songs`}
         onPress={() => onChooseMode('queue')}
@@ -582,7 +566,6 @@ function BarButton({
   compact,
   icon,
   label,
-  count,
   on = false,
   set = false,
   dim = false,
@@ -593,7 +576,6 @@ function BarButton({
   compact: boolean;
   icon?: LensIconName;
   label: string;
-  count?: number;
   /** Lyrics or Up Next showing: the soft accent pill. */
   on?: boolean;
   /** A speed or sleep timer set: accent words. */
@@ -616,13 +598,6 @@ function BarButton({
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[b.barLabel, { fontFamily: c.medium, color }]}>
           {label}
         </Text>
-      )}
-      {count !== undefined && (
-        <View style={[b.count, { backgroundColor: on ? c.accent : c.faint }]}>
-          <Text maxFontSizeMultiplier={1.15} style={[b.countText, { fontFamily: c.semibold, color: on ? c.bg : c.text }]}>
-            {count}
-          </Text>
-        </View>
       )}
     </Pressable>
   );
@@ -708,6 +683,15 @@ export const b = StyleSheet.create({
     fontSize: 26,
     lineHeight: 31,
     letterSpacing: -0.57,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  names: {
+    flex: 1,
+    minWidth: 0,
   },
   artistRow: {
     height: 26,
@@ -866,19 +850,6 @@ export const b = StyleSheet.create({
     fontWeight: 'normal',
     fontSize: 13.5,
     fontVariant: ['tabular-nums'],
-  },
-  count: {
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 6,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  countText: {
-    fontWeight: 'normal',
-    fontSize: 11.5,
-    lineHeight: 14,
   },
   dim: {
     opacity: 0.4,

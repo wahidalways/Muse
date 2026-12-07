@@ -19,5 +19,5 @@ export const PREVIEW_AT = 1 / 3;
 /** A 44 dp icon button (the heart) holding a 22 dp glyph: pulled out by this, its ink meets the edge. */
 export const HEART_PULL = -11;
 
-/** The full player's Up Next rows, with their bigger covers. One height for all, so drags and the reveal scroll count rows. */
+/** The full player's Up Next rows, with their bigger covers. One height for all, so drags count rows. */
 export const PANE_ROW_HEIGHT = 64;

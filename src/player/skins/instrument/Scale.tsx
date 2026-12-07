@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { PixelRatio, Text, View } from 'react-native';
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -15,10 +15,14 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { getPlaybackController } from '../../../playback/PlaybackController';
 import { formatTrackDuration } from '../../../utils/format';
+import { useFirstLayout } from '../../../utils/useFirstLayout';
+import { PLAYER_SEEK, useRememberedSize } from '../../../utils/useRememberedSize';
 import { PPS, type Kit } from './kit';
 import { Roll } from './parts';
 
 /** A short slide to a new spot: a seek, or settling exactly where a pause left it. */
+/** The tape's played half: half a seek bar's width. */
+const HALF_SEEK = { ...PLAYER_SEEK, share: 0.5 };
 const STEP = { duration: 240, easing: Easing.bezier(0.3, 0.7, 0.2, 1) };
 /** The glide is re-aimed only when it has drifted this far from the player's reports. */
 const MAX_DRIFT_SECONDS = 0.35;
@@ -86,8 +90,8 @@ export const Scale = memo(function Scale({
   const startLength = initial.duration > 0 ? initial.duration : fallbackDuration;
   const pos = useSharedValue(initial.currentTime);
   const length = useSharedValue(startLength);
-  const half = useSharedValue(0);
-  const railWidth = useSharedValue(0);
+  const { size: halfWidth, value: half, onSize: onHalfWidth } = useRememberedSize('instrument-half', HALF_SEEK);
+  const { value: railWidth, onSize: onRailWidth } = useRememberedSize('instrument-rail', PLAYER_SEEK);
   const scrubbing = useSharedValue(false);
   const scrubStart = useSharedValue(0);
   const shownSecond = useSharedValue(-1);
@@ -95,7 +99,11 @@ export const Scale = memo(function Scale({
   const [clock, setClock] = useState({ sec: Math.floor(initial.currentTime), jump: false });
   const [span, setSpan] = useState(() => windowAround(initial.currentTime, initial.currentTime));
   const [shownLength, setShownLength] = useState(Math.floor(startLength));
-  const [halfWidth, setHalfWidth] = useState(0);
+  // Both widths as early as can be, so the tape's spacing and the rail's fill never jump in.
+  const halfRef = useRef<ComponentRef<typeof View>>(null);
+  const railRef = useRef<ComponentRef<typeof View>>(null);
+  useFirstLayout(halfRef, onHalfWidth);
+  useFirstLayout(railRef, onRailWidth);
   const pps = tapeScale(shownLength, halfWidth);
   const ppsValue = useSharedValue(pps);
   useEffect(() => ppsValue.set(pps), [pps, ppsValue]);
@@ -380,11 +388,9 @@ export const Scale = memo(function Scale({
           style={s.tape}
         >
           <View
+            ref={halfRef}
             style={[s.half, s.halfPlayed]}
-            onLayout={(event) => {
-              half.set(event.nativeEvent.layout.width);
-              setHalfWidth(event.nativeEvent.layout.width);
-            }}
+            onLayout={(event) => onHalfWidth(event.nativeEvent.layout.width)}
           >
             <Animated.View style={[s.strip, playedStrip]}>
               <TapeTicks kit={kit} lo={span.lo} hi={span.hi} length={shownLength} pps={pps} played />
@@ -402,8 +408,9 @@ export const Scale = memo(function Scale({
       </GestureDetector>
       <GestureDetector gesture={railGesture}>
         <View
+          ref={railRef}
           importantForAccessibility="no-hide-descendants"
-          onLayout={(event) => railWidth.set(event.nativeEvent.layout.width)}
+          onLayout={(event) => onRailWidth(event.nativeEvent.layout.width)}
           style={s.rail}
         >
           <View style={s.railTrack} />

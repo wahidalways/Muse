@@ -17,6 +17,7 @@ import { ControlIcon, PlaybackGlyph } from '../../components/icons';
 import { useAppStyles } from '../../theme/styles';
 import type { MusicTrack } from '../../types';
 import { ProgressSlider } from '../progress';
+import { SongStage } from '../SongStage';
 import { VolumeSlider } from '../VolumeSlider';
 import type { PlayerBodyProps, SkinModule } from './types';
 
@@ -76,28 +77,33 @@ export function PlaceholderBody({
               </Pressable>
             </View>
             <GestureDetector gesture={swipe.gesture}>
-              <Animated.View style={[styles.playerHeroArea, swipe.style]}>
+              <Animated.View style={styles.playerHeroArea}>
                 <View ref={heroArtRef} onLayout={onHeroArtLayout} collapsable={false}>
                   <Animated.View style={heroArtStyle}>
-                    <HoldToView size={ART} radius={ART_RADIUS} label={`Cover of ${track.title}`} onOpen={onViewCover}>
-                      <AlbumArtwork track={track} size={ART} radius={ART_RADIUS} full />
-                    </HoldToView>
+                    {/* The song's picture and its words each in a SongStage: a song change hands off between them. */}
+                    <SongStage motion={swipe.motion} songKey={track.id}>
+                      <HoldToView size={ART} radius={ART_RADIUS} label={`Cover of ${track.title}`} onOpen={onViewCover}>
+                        <AlbumArtwork track={track} size={ART} radius={ART_RADIUS} full />
+                      </HoldToView>
+                    </SongStage>
                   </Animated.View>
                 </View>
               </Animated.View>
             </GestureDetector>
             <Animated.View style={restStyle}>
-              <View style={styles.fullPlayerTrackInfo}>
-                <View style={styles.fullPlayerTrackCopy}>
-                  <Text numberOfLines={1} style={styles.fullPlayerTrackTitle}>
-                    {track.title}
-                  </Text>
-                  <Text numberOfLines={1} style={styles.fullPlayerTrackArtist}>
-                    {track.artist ?? 'Unknown artist'}
-                  </Text>
+              <SongStage motion={swipe.motion} songKey={track.id}>
+                <View style={[styles.fullPlayerTrackBlock, styles.fullPlayerTrackInfo]}>
+                  <View style={styles.fullPlayerTrackCopy}>
+                    <Text numberOfLines={1} style={styles.fullPlayerTrackTitle}>
+                      {track.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.fullPlayerTrackArtist}>
+                      {track.artist ?? 'Unknown artist'}
+                    </Text>
+                  </View>
+                  <FavoriteButton trackId={track.id} title={track.title} size={22} />
                 </View>
-                <FavoriteButton trackId={track.id} title={track.title} size={22} />
-              </View>
+              </SongStage>
               <ProgressSlider fallbackDuration={track.duration} onSeek={onSeek} variant="full" animate={isOpen && mode === 'cover'} />
               <View style={styles.fullPlayerControls}>
                 <Pressable accessibilityRole="button" accessibilityLabel="Shuffle" onPress={onToggleShuffle} style={styles.fullPlayerModeButton}>
