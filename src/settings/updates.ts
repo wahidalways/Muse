@@ -114,7 +114,7 @@ export function whatsNew(markdown: string): string {
   return (stop === -1 ? lines : lines.slice(0, stop)).join('\n').trim();
 }
 
-/** What's new in one version (for the note after updating), or null when GitHub cannot be reached. */
+/** What's new in one version (for the note after updating): '' when it has no release or notes, null when GitHub cannot be reached. */
 export async function fetchReleaseNotes(version: string): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
@@ -123,11 +123,14 @@ export async function fetchReleaseNotes(version: string): Promise<string | null>
       headers: { Accept: 'application/vnd.github+json' },
       signal: controller.signal,
     });
+    if (response.status === 404) {
+      return '';
+    }
     if (!response.ok) {
       return null;
     }
     const release = (await response.json()) as Release;
-    return releaseNotes(whatsNew(release.body ?? '')) || null;
+    return releaseNotes(whatsNew(release.body ?? ''));
   } catch {
     return null;
   } finally {
@@ -135,8 +138,12 @@ export async function fetchReleaseNotes(version: string): Promise<string | null>
   }
 }
 
-/** A picture on its own line of the notes: "![Lens, Sleeve and Instrument](https://...png)". */
-const IMAGE_LINE = /^!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)$/m;
+/**
+ * A picture on its own line of the notes: "![Lens, Sleeve and Instrument](https://...png)", or the same
+ * as a heading ("## ![...](...)"): Muse 1.5 shows a bare picture line as a "!Lens..." change, but drops
+ * a heading with no changes under it, so release notes use the heading form.
+ */
+const IMAGE_LINE = /^(?:#{1,6}\s*)?!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)$/m;
 
 /** The notes' first picture line, shown in the update sheet's window; null when they have none. */
 export function releaseImage(notes: string): { uri: string; label: string } | null {
@@ -150,7 +157,7 @@ export function releaseImage(notes: string): { uri: string; label: string } | nu
  * dropped, links kept as their text, list items as bullets, runs of blank
  * lines folded, a picture line kept whole. Long notes are cut at a line.
  */
-export function releaseNotes(markdown: string, limit = 1200): string {
+export function releaseNotes(markdown: string, limit = 1600): string {
   const lines = markdown
     .replace(/\r/g, '')
     .split('\n')

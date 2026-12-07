@@ -57,7 +57,8 @@ const DEMOS: Demo[] = [
   { file: require('../../assets/demo/demo-8.wav'), title: 'Last Ferry Home', artist: 'Lumen Coast', album: 'Golden Hour', year: 2024, trackNumber: 3, genre: 'Pop', duration: 19, art: GOLDEN, addedDaysAgo: 3 },
   // Leading number and accent: checks natural and accent-aware sorting.
   { file: require('../../assets/demo/demo-9.wav'), title: '2 AM Interstate', artist: 'Velvet Static', album: 'Night Drive', year: 2023, trackNumber: 1, genre: 'Synthwave', duration: 36, art: NIGHT, addedDaysAgo: 12 },
-  { file: require('../../assets/demo/demo-10.wav'), title: 'Chrome Reflections', artist: 'Velvet Static', album: 'Night Drive', year: 2023, trackNumber: 2, genre: 'Synthwave', duration: 28, art: NIGHT, addedDaysAgo: 12 },
+  // Long title: checks one-line titles (sideways scroll, "…" on small keys and rows).
+  { file: require('../../assets/demo/demo-10.wav'), title: 'Chrome Reflections on the Endless Coastal Highway (Extended Night Mix)', artist: 'Velvet Static', album: 'Night Drive', year: 2023, trackNumber: 2, genre: 'Synthwave', duration: 28, art: NIGHT, addedDaysAgo: 12 },
   { file: require('../../assets/demo/demo-11.wav'), title: 'Afterglow Exit', artist: 'Velvet Static', album: 'Night Drive', year: 2023, trackNumber: 3, genre: 'Synthwave', duration: 22, art: NIGHT, addedDaysAgo: 12 },
   // Ada Rowe has two albums: checks the artist collage and "N albums".
   { file: require('../../assets/demo/demo-12.wav'), title: 'Wildflower Map', artist: 'Ada Rowe', album: 'Field Notes', year: 2021, trackNumber: 1, genre: 'Folk', duration: 33, art: FIELD, addedDaysAgo: 40 },

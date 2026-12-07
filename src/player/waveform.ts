@@ -29,12 +29,13 @@ function remember(trackId: string, bars: number[] | null) {
 
 /**
  * The song's loudness over time, WAVEFORM_BARS values from 0 to 1, measured
- * once per song by Muse's decoder and cached on the phone. Null until it is
- * ready, when it cannot be read (Expo Go, bar the demo songs; a file that will not decode), or
- * when `enabled` is false and it was not measured yet; callers draw a plain line then. One measured
- * before shows even while not enabled, so the closed player opens with it rather than a line.
+ * once per song by Muse's decoder and cached on the phone. Undefined until it is
+ * ready (or when `enabled` is false and it was not measured yet); null when it cannot
+ * be read (Expo Go, bar the demo songs; a file that will not decode). Callers draw a plain
+ * line for either. One measured before shows even while not enabled, so the closed player
+ * opens with it rather than a line.
  */
-export function useWaveform(track: MusicTrack, enabled: boolean): number[] | null {
+export function useWaveform(track: MusicTrack, enabled: boolean): number[] | null | undefined {
   const trackId = track.id;
   const [loaded, setLoaded] = useState<{ trackId: string; bars: number[] | null } | null>(null);
 
@@ -74,7 +75,7 @@ export function useWaveform(track: MusicTrack, enabled: boolean): number[] | nul
     return remembered.get(trackId) ?? null;
   }
   if (!enabled) {
-    return null;
+    return undefined;
   }
-  return loaded?.trackId === trackId ? loaded.bars : null;
+  return loaded?.trackId === trackId ? loaded.bars : undefined;
 }

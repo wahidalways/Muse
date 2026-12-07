@@ -83,11 +83,39 @@ export async function saveOnlineCover(trackId: string, url: string, ref: string)
   setSongCover(trackId, { kind: 'image', uri: saved.uri, ref });
 }
 
+/** Colours read, by song and the cover it shows; the full player reads the songs either side ahead. */
+const colorCache = new Map<string, CoverColor | null>();
+const COLOR_CACHE_SIZE = 64;
+
+function colorKey(trackId: string): string {
+  const cover = getSongCover(trackId);
+  return `${trackId}|${cover?.kind === 'image' ? cover.uri : ''}|${getPreferences().bestFileCover}`;
+}
+
+/** The colour already read for the cover the song shows now; undefined when it has not been read. */
+export function cachedCoverColor(trackId: string): CoverColor | null | undefined {
+  return colorCache.get(colorKey(trackId));
+}
+
 /**
  * The main hue of the cover the song shows: its own picture, the best one in
  * its file, or Android's. Muse art's hue comes from generatedArtHue instead.
+ * Read once per cover (a failed read is not kept, so it is tried again).
  */
 export async function coverColor(trackId: string): Promise<CoverColor | null> {
+  const key = colorKey(trackId);
+  if (colorCache.has(key)) {
+    return colorCache.get(key) ?? null;
+  }
+  const color = await readCoverColor(trackId);
+  colorCache.set(key, color);
+  if (colorCache.size > COLOR_CACHE_SIZE) {
+    colorCache.delete(colorCache.keys().next().value as string);
+  }
+  return color;
+}
+
+async function readCoverColor(trackId: string): Promise<CoverColor | null> {
   const cover = getSongCover(trackId);
   if (cover?.kind === 'image') {
     return getImageColor(cover.uri);

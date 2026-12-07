@@ -197,17 +197,12 @@ assert.equal(accentForCover({ hue: 170, colorfulness: 0.4 }, 'lime', ACCENTS), '
 assert.equal(accentForCover({ hue: 205, colorfulness: 0.05 }, 'rose', ACCENTS), 'rose', 'grey cover');
 assert.equal(accentForCover(null, 'teal', ACCENTS), 'teal', 'no cover');
 
-// Cover color wash: a hue alone keeps the old look; measured covers follow their colors.
-assert.deepEqual(tintTones({ hue: 200 }, 'dark'), ['hsl(214, 36%, 27%)', 'hsl(200, 30%, 8%)'], 'hue only, dark');
-assert.deepEqual(tintTones({ hue: 200 }, 'light'), ['hsl(214, 52%, 88%)', 'hsl(200, 30%, 79%)'], 'hue only, light');
-assert.deepEqual(
-  tintTones({ hue: 10, saturation: 0.5, lightness: 0.5, secondHue: 220 }, 'dark'),
-  ['hsl(10, 42%, 27%)', 'hsl(220, 32%, 11%)'],
-  'main color on top, second color at the bottom',
-);
-assert.equal(tintTones({ hue: 10, saturation: 1, lightness: 1 }, 'dark')[0], 'hsl(24, 60%, 33%)', 'vivid and bright stays readable');
-assert.equal(tintTones({ hue: 10, saturation: 0, lightness: 0 }, 'dark')[0], 'hsl(24, 18%, 21%)', 'muted and dark');
-assert.equal(tintTones({ hue: 359.6, saturation: 0.5 }, 'light')[1], 'hsl(0, 33%, 79%)', 'hue wraps at 360');
+// Cover color wash: a quiet hint of the main color on top, fading to clear; vivid covers tint a little more.
+assert.deepEqual(tintTones({ hue: 200 }, 'light'), ['hsla(200, 37%, 88%, 1)', 'hsla(200, 37%, 88%, 0)'], 'hue only, light');
+assert.deepEqual(tintTones({ hue: 200 }, 'dark'), ['hsla(200, 33%, 18%, 1)', 'hsla(200, 33%, 18%, 0)'], 'hue only, dark');
+assert.equal(tintTones({ hue: 10, saturation: 1 }, 'light')[0], 'hsla(10, 46%, 88%, 1)', 'vivid stays a hint');
+assert.equal(tintTones({ hue: 10, saturation: 0 }, 'dark')[0], 'hsla(10, 20%, 18%, 1)', 'muted');
+assert.equal(tintTones({ hue: 359.6, saturation: 0.5 }, 'light')[0], 'hsla(0, 37%, 88%, 1)', 'hue wraps at 360');
 
 // A-Z index: accents fold, non-letters go under #, each letter's first row.
 assert.equal(indexLetter('Émilie'), 'E');
@@ -575,6 +570,10 @@ console.log('queue order checks passed');
   const { releaseImage } = await import('../src/settings/updates.ts');
   assert.deepEqual(releaseImage(pictured), { uri: 'https://x.y/a.png', label: 'Lens and Sleeve' });
   assert.equal(releaseImage('• See ![x](https://x.y/a.png) here\n![y](http://x.y/b.png)'), null, 'only https, on its own line');
+  // The heading form, which Muse 1.5 hides (a heading with no changes under it).
+  const headed = releaseNotes('Intro\n\n## ![Lens](https://x.y/a.png)\n## New\n- One');
+  assert.equal(headed, 'Intro\n\n## ![Lens](https://x.y/a.png)\n## New\n• One', 'a picture heading stays whole');
+  assert.deepEqual(releaseImage(headed), { uri: 'https://x.y/a.png', label: 'Lens' });
   const { whatsNew } = await import('../src/settings/updates.ts');
   assert.equal(
     whatsNew('A small update.\n\n- Faster covers\n\n**Install:** download the APK.\n\nMuse is free for everyone.'),
@@ -583,6 +582,23 @@ console.log('queue order checks passed');
   );
   assert.equal(whatsNew('- One change'), '- One change', 'no install line: all of it');
   assert.equal(releaseNotes(''), '');
+  // What's new after updating: no release is '' (done with), out of reach is null (try again next open).
+  const { fetchReleaseNotes } = await import('../src/settings/updates.ts');
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response('', { status: 404 });
+    assert.equal(await fetchReleaseNotes('9.9.0'), '', 'no release: empty notes');
+    globalThis.fetch = async () => new Response('', { status: 503 });
+    assert.equal(await fetchReleaseNotes('9.9.0'), null, 'server trouble: try again');
+    globalThis.fetch = async () => {
+      throw new TypeError('offline');
+    };
+    assert.equal(await fetchReleaseNotes('9.9.0'), null, 'offline: try again');
+    globalThis.fetch = async () => new Response(JSON.stringify({ body: '- Faster\n\n**Install:** get the APK' }), { status: 200 });
+    assert.equal(await fetchReleaseNotes('9.9.0'), '• Faster', 'notes without the install line');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 }
 console.log('update checks passed');
 
@@ -648,3 +664,18 @@ console.log('widget checks passed');
   assert.equal(THIRD_PARTY_NOTICES, file.replace(/^# Third-party notices\n\n/, ''), 'src/settings/notices.ts and THIRD_PARTY_NOTICES.md differ');
 }
 console.log('notices checks passed');
+
+// Vinyl: the grooves' gradient stops rise (a falling stop draws wrong), and the lamp's light follows the wash.
+{
+  const { GROOVES, lamp } = await import('../src/player/vinylLook.ts');
+  const at = [...GROOVES.matchAll(/ (-?[\d.]+)%/g)].map((match) => Number(match[1]));
+  assert.ok(at.length > 100, 'grooves drawn');
+  at.forEach((position, index) => assert.ok(index === 0 || position >= at[index - 1], `stop ${index} at ${position}% falls`));
+  assert.ok(at[0] > 48 && at.at(-1) < 100, 'grooves sit between the run-out and the edge');
+  const white = lamp(null);
+  assert.equal((white.fan.match(/radial-gradient/g) ?? []).length, 6, 'three ellipses a side');
+  assert.ok(!white.fan.includes('hsla') && white.rim.startsWith('rgba(255, 255, 255'), 'no wash: white light');
+  const lit = lamp(370.4);
+  assert.ok(lit.fan.includes('hsla(10, 55%, 76%') && lit.rim === 'hsla(10, 55%, 76%, 0.26)', 'the cover hue, wrapped');
+}
+console.log('vinyl checks passed');

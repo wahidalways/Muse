@@ -13,6 +13,7 @@ import { usePreferences, useSeekBar } from '../../../settings/preferences';
 import { formatSleepTimer } from '../../../utils/format';
 import { hapticSelection } from '../../../utils/haptics';
 import { ProgressSlider } from '../../progress';
+import { SongStage } from '../../SongStage';
 import { useSecondsLeft } from '../../useSecondsLeft';
 import { VolumeSlider } from '../../VolumeSlider';
 import { LensSeek } from '../lens/LensSeek';
@@ -46,6 +47,8 @@ export function InstrumentBody({
   audio,
   playCount,
   queueSource,
+  queue,
+  currentIndex,
   upNextCount,
   theme,
   accent,
@@ -133,11 +136,13 @@ export function InstrumentBody({
                   {/* The cover's window: a song change slides the picture through it. */}
                   <View style={[s.coverWindow, { width: size, height: size }]}>
                     <GestureDetector gesture={swipe.gesture}>
-                      <Animated.View style={swipe.style}>
-                        <HoldToView size={size} radius={ART_RADIUS} inside label={`Cover of ${track.title}`} onOpen={onViewCover}>
-                          <AlbumArtwork track={track} size={size} radius={ART_RADIUS} full />
-                        </HoldToView>
-                      </Animated.View>
+                      <View collapsable={false}>
+                        <SongStage motion={swipe.motion} songKey={track.id} look="window" span={size}>
+                          <HoldToView size={size} radius={ART_RADIUS} inside label={`Cover of ${track.title}`} onOpen={onViewCover}>
+                            <AlbumArtwork track={track} size={size} radius={ART_RADIUS} full />
+                          </HoldToView>
+                        </SongStage>
+                      </View>
                     </GestureDetector>
                   </View>
                 </Animated.View>
@@ -161,7 +166,8 @@ export function InstrumentBody({
               importantForAccessibility={isCover ? 'auto' : 'no-hide-descendants'}
               style={[s.fill, restStyle]}
             >
-              <View style={s.titles}>
+              {/* The words hand off with the picture. */}
+              <SongStage motion={swipe.motion} songKey={track.id} look="rise" style={s.titles}>
                 <View style={s.titleLine}>
                   <View style={s.titleBox}>
                     <MarqueeText text={track.title} style={s.title} paused={titleResting} fadeColor={p.face} />
@@ -193,7 +199,7 @@ export function InstrumentBody({
                     </>
                   ) : null}
                 </View>
-              </View>
+              </SongStage>
               <View style={s.spacer} />
               {/* Settings › Player › Seek bar: Straight is the tape scale; the others in the panel's colours. */}
               {seekBar === 'straight' ? (
@@ -225,6 +231,7 @@ export function InstrumentBody({
                   onSeek={onSeek}
                   timeStyle={s.time}
                   style={{ marginTop: 0 }}
+                  sizeKey="instrument"
                 />
               )}
               <View style={s.spacer} />
@@ -307,6 +314,7 @@ export function InstrumentBody({
         hasLyrics={hasLyrics}
         lyricsSynced={lyricsSynced}
         upNextCount={upNextCount}
+        nextTitle={queue[currentIndex + 1]?.title}
         sleepTimerEndsAt={sleepTimerEndsAt}
         sleepAtTrackEnd={sleepAtTrackEnd}
         onChooseMode={onChooseMode}
@@ -424,7 +432,7 @@ function FnKey({
   );
 }
 
-/** Lyrics, speed, sleep and Up next, each showing its current value; a lamp lights when engaged. */
+/** Lyrics, speed, sleep and Up next (the next song), each showing its current value; a lamp lights when engaged. */
 export function FunctionKeys({
   kit,
   trackId,
@@ -432,6 +440,7 @@ export function FunctionKeys({
   hasLyrics,
   lyricsSynced,
   upNextCount,
+  nextTitle,
   sleepTimerEndsAt,
   sleepAtTrackEnd,
   onChooseMode,
@@ -440,7 +449,7 @@ export function FunctionKeys({
 }: Pick<
   PlayerBodyProps,
   'mode' | 'hasLyrics' | 'lyricsSynced' | 'upNextCount' | 'sleepTimerEndsAt' | 'sleepAtTrackEnd' | 'onChooseMode' | 'onOpenSpeed' | 'onOpenSleepTimer'
-> & { kit: Kit; trackId: string }) {
+> & { kit: Kit; trackId: string; /** The song after this one, as Up Next lists it; left out in the picker's still picture. */ nextTitle?: string }) {
   const { s } = kit;
   return (
     <View accessibilityRole="toolbar" style={s.fkeys}>
@@ -460,7 +469,7 @@ export function FunctionKeys({
       <FnKey
         kit={kit}
         legend="Up next"
-        value={`${upNextCount} ${upNextCount === 1 ? 'song' : 'songs'}`}
+        value={nextTitle || '–'}
         lit={mode === 'queue'}
         label={`Up Next, ${upNextCount} songs`}
         selected={mode === 'queue'}

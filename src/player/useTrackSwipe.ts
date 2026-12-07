@@ -52,7 +52,6 @@ export function useTrackSwipe({
   trackAfterSkip,
   openDrag,
   follow = 'resist',
-  slideIn = true,
 }: {
   track: MusicTrack;
   onNext: () => void;
@@ -63,8 +62,6 @@ export function useTrackSwipe({
   openDrag?: { transition: PlayerTransition; onOpenChange: (open: boolean) => void };
   /** 'resist' for a small row that stays put; 'finger' for the full player's big cover. */
   follow?: 'resist' | 'finger';
-  /** False when the caller brings the new song in its own way (Lens's cover rises out of the deck): it only fades in. */
-  slideIn?: boolean;
 }) {
   const x = useSharedValue(0);
   const opacity = useSharedValue(1);
@@ -156,9 +153,9 @@ export function useTrackSwipe({
     enterAfterSwap.current = false;
     phase.current = 'shown';
     isChanging.set(false);
-    x.set(slideIn ? withSequence(withTiming(direction.current * SONG_ENTER, { duration: 0 }), withTiming(0, SONG_IN)) : 0);
+    x.set(withSequence(withTiming(direction.current * SONG_ENTER, { duration: 0 }), withTiming(0, SONG_IN)));
     opacity.set(withTiming(1, SONG_IN));
-  }, [isChanging, opacity, shownTrack.id, slideIn, x]);
+  }, [isChanging, opacity, shownTrack.id, x]);
 
   // Covers of the songs either side, read ahead, so a skip rarely waits on one.
   useEffect(() => {

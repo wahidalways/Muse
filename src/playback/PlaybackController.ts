@@ -51,6 +51,10 @@ const TRACKS_AHEAD = 3;
  * player (each question is another blocking call); a fresh report follows.
  */
 const STALE_REPORT_MS = 1000;
+/** Next / Previous taps closer than this make a burst: the native player follows only the last one. */
+const SKIP_BURST_MS = 600;
+/** In a burst, the native player follows this long after the last tap. */
+const SKIP_SETTLE_MS = 300;
 const SAVE_INTERVAL_MS = 10_000;
 const STATUS_INTERVAL_MS = 1000;
 /** Loading shows only when the player has been buffering at least this long. */
@@ -420,9 +424,14 @@ export class PlaybackController {
 
   /** A queue load waiting for the frame that shows its song. */
   private pendingLoad: (() => void) | null = null;
+  /** The waiting load is a skip's: the next skip replaces it rather than running it first. */
+  private pendingIsSkip = false;
+  private skipTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastSkipAt = 0;
 
   private deferLoad(load: () => void) {
     this.pendingLoad = load;
+    this.pendingIsSkip = false;
     // Two frames: the first mounts the new screen, the second has drawn it.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
@@ -443,6 +452,8 @@ export class PlaybackController {
       return;
     }
     this.pendingLoad = null;
+    this.pendingIsSkip = false;
+    clearTimeout(this.skipTimer);
     try {
       load();
     } catch (error) {
@@ -564,27 +575,75 @@ export class PlaybackController {
   };
 
   skipNext = () => {
-    this.flushPendingLoad();
+    this.flushUnlessSkip();
     const { queue, queueIndex } = this.snapshot;
     if (!this.trackAfterSkip(1)) {
       return;
     }
-    // Paused stays paused: Next and Previous move, they do not press play.
-    this.skipToQueueIndex((queueIndex + 1) % queue.length, this.snapshot.isPlaying);
+    this.skipShown((queueIndex + 1) % queue.length);
   };
 
   skipPrevious = () => {
-    this.flushPendingLoad();
+    this.flushUnlessSkip();
     const { queue, queueIndex } = this.snapshot;
     if (!this.trackAfterSkip(-1)) {
+      this.flushPendingLoad();
       this.pendingSeek = null;
       // At once, not at the next report: the sleep check reads a jump from the end to 0 as a loop.
       this.updateProgress({ currentTime: 0, duration: this.progress.duration });
       void this.player.seekTo(0).catch(() => undefined);
       return;
     }
-    this.skipToQueueIndex((queueIndex - 1 + queue.length) % queue.length, this.snapshot.isPlaying);
+    this.skipShown((queueIndex - 1 + queue.length) % queue.length);
   };
+
+  /** Runs any waiting load but a skip's, which the next skip replaces. */
+  private flushUnlessSkip() {
+    if (!this.pendingIsSkip) {
+      this.flushPendingLoad();
+    }
+  }
+
+  /**
+   * Next / Previous, screen first: the song shows at once and the native player (a run of blocking calls)
+   * follows on the frame after, as for a tapped song. Taps in quick succession make a burst: each only moves
+   * the screen, and the player follows once, to the last one, a moment after the taps stop. Paused stays
+   * paused: Next and Previous move, they do not press play.
+   */
+  private skipShown(queueIndex: number) {
+    const track = this.snapshot.queue[queueIndex];
+    if (!track) {
+      return;
+    }
+    const play = this.snapshot.isPlaying;
+    const now = Date.now();
+    const burst = now - this.lastSkipAt < SKIP_BURST_MS;
+    this.lastSkipAt = now;
+    // Reports from the song still playing describe the old one until the player follows.
+    this.windowEditedAt = now;
+    this.showTrack({ queueIndex, currentTrack: track });
+    this.hasCountedCurrentListen = false;
+    this.setError('');
+    const load = () => this.skipToQueueIndex(queueIndex, play);
+    if (AppState.currentState !== 'active') {
+      // No screen to show first (a widget's Next), and no frame would ever come to run it.
+      this.flushPendingLoad();
+      load();
+      return;
+    }
+    if (burst) {
+      this.pendingLoad = load;
+      clearTimeout(this.skipTimer);
+      this.skipTimer = setTimeout(() => {
+        if (this.pendingLoad === load) {
+          this.flushPendingLoad();
+        }
+      }, SKIP_SETTLE_MS);
+    } else {
+      this.deferLoad(load);
+    }
+    this.pendingIsSkip = true;
+  }
 
   /** `play` false loads the song at its start and leaves it paused. */
   skipToQueueIndex = (queueIndex: number, play = true) => {
@@ -596,15 +655,21 @@ export class PlaybackController {
       return;
     }
 
+    // A skip already showing its song (skipShown) does not tell every screen again.
+    const shown = this.snapshot.queueIndex === queueIndex && this.snapshot.currentTrack?.id === track.id;
     const nativePosition = this.findInWindow(queueIndex);
     if (nativePosition === null) {
-      this.showTrack({ queueIndex, currentTrack: track });
+      if (!shown) {
+        this.showTrack({ queueIndex, currentTrack: track });
+      }
       this.loadWindowAt(queueIndex);
     } else {
       this.player.skipTo(nativePosition);
       this.nativeIndex = nativePosition;
       this.windowEditedAt = Date.now();
-      this.showTrack({ queueIndex, currentTrack: track });
+      if (!shown) {
+        this.showTrack({ queueIndex, currentTrack: track });
+      }
       this.refillWindow();
     }
     this.hasCountedCurrentListen = false;

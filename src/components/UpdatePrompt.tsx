@@ -68,24 +68,30 @@ export const DEMO_UPDATE: AvailableUpdate = {
   apkName: 'Muse-next.apk',
   apkSize: 16_000_000,
   apkSha256: null,
-  // Muse 1.6's notes, as on its GitHub release.
+  // Muse 1.7's notes, as on its GitHub release (from 1.5: 1.6 was a pre-release).
   notes: [
+    'Everything new since Muse 1.5: three new player designs and a smoother, lighter app.',
+    '## ![Lens, Sleeve and Instrument](https://raw.githubusercontent.com/wahidalways/Muse/v1.7/docs/releases/muse-1.7.png)',
     '## New',
-    '- Three new player designs: Lens, Sleeve and Instrument',
-    "- A Waveform seek bar that shows each song's real shape, under a magnifying lens",
+    '- Three new player designs: Lens, Sleeve and Instrument, each with its own song change',
+    "- A Waveform seek bar with each song's real shape, under a lens",
     '- Pick the seek bar for each design: Wave, Straight or Waveform',
     '- The play button in your accent colour, or a neutral one',
     '- Violet joins the accents, in place of Muse Green',
     '## Better',
-    '- The design picker shows big previews you can swipe through',
-    '- Song rows show your favourites, the length on the right, and a clear playing row',
-    '- Up Next opens faster, right at the song that is playing',
-    '- Long titles scroll more gently',
-    '- Smoother scrolling: the glass dock and tabs draw much less each frame',
+    '- Songs change the moment you tap',
+    "- Vinyl's black record glows in the cover's colour",
+    '- A quieter cover colour wash',
+    '- Big previews to swipe through in the design picker',
+    '- Song rows show favourites, the length, and a clear playing row',
+    '- Up Next opens on the song playing; played songs fold away',
+    '- Smoother scrolling, gentler long titles and faster search',
     '- Lighter on the battery while music plays',
-    '- Search answers faster',
     '- Saved covers stay under 300 MB',
     '## Fixed',
+    '- Quick taps on Next or Previous no longer slow down',
+    '- The seek bar no longer vanishes when you switch designs',
+    '- No dark line beside the cover as songs change',
     '- A saved Light theme no longer turns Dark when AMOLED black is on',
     '- The Library title no longer freezes after a quick scroll',
   ].join('\n'),
@@ -95,8 +101,8 @@ export const DEMO_UPDATE: AvailableUpdate = {
 /** The same notes as What's new after updating to this app's own version (Settings › Preview What's new). */
 export const DEMO_WHATS_NEW: AvailableUpdate = { ...DEMO_UPDATE, version: APP_VERSION };
 
-/** Player designs new in a version: its What's new leads with them (tagged NEW), to try and use. */
-const NEW_SKINS: Record<string, PlayerSkin[]> = { '1.6': ['lens', 'sleeve', 'instrument'] };
+/** Player designs new in a version: its What's new leads with them (tagged NEW), to try and use. 1.6 was a pre-release, so most phones meet them in 1.7. */
+const NEW_SKINS: Record<string, PlayerSkin[]> = { '1.6': ['lens', 'sleeve', 'instrument'], '1.7': ['lens', 'sleeve', 'instrument'] };
 
 /** What's new: the designs glide in from the right as the sheet rises. */
 const GLIDE_IN = FadeInRight.duration(620).delay(140).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateX: 120 }] });
@@ -963,10 +969,16 @@ export function UpdatePrompt({ enabled }: { enabled: boolean }) {
         // A new install: setup greets it; What's new starts from the next update.
         changeUpdatePrompt({ seenVersion: APP_VERSION });
       } else if (seen !== APP_VERSION && isNewer(APP_VERSION, seen)) {
-        changeUpdatePrompt({ seenVersion: APP_VERSION, waitingVersion: null });
         const text = await fetchReleaseNotes(APP_VERSION);
-        if (isActive && text) {
-          setWhatsNew(installedRelease(text));
+        // New designs are in the app itself, so their What's new shows even offline.
+        const hasNewSkins = (NEW_SKINS[shortVersion(APP_VERSION)] ?? []).length > 0;
+        if (!isActive || (text === null && !hasNewSkins)) {
+          // Closed first, or GitHub out of reach: What's new waits for the next open, not lost.
+          return;
+        }
+        changeUpdatePrompt({ seenVersion: APP_VERSION, waitingVersion: null });
+        if (text || hasNewSkins) {
+          setWhatsNew(installedRelease(text ?? ''));
         }
         return;
       } else if (prompt.seenVersion === null) {

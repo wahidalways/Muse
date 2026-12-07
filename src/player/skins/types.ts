@@ -7,7 +7,7 @@ import type { MusicTrack, RepeatMode } from '../../types';
 import type { summarizeAudio } from '../../utils/format';
 import type { CoverColor } from '../../theme/dynamicAccent';
 import type { Theme } from '../../theme/theme';
-import type { useTrackSwipe } from '../useTrackSwipe';
+import type { SongMotion, useSongChange } from '../SongStage';
 
 /**
  * The three designed skins (Sleeve, Instrument, Lens). Unlike Classic,
@@ -21,7 +21,7 @@ export type BodySkinId = 'sleeve' | 'instrument' | 'lens';
 export type AudioSummary = ReturnType<typeof summarizeAudio>;
 type AnimStyle = ReturnType<typeof useAnimatedStyle>;
 type DismissGesture = ReturnType<typeof usePanGesture>;
-type SwipeGesture = ReturnType<typeof useTrackSwipe>['gesture'];
+type SwipeGesture = ReturnType<typeof useSongChange>['gesture'];
 type ViewRef = ComponentRef<typeof View>;
 
 /** Optional style hooks for the shared Lyrics and Up Next panes; unset keys keep today's look. */
@@ -40,7 +40,7 @@ export type PaneLook = {
   /** "No lyrics in this file". */
   emptyTitle?: TextStyle;
   emptyText?: TextStyle;
-  /** Up Next: its heading, song rows, the playing row (default: a pill in the accent's soft tint) and song count. */
+  /** Up Next: its heading, song rows, the playing row (default: a pill in the accent's soft tint) and quiet labels (time left, "Played before"). */
   queueLabel?: TextStyle;
   /** The heading as "Up next"; default "Up Next". */
   queueLabelCase?: 'title' | 'sentence';
@@ -57,7 +57,7 @@ export type PaneLook = {
   queueModeOnColor?: string;
   /** Each song's length at the row's end. */
   queueDuration?: TextStyle;
-  /** The time Up Next will take, beside its song count. */
+  /** The time Up Next will take, in its heading. */
   queueTotal?: boolean;
   /** Numbers rows by their place in the queue, like a tracklist. */
   queueNumbered?: boolean;
@@ -87,7 +87,7 @@ export type PlayerBodyProps = {
   playCount: number | null;
   /** Where the queue came from, for "Playing from"; null when unknown. */
   queueSource: string | null;
-  /** Songs left after this one, for "Up Next" counts. */
+  /** Songs left after this one, for screen-reader labels. */
   upNextCount: number;
   /** The cover's colour (Muse art has a known hue); null when grey, unknown or Settings turns cover colours off. */
   coverColor: Pick<CoverColor, 'hue' | 'saturation' | 'lightness' | 'secondHue'> & { colorfulness?: number } | null;
@@ -126,8 +126,12 @@ export type PlayerBodyProps = {
   // ---- Shared motion, which the skin must wire up ----
   /** Wrap the header and the cover view (not the pane) in <GestureDetector gesture={dismissGesture}>: drag down closes. */
   dismissGesture: DismissGesture;
-  /** Wrap the cover picture's area in <GestureDetector gesture={swipe.gesture}> with swipe.style on an Animated.View: sideways = previous / next. */
-  swipe: { gesture: SwipeGesture; style: AnimStyle };
+  /**
+   * Wrap the cover picture's area in <GestureDetector gesture={swipe.gesture}>: sideways = previous / next. Put the
+   * song's picture and its words each in <SongStage motion={swipe.motion} songKey={track.id}> (inside `heroArtStyle`
+   * for the picture, shadow included), so a song change hands off: the old slides out as the new slides in.
+   */
+  swipe: { gesture: SwipeGesture; motion: SongMotion };
   /**
    * The big cover: put `heroArtRef` + `onHeroArtLayout` on the View holding it (collapsable={false}) and
    * `heroArtStyle` on an Animated.View inside, around the picture. It hides while the opening flight shows it and
@@ -181,7 +185,15 @@ export type SkinModule = {
    *  Classic cover size FullPlayer computed for this screen; the opening flight lands on exactly this. */
   visual: (contentWidth: number, classicSize: number) => { size: number; radius: number };
   /** Drawn inside the player's card, behind everything (it grows with the card when the player opens). */
-  Backdrop: ComponentType<{ track: MusicTrack; theme: Theme; coverColor: PlayerBodyProps['coverColor']; isPlaying: boolean; isOpen: boolean }>;
+  Backdrop: ComponentType<{
+    track: MusicTrack;
+    theme: Theme;
+    coverColor: PlayerBodyProps['coverColor'];
+    isPlaying: boolean;
+    isOpen: boolean;
+    /** How the song on screen last changed, for a backdrop that moves with it. */
+    motion: SongMotion;
+  }>;
   /** The full player's body: header, cover view, panes and bottom bar. */
   Body: ComponentType<PlayerBodyProps>;
   /** A still, scaled-down picture of the player for the skin picker (no motion), with the seek bar chosen for it. */

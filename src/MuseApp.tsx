@@ -157,6 +157,8 @@ const WidgetSync: typeof WidgetSyncType | null =
 // carries none of assets/demo.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const demo: typeof import('./library/demoTracks') | null = __DEV__ ? require('./library/demoTracks') : null;
+/** Expo Go opens straight on the demo songs, not on setup after every reload (Settings › Preview onboarding shows it). */
+const expoDemo = demo && isRunningInExpoGo() ? demo : null;
 
 // Muse crashed last time: say so once, and offer the report to send.
 // Read at load, outside React, since reading deletes it.
@@ -233,10 +235,13 @@ export function MuseApp({
   // A returning Android user may already have a library saved. Show nothing
   // until that is known, instead of flashing the Welcome screen.
   const [screen, setScreen] = useState<Screen>(() =>
-    canRestoreSavedLibrary() ? 'starting' : 'onboarding',
+    canRestoreSavedLibrary() ? 'starting' : expoDemo ? 'app' : 'onboarding',
   );
-  /** Setup on a first run, or "Set up Muse again" from Settings › About (choices and tour only). */
-  const [onboardingMode, setOnboardingMode] = useState<'first' | 'replay'>('first');
+  /**
+   * Setup on a first run, "Set up Muse again" from Settings › App & data (choices and tour only), or
+   * Expo Go's preview: the first run's steps, closing without saving folders.
+   */
+  const [onboardingMode, setOnboardingMode] = useState<'first' | 'replay' | 'preview'>('first');
   /** What setup's background scan found; null until it is done. */
   const [scannedLibrary, setScannedLibrary] = useState<CachedLibrary | null>(null);
   const scanJob = useRef<Promise<CachedLibrary | null> | null>(null);
@@ -333,8 +338,8 @@ export function MuseApp({
   const equalizerPresetName = useEqualizerLabel();
   const [isLoading, setIsLoading] = useState(false);
   // What the phone's library holds.
-  const [folders, setFolders] = useState<MusicFolder[]>([]);
-  const [deviceTracks, setTracks] = useState<MusicTrack[]>([]);
+  const [folders, setFolders] = useState<MusicFolder[]>(() => (expoDemo ? [expoDemo.DEMO_FOLDER] : []));
+  const [deviceTracks, setTracks] = useState<MusicTrack[]>(() => expoDemo?.DEMO_TRACKS ?? []);
   const preferences = usePreferences();
   const { skipShortAudio, shortAudioSeconds, historyPaused, hiddenFormats } = preferences;
   // Unknown lengths (0) stay: only clearly short files are voice notes or tones.
@@ -358,7 +363,7 @@ export function MuseApp({
   const [formatsBeforeEdit, setFormatsBeforeEdit] = useState<Record<string, string[]> | null>(null);
   /** Asking before deleting files that cannot go to the trash; Delete runs deleteSongs again, confirmed. */
   const [deleteConfirm, setDeleteConfirm] = useState<(ConfirmRequest & { picked: MusicTrack[] }) | null>(null);
-  const [hasSavedFolderRules, setHasSavedFolderRules] = useState(false);
+  const [hasSavedFolderRules, setHasSavedFolderRules] = useState(expoDemo !== null);
   const [errorMessage, setErrorMessage] = useState('');
   /** A non-blocking problem, shown above the tabs. The library stays usable. */
   const [libraryNotice, setLibraryNotice] = useState('');
@@ -902,6 +907,11 @@ export function MuseApp({
     }
   }, [checkForNewMusic, playbackController]);
 
+  // Played from the phone once downloaded, as a real build would.
+  useEffect(() => {
+    void expoDemo?.loadLocalDemoTracks().then(setTracks);
+  }, []);
+
   useEffect(() => {
     if (!canRestoreSavedLibrary() || hasAttemptedLibraryRestore.current) {
       return;
@@ -1202,7 +1212,7 @@ export function MuseApp({
 
   /** Setup is done: save the folder choices (all on unless changed) and open Home. */
   const finishOnboarding = useCallback(async () => {
-    if (onboardingMode === 'replay') {
+    if (onboardingMode !== 'first') {
       setScreen('app');
       return;
     }
@@ -1230,6 +1240,10 @@ export function MuseApp({
 
   const openSetupAgain = useCallback(() => {
     setOnboardingMode('replay');
+    setScreen('onboarding');
+  }, []);
+  const previewOnboarding = useCallback(() => {
+    setOnboardingMode('preview');
     setScreen('onboarding');
   }, []);
 
@@ -1951,6 +1965,7 @@ export function MuseApp({
                     onRefresh={refreshLibrary}
                     onOpenPermissionSettings={openSettings}
                     onSetUpAgain={openSetupAgain}
+                    onPreviewOnboarding={previewOnboarding}
                     tracks={tracks}
                     listenCount={listeningHistory.length}
                     onClearHistory={clearHistory}

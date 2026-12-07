@@ -1,7 +1,15 @@
 import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, {
+  LayoutAnimationConfig,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withTiming,
+  type EntryAnimationsValues,
+} from 'react-native-reanimated';
 import { AlbumArtwork } from '../../../components/AlbumArtwork';
 import { HoldToView } from '../../../components/HoldToView';
 import { MarqueeText } from '../../../components/MarqueeText';
@@ -16,6 +24,7 @@ import { formatPlayCount, formatSleepTimer } from '../../../utils/format';
 import { HEART_PULL, PLAYER_HEADER } from '../../playerFrame';
 import { PLAYER_SETTLE_MS } from '../../playerTransition';
 import { ProgressSlider } from '../../progress';
+import { SongStage } from '../../SongStage';
 import { useSecondsLeft } from '../../useSecondsLeft';
 import { VolumeSlider } from '../../VolumeSlider';
 import { PaneLookProvider } from '../PaneLook';
@@ -31,9 +40,17 @@ import { InkLine, Ruler } from './progress';
 export const COVER_RADIUS = 6;
 const THUMB = 56;
 const PANE_EDGES = { position: 'absolute', left: 0, right: 0, bottom: 0 } as const;
-/** The obi slips onto the new cover once it has slid in. */
-const OBI_DELAY_MS = 260;
+/** Opening: the obi slips down onto the cover once it has landed. */
 const OBI_IN = { duration: 420, easing: EASE_OUT };
+/** A song change: each new sleeve comes bare and its obi drops on as it settles. */
+const OBI_DROP_DELAY = 200;
+function obiDrop(values: EntryAnimationsValues) {
+  'worklet';
+  return {
+    initialValues: { transform: [{ translateY: -values.targetHeight - 8 }] },
+    animations: { transform: [{ translateY: withDelay(OBI_DROP_DELAY, withTiming(0, OBI_IN)) }] },
+  };
+}
 
 /**
  * The cover's size: the content width, or a little more than Classic's cover
@@ -113,17 +130,7 @@ export function SleeveBody({
   const look = usePaneLook(ink);
   const hasObi = Boolean(audio && (audio.format || audio.specs.length > 0)) || playCount !== null;
 
-  // A new song: once its cover has slid in, the obi slips down onto it.
   const obiY = useSharedValue(0);
-  const shownId = useRef(track.id);
-  const slips = isOpen && isCover && !reduceMotion;
-  useLayoutEffect(() => {
-    if (track.id === shownId.current) {
-      return;
-    }
-    shownId.current = track.id;
-    obiY.set(slips ? withSequence(withTiming(-1, { duration: 0 }), withDelay(OBI_DELAY_MS, withTiming(0, OBI_IN))) : 0);
-  }, [obiY, slips, track.id]);
   // Opening: the picture that flies up from the mini player has no obi, so the cover lands bare and the obi
   // slips down onto it after, as on a song change (it used to pop in as the flight ended).
   const wasOpen = useRef(isOpen);
@@ -164,69 +171,81 @@ export function SleeveBody({
             </View>
 
             <GestureDetector gesture={swipe.gesture}>
-              <Animated.View pointerEvents={isCover ? 'auto' : 'none'} importantForAccessibility={hidden} style={[styles.swipeArea, swipe.style]}>
+              <Animated.View pointerEvents={isCover ? 'auto' : 'none'} importantForAccessibility={hidden} style={styles.swipeArea}>
                 <View style={[styles.coverArea, { height: size + 22 }]}>
                   <View ref={heroArtRef} onLayout={onHeroArtLayout} collapsable={false} style={{ width: size, height: size }}>
-                    <Animated.View style={[styles.cover, theme === 'dark' ? styles.coverDark : styles.coverLight, heroArtStyle]}>
-                      <HoldToView size={size} radius={COVER_RADIUS} label={`Cover of ${track.title}`} onOpen={onViewCover}>
-                        <AlbumArtwork track={track} size={size} radius={COVER_RADIUS} full />
-                      </HoldToView>
-                      {hasObi && (
-                        <Animated.View pointerEvents="box-none" style={[styles.obiClip, restStyle]}>
-                          <Animated.View style={obiSlide}>
-                            <Obi audio={audio} playCount={playCount} size={size} edition={edition} onPress={onOpenInfo} />
+                    <Animated.View style={heroArtStyle}>
+                      {/* The picture hands off on a song change, its shadow and obi with it: each cover carries its own obi.
+                          Next lifts the sleeve off the one under it; the obi drops onto each new sleeve, not the first. */}
+                      <LayoutAnimationConfig skipEntering>
+                      <SongStage motion={swipe.motion} songKey={track.id} look="lift">
+                        <View style={[styles.cover, theme === 'dark' ? styles.coverDark : styles.coverLight]}>
+                          <HoldToView size={size} radius={COVER_RADIUS} label={`Cover of ${track.title}`} onOpen={onViewCover}>
+                            <AlbumArtwork track={track} size={size} radius={COVER_RADIUS} full />
+                          </HoldToView>
+                        </View>
+                        {hasObi && (
+                          <Animated.View pointerEvents="box-none" style={[styles.obiClip, restStyle]}>
+                            <Animated.View entering={reduceMotion ? undefined : obiDrop}>
+                              <Animated.View style={obiSlide}>
+                                <Obi audio={audio} playCount={playCount} size={size} edition={edition} onPress={onOpenInfo} />
+                              </Animated.View>
+                            </Animated.View>
                           </Animated.View>
-                        </Animated.View>
-                      )}
+                        )}
+                      </SongStage>
+                      </LayoutAnimationConfig>
                     </Animated.View>
                   </View>
                 </View>
                 <Animated.View style={[styles.meta, restStyle]}>
-                  <View style={styles.titleRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={track.title}
-                      accessibilityHint="Opens song info"
-                      feedback="none"
-                      onPress={onOpenInfo}
-                      style={styles.titleBox}
-                    >
-                      <MarqueeText
-                        text={track.title}
-                        style={[styles.title, { color: ink, fontSize, lineHeight: Math.round(fontSize * 1.12), letterSpacing: -0.02 * fontSize }]}
-                        paused={!isOpen || !isPlaying || !isCover}
-                        fadeColor={board}
-                      />
-                    </Pressable>
-                    <View style={styles.heart}>
-                      <Heart trackId={track.id} title={track.title} color={ink} />
+                  <SongStage motion={swipe.motion} songKey={track.id} look="rise">
+                    <View style={styles.titleRow}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={track.title}
+                        accessibilityHint="Opens song info"
+                        feedback="none"
+                        onPress={onOpenInfo}
+                        style={styles.titleBox}
+                      >
+                        <MarqueeText
+                          text={track.title}
+                          style={[styles.title, { color: ink, fontSize, lineHeight: Math.round(fontSize * 1.12), letterSpacing: -0.02 * fontSize }]}
+                          paused={!isOpen || !isPlaying || !isCover}
+                          fadeColor={board}
+                        />
+                      </Pressable>
+                      <View style={styles.heart}>
+                        <Heart trackId={track.id} title={track.title} color={ink} />
+                      </View>
                     </View>
-                  </View>
-                  <View style={styles.credits}>
-                    {error.length > 0 ? (
-                      // Why it won't play, where the credits were (as in the mini player): nothing moves, and Next moves on.
-                      <Text numberOfLines={1} accessibilityLiveRegion="polite" style={[styles.errorLine, { color: edition.error }]}>
-                        {error}
-                      </Text>
-                    ) : track.artist ? (
-                      <Pressable accessibilityRole="link" accessibilityLabel={`Go to ${track.artist}`} hitSlop={{ top: 8, bottom: 12 }} onPress={() => onOpenGroup('artist')} style={styles.artistLink}>
+                    <View style={styles.credits}>
+                      {error.length > 0 ? (
+                        // Why it won't play, where the credits were (as in the mini player): nothing moves, and Next moves on.
+                        <Text numberOfLines={1} accessibilityLiveRegion="polite" style={[styles.errorLine, { color: edition.error }]}>
+                          {error}
+                        </Text>
+                      ) : track.artist ? (
+                        <Pressable accessibilityRole="link" accessibilityLabel={`Go to ${track.artist}`} hitSlop={{ top: 8, bottom: 12 }} onPress={() => onOpenGroup('artist')} style={styles.artistLink}>
+                          <Text numberOfLines={1} style={[styles.artist, { color: ink }]}>
+                            {track.artist}
+                          </Text>
+                        </Pressable>
+                      ) : (
                         <Text numberOfLines={1} style={[styles.artist, { color: ink }]}>
-                          {track.artist}
+                          {artist}
                         </Text>
-                      </Pressable>
-                    ) : (
-                      <Text numberOfLines={1} style={[styles.artist, { color: ink }]}>
-                        {artist}
-                      </Text>
-                    )}
-                    {track.album && error.length === 0 ? (
-                      <Pressable accessibilityRole="link" accessibilityLabel={`Go to ${track.album}`} hitSlop={{ top: 8, bottom: 12 }} onPress={() => onOpenGroup('album')} style={styles.albumLink}>
-                        <Text numberOfLines={1} style={[styles.album, { color: soft }]}>
-                          {track.album}
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
+                      )}
+                      {track.album && error.length === 0 ? (
+                        <Pressable accessibilityRole="link" accessibilityLabel={`Go to ${track.album}`} hitSlop={{ top: 8, bottom: 12 }} onPress={() => onOpenGroup('album')} style={styles.albumLink}>
+                          <Text numberOfLines={1} style={[styles.album, { color: soft }]}>
+                            {track.album}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </SongStage>
                 </Animated.View>
               </Animated.View>
             </GestureDetector>
@@ -259,6 +278,7 @@ export function SleeveBody({
                       onSeek={onSeek}
                       timeStyle={[styles.seekTime, { color: soft }]}
                       style={{ marginTop: 0 }}
+                      sizeKey="sleeve"
                     />
                   )}
                 </View>
@@ -352,7 +372,6 @@ export function SleeveBody({
         <Pill
           glyph="queue"
           text="Up next"
-          count={upNextCount}
           on={mode === 'queue'}
           label={`Up Next, ${upNextCount} songs`}
           edition={edition}
@@ -502,7 +521,6 @@ function Toggle({ glyph, on, label, ink, onPress }: { glyph: GlyphName; on: bool
 function Pill({
   glyph,
   text,
-  count,
   on,
   dim = false,
   ring = false,
@@ -512,7 +530,6 @@ function Pill({
 }: {
   glyph?: GlyphName;
   text: string;
-  count?: number;
   on: boolean;
   dim?: boolean;
   /** A thin ring (the speed pill at 1×). */
@@ -542,7 +559,6 @@ function Pill({
           {text}
         </Text>
       ) : null}
-      {count ?<Text style={[styles.pillCount, { color: withAlpha(color, 0.66) }]}>{count}</Text> : null}
     </Pressable>
   );
 }
@@ -859,11 +875,6 @@ const styles = StyleSheet.create({
   },
   pillText: {
     flexShrink: 1,
-    fontFamily: TYPE.sans,
-    fontSize: 13.5,
-    fontVariant: ['tabular-nums'],
-  },
-  pillCount: {
     fontFamily: TYPE.sans,
     fontSize: 13.5,
     fontVariant: ['tabular-nums'],

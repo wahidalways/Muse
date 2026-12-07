@@ -107,7 +107,8 @@ const SECOND: Record<Accent, [string, string]> = {
 };
 
 type Props = {
-  mode: 'first' | 'replay';
+  /** Preview (Expo Go): the first run's steps, closing like replay. */
+  mode: 'first' | 'replay' | 'preview';
   theme: Theme;
   appearance: Appearance;
   accent: Accent;
@@ -128,7 +129,7 @@ type Props = {
   onIncludeAllFolders: () => void;
   /** Android's settings page for Muse, to turn access back on. */
   onOpenAppSettings: () => void;
-  /** First run: save the folders and open the app. Replay: close. */
+  /** First run: save the folders and open the app. Replay and preview: close. */
   onFinish: () => Promise<void> | void;
 };
 
@@ -136,8 +137,8 @@ export function Onboarding(props: Props) {
   const { mode, library, onRequestAccess, onFinish } = props;
   const tokens = useTokens();
   const insets = useSafeAreaInsets();
-  const flow = mode === 'first' ? FIRST_FLOW : REPLAY_FLOW;
-  const [step, setStep] = useState<Step>(mode === 'first' ? 'welcome' : 'look');
+  const flow = mode === 'replay' ? REPLAY_FLOW : FIRST_FLOW;
+  const [step, setStep] = useState<Step>(mode === 'replay' ? 'look' : 'welcome');
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
   const history = useRef<Step[]>([]);
   const [quick, setQuick] = useState(false);
@@ -199,7 +200,7 @@ export function Onboarding(props: Props) {
   const back = useCallback(() => {
     const previous = history.current.pop();
     if (!previous) {
-      if (mode === 'replay') {
+      if (mode !== 'first') {
         void finish();
         return true;
       }
@@ -244,7 +245,7 @@ export function Onboarding(props: Props) {
     }
   };
 
-  // Android's back button walks back through the steps; on Welcome it leaves the app.
+  // Android's back button walks back through the steps; on Welcome it leaves the app (a preview closes).
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => (isAsking || isFinishing ? true : back()));
     return () => subscription.remove();
@@ -322,7 +323,7 @@ export function Onboarding(props: Props) {
               }
             }}
           />
-          {mode === 'first' && !quick && !askingAgain && rows.music !== 'on' && (
+          {mode !== 'replay' && !quick && !askingAgain && rows.music !== 'on' && (
             <TextButton
               label="Not now"
               onPress={() => {

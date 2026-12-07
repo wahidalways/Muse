@@ -84,6 +84,17 @@ export function preloadArtwork(track: MusicTrack): Promise<void> {
   );
 }
 
+/** Whether a track's cover can show at once: nothing to read from the phone, or read already. */
+export function artworkReady(track: MusicTrack): boolean {
+  const source = track.albumArtUri;
+  return (
+    !source ||
+    !needsNativeArtwork(source) ||
+    getSongCover(track.id) !== undefined ||
+    resolvedArtwork.has(artworkKey(track.id, 'thumb', getPreferences().bestFileCover))
+  );
+}
+
 type ArtworkState = { uri: string | null; pending: boolean };
 const NO_COVER: ArtworkState = { uri: null, pending: false };
 
@@ -190,7 +201,9 @@ export function AlbumArtwork({
     <View
       style={[
         styles.playerArtwork,
-        size >= 140 && styles.playerArtworkLarge,
+        // Not on the player's covers: each skin gives its own box shadow there. Android draws an elevation shadow
+        // under the picture too, so a cover fading in or out on a song change showed it through as a dark edge.
+        size >= 140 && !full && styles.playerArtworkLarge,
         {
           width: size,
           height: size,
