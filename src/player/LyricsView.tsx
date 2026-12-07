@@ -5,6 +5,8 @@ import { getPlaybackController } from '../playback/PlaybackController';
 import { activeLyricsLine, type Lyrics } from '../library/lyrics';
 import { useAppStyles } from '../theme/styles';
 import { hapticSelection } from '../utils/haptics';
+import { formatTrackDuration } from '../utils/format';
+import { usePaneLook } from './skins/PaneLook';
 
 /** After you scroll the lyrics yourself, they stop following the song for this long. */
 const HANDS_OFF_MS = 2500;
@@ -23,18 +25,19 @@ function LyricsViewBase({
   onSeekTo: (seconds: number) => void;
 }) {
   const styles = useAppStyles();
+  const look = usePaneLook();
   if (!lyrics) {
     return (
       <View style={styles.playerPaneEmpty}>
-        <Text style={styles.playerPaneEmptyTitle}>No lyrics in this file</Text>
-        <Text style={styles.playerPaneEmptyText}>Lyrics saved in a song’s tags show up here.</Text>
+        <Text style={[styles.playerPaneEmptyTitle, look.emptyTitle]}>No lyrics in this file</Text>
+        <Text style={[styles.playerPaneEmptyText, look.emptyText]}>Lyrics saved in a song’s tags show up here.</Text>
       </View>
     );
   }
   if (!lyrics.synced) {
     return (
       <ScrollView contentContainerStyle={styles.playerLyricsContent} showsVerticalScrollIndicator={false}>
-        <Text selectable style={styles.playerLyricsPlain}>
+        <Text selectable style={[styles.playerLyricsPlain, look.lyricPlain]}>
           {lyrics.lines.map((line) => line.text).join('\n')}
         </Text>
       </ScrollView>
@@ -45,6 +48,7 @@ function LyricsViewBase({
 
 function SyncedLines({ lyrics, onSeekTo }: { lyrics: Lyrics; onSeekTo: (seconds: number) => void }) {
   const styles = useAppStyles();
+  const look = usePaneLook();
   const controller = getPlaybackController();
   // Reports come once a second, so a timer moves to the next line on time.
   const [active, setActive] = useState(() => activeLyricsLine(lyrics.lines, controller.getEstimatedTime()));
@@ -120,7 +124,7 @@ function SyncedLines({ lyrics, onSeekTo }: { lyrics: Lyrics; onSeekTo: (seconds:
           onPlay={playFromLine}
         />
       ))}
-      <Text style={styles.playerLyricsNote}>From the song file. Tap a line to play from there.</Text>
+      <Text style={[styles.playerLyricsNote, look.lyricNote]}>From the song file. Tap a line to play from there.</Text>
     </ScrollView>
   );
 }
@@ -142,6 +146,13 @@ const LyricLine = memo(function LyricLine({
   onPlay: (time: number | null) => void;
 }) {
   const styles = useAppStyles();
+  // A designed skin's look (see skins/PaneLook): its own type, a pill behind the line playing, times in a margin.
+  const look = usePaneLook();
+  const line = (
+    <Text style={[styles.playerLyricsLine, look.lyricLine, active && styles.playerLyricsLineActive, active && look.lyricActive]}>
+      {text || '♪'}
+    </Text>
+  );
   return (
     <Pressable
       accessibilityRole="button"
@@ -150,11 +161,23 @@ const LyricLine = memo(function LyricLine({
       accessibilityState={{ selected: active }}
       onLayout={(event) => onPlace(index, event.nativeEvent.layout.y)}
       onPress={() => onPlay(time)}
+      style={[look.lyricTimes && LINE_WITH_TIME, active && look.lyricActiveRow]}
     >
-      <Text style={[styles.playerLyricsLine, active && styles.playerLyricsLineActive]}>{text || '♪'}</Text>
+      {look.lyricTimes ? (
+        <>
+          <Text style={[LINE_TIME, look.lyricTime, active && look.lyricTimeActive]}>{time === null ? '' : formatTrackDuration(time)}</Text>
+          <View style={LINE_TEXT}>{line}</View>
+        </>
+      ) : (
+        line
+      )}
     </Pressable>
   );
 });
+
+const LINE_WITH_TIME = { flexDirection: 'row', alignItems: 'baseline', gap: 12 } as const;
+const LINE_TIME = { width: 40, fontVariant: ['tabular-nums'] } as const;
+const LINE_TEXT = { flex: 1, minWidth: 0 } as const;
 
 // Skips the full player's renders unless the lyrics themselves change.
 export const LyricsView = memo(LyricsViewBase);

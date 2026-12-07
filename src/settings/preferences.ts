@@ -11,8 +11,23 @@ export type ArtworkStyle = 'covers' | 'generated';
 export type ArtSet = 'shapes' | 'bauhaus' | 'stripes' | 'orbit' | 'letter';
 const ART_SET_IDS: ArtSet[] = ['shapes', 'bauhaus', 'stripes', 'orbit', 'letter'];
 /** How the full player is laid out (Settings › Appearance › Player skin). */
-export type PlayerSkin = 'classic' | 'bleed' | 'vinyl' | 'minimal';
-const PLAYER_SKIN_IDS: PlayerSkin[] = ['classic', 'bleed', 'vinyl', 'minimal'];
+export type PlayerSkin = 'classic' | 'bleed' | 'vinyl' | 'minimal' | 'sleeve' | 'instrument' | 'lens';
+const PLAYER_SKIN_IDS: PlayerSkin[] = ['classic', 'bleed', 'vinyl', 'minimal', 'sleeve', 'instrument', 'lens'];
+/** The seek bar (Settings › Player › Seek bar), chosen per skin. Waveform is the Lens seek bar: the song's bars and the lens. */
+export type SeekBar = 'wave' | 'straight' | 'waveform';
+const SEEK_BAR_IDS: SeekBar[] = ['wave', 'straight', 'waveform'];
+/** Each skin's seek bar until one is picked for it: the one it was designed with (Sleeve's ruler and Instrument's tape are their Straight). */
+export const SKIN_SEEK_BAR: Record<PlayerSkin, SeekBar> = {
+  classic: 'wave',
+  bleed: 'wave',
+  vinyl: 'wave',
+  minimal: 'straight',
+  sleeve: 'straight',
+  instrument: 'straight',
+  lens: 'waveform',
+};
+/** The player's play button (Settings › Player): in the accent, or neutral, off-white in dark mode and near-black in light (in Sleeve, the sleeve's ink). */
+export type PlayButtonColor = 'accent' | 'neutral';
 /** Glass bar only: the mini player sits on the tabs as one piece, or floats above them. */
 export type MiniDock = 'joined' | 'floating';
 /** Previous: restart the song once past 3 seconds (then go back), or always go back. */
@@ -61,6 +76,9 @@ export type Preferences = {
   bestFileCover: boolean;
   artSet: ArtSet;
   playerSkin: PlayerSkin;
+  /** Only the skins someone picked a seek bar for; the rest use SKIN_SEEK_BAR. */
+  seekBars: Partial<Record<PlayerSkin, SeekBar>>;
+  playButton: PlayButtonColor;
   miniDock: MiniDock;
   libraryTabs: LibraryTabs;
   /** Files shorter than this many seconds are left out when skipShortAudio is on. */
@@ -103,6 +121,8 @@ const DEFAULTS: Preferences = {
   bestFileCover: true,
   artSet: 'shapes',
   playerSkin: 'classic',
+  seekBars: {},
+  playButton: 'accent',
   // Floating for people who set up Muse before Joined existed; setup saves Joined for new installs.
   miniDock: 'floating',
   libraryTabs: 'albums-artists',
@@ -145,6 +165,15 @@ function parsePreferences(value: unknown): Preferences | null {
     playerSkin: PLAYER_SKIN_IDS.includes(saved.playerSkin as PlayerSkin)
       ? (saved.playerSkin as PlayerSkin)
       : DEFAULTS.playerSkin,
+    seekBars:
+      typeof saved.seekBars === 'object' && saved.seekBars !== null
+        ? Object.fromEntries(
+            Object.entries(saved.seekBars).filter(
+              ([skin, bar]) => PLAYER_SKIN_IDS.includes(skin as PlayerSkin) && SEEK_BAR_IDS.includes(bar as SeekBar),
+            ),
+          )
+        : DEFAULTS.seekBars,
+    playButton: saved.playButton === 'neutral' ? 'neutral' : 'accent',
     miniDock: saved.miniDock === 'joined' ? 'joined' : 'floating',
     libraryTabs: LIBRARY_TAB_CHOICES.some((choice) => choice.id === saved.libraryTabs)
       ? (saved.libraryTabs as LibraryTabs)
@@ -190,6 +219,11 @@ export function getPreferences(): Preferences {
 
 /** Settles once the saved copy has loaded, for decisions made at launch. */
 export const preferencesReady = store.ready;
+
+/** The seek bar `skin` shows. */
+export function useSeekBar(skin: PlayerSkin): SeekBar {
+  return usePreferences().seekBars[skin] ?? SKIN_SEEK_BAR[skin];
+}
 
 /** Calls `listener` whenever any preference changes (or the saved copy loads). */
 export const subscribePreferences = store.subscribe;

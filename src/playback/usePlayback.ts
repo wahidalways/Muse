@@ -36,18 +36,33 @@ export function useCurrentTrackId(): string | null {
   );
 }
 
-const ignoreTicks = () => () => undefined;
+const revealListeners = new Set<() => void>();
+const subscribeReveal = (listener: () => void) => {
+  revealListeners.add(listener);
+  return () => {
+    revealListeners.delete(listener);
+  };
+};
+
+/**
+ * Hidden progress (`live` false) reads the position once more. Call it as the
+ * closed player starts to show: its times would show where they stopped.
+ */
+export function refreshHiddenProgress() {
+  revealListeners.forEach((listener) => listener());
+}
 
 /**
  * Position and duration. Updates every status tick, so only small
  * components (progress bars, time labels) should use it. With `live` false
  * (hidden, such as the closed player) ticks no longer re-render it; it reads
- * the position whenever it renders anyway, and follows ticks again once live.
+ * the position whenever it renders anyway (and on refreshHiddenProgress),
+ * and follows ticks again once live.
  */
 export function usePlaybackProgress(live = true): PlaybackProgress {
   const controller = getPlaybackController();
   return useSyncExternalStore(
-    live ? controller.subscribeProgress : ignoreTicks,
+    live ? controller.subscribeProgress : subscribeReveal,
     controller.getProgress,
   );
 }

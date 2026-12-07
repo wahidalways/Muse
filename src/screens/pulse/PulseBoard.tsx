@@ -855,7 +855,8 @@ export function Gauge({
   const progress = useSharedValue(0);
   const filled = Math.min(1, Math.max(0, ratio));
   useEffect(() => {
-    progress.set(withTiming(filled, { duration: 900, easing: EASE_OUT }));
+    // Each animated frame redraws the SVG: the 15 s live ticks (a hair of arc) are set, real changes still glide.
+    progress.set(Math.abs(filled - progress.get()) < 0.02 ? filled : withTiming(filled, { duration: 900, easing: EASE_OUT }));
   }, [filled, progress]);
   const arcProps = useAnimatedProps(() => {
     const shown = progress.get() * (gate ? gate.get() : 1);

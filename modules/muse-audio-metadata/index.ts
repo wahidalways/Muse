@@ -87,6 +87,8 @@ type MuseAudioMetadataModule = {
   getVolume(): number | null;
   setVolume(volume: number): void;
   getLyrics(trackId: string): Promise<string | null>;
+  // Missing from builds made before the Lens player.
+  getWaveform?(trackId: string, bars: number): Promise<number[] | null>;
 };
 
 // Missing in Expo Go, which cannot load custom native modules.
@@ -323,6 +325,19 @@ export function addMediaVolumeListener(listener: (volume: number) => void): { re
 export async function getLyrics(trackId: string): Promise<string | null> {
   try {
     return (await nativeModule?.getLyrics(trackId)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The song's loudness over time: `bars` values from 0 to 1, measured once
+ * by Muse's decoder and saved on the phone. Null when the file cannot be
+ * read, in Expo Go, or on builds made before it.
+ */
+export async function getWaveform(trackId: string, bars: number): Promise<number[] | null> {
+  try {
+    return (await nativeModule?.getWaveform?.(trackId, bars)) ?? null;
   } catch {
     return null;
   }

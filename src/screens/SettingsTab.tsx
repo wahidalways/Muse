@@ -45,9 +45,10 @@ import {
   setPreference,
   setPreferences,
   usePreferences,
+  useSeekBar,
   type ArtworkStyle,
   type MiniDock,
-  type PlayerSkin,
+  type PlayButtonColor,
   type PreviousButton,
   type StartTab,
 } from '../settings/preferences';
@@ -57,7 +58,7 @@ import { hapticSelection } from '../utils/haptics';
 import { ArtStyleSheet } from '../components/ArtStyleSheet';
 import { AppIconMark, AppIconSheet, appIconName } from '../components/AppIconSheet';
 import { PageBar } from '../components/PageBar';
-import { SKIN_SAMPLE, SkinPreview, skinLabel } from '../player/PlayerSkinSheet';
+import { PLAYER_SKINS, PlayerSkinSheet, SEEK_BARS, SKIN_SAMPLE, SkinPreview, seekBarHint } from '../player/PlayerSkinSheet';
 import { MIN_TINT_COLORFULNESS } from '../player/FullPlayer';
 import { tintTones, type CoverColor } from '../theme/dynamicAccent';
 import { generatedArtHue } from '../components/AlbumArtwork';
@@ -73,7 +74,7 @@ import { HomePreview } from '../onboarding/previews';
 import { pickBackup, previewBackup, restoreBackup, saveBackup, savedDataSizes } from '../settings/backup';
 import { checkForUpdate, isNewer, shortVersion, type UpdateCheck } from '../settings/updates';
 import { changeUpdatePrompt, isSnoozed, useUpdatePrompt } from '../settings/updatePrompt';
-import { DEMO_UPDATE, UpdatePopup, type AvailableUpdate } from '../components/UpdatePrompt';
+import { DEMO_UPDATE, DEMO_WHATS_NEW, UpdatePopup, type AvailableUpdate } from '../components/UpdatePrompt';
 import { LibraryTabsSheet } from '../components/LibraryTabsSheet';
 import { THIRD_PARTY_NOTICES } from '../settings/notices';
 import { closeApp } from '../../modules/muse-audio-metadata';
@@ -112,6 +113,10 @@ const ARTWORK_STYLES: { id: ArtworkStyle; label: string; accessibilityLabel: str
   { id: 'covers', label: 'Covers', accessibilityLabel: 'Real covers, Muse art when a song has none' },
   { id: 'generated', label: 'Muse art', accessibilityLabel: 'Muse art for every song' },
 ];
+const PLAY_BUTTONS: { id: PlayButtonColor; label: string }[] = [
+  { id: 'accent', label: 'Accent' },
+  { id: 'neutral', label: 'Neutral' },
+];
 const MINI_DOCKS: { id: MiniDock; label: string; accessibilityLabel: string }[] = [
   { id: 'joined', label: 'Joined', accessibilityLabel: 'Joined to the tabs' },
   { id: 'floating', label: 'Floating', accessibilityLabel: 'Floating above the tabs' },
@@ -121,12 +126,6 @@ const START_TABS: { id: StartTab; label: string; accessibilityLabel: string }[] 
   { id: 'home', label: 'Home', accessibilityLabel: 'Home' },
   { id: 'library', label: 'Library', accessibilityLabel: 'Library' },
   { id: 'more', label: 'Collections', accessibilityLabel: 'Collections' },
-];
-const SKINS: { id: PlayerSkin; label: string; hint: string }[] = [
-  { id: 'classic', label: 'Classic', hint: 'Big cover, controls below' },
-  { id: 'bleed', label: 'Full-bleed', hint: 'Cover edge to edge' },
-  { id: 'vinyl', label: 'Vinyl', hint: 'A record that turns' },
-  { id: 'minimal', label: 'Minimal', hint: 'Small cover, huge title' },
 ];
 const PREVIOUS: { id: PreviousButton; label: string }[] = [
   { id: 'restart', label: 'Restart first' },
@@ -144,6 +143,7 @@ const SHORT_LIMITS = SHORT_AUDIO_OPTIONS.map((seconds) => ({
   label: shortLabel(seconds),
   accessibilityLabel: seconds < 60 ? `${seconds} seconds` : `${seconds / 60} minutes`,
 }));
+
 const END_TIMES = [
   { id: 'length', label: 'Song length' },
   { id: 'left', label: 'Time left' },
@@ -164,11 +164,13 @@ const SEARCH_INDEX: [string, string, Exclude<SettingsPage, 'search'>, string][] 
   ['fullScreen', 'Full screen', 'look', 'status bar immersive hide'],
   ['saver', 'Save battery', 'look', 'battery saver low power simple old phone'],
   ['skin', 'Player skin', 'player', 'classic vinyl minimal full-bleed layout'],
+  ['seekBar', 'Seek bar', 'player', 'slider progress wave straight waveform line scrub'],
   ['coverBackground', 'Cover color wash', 'player', 'gradient colour tint background'],
   ['shrink', 'Shrink cover when paused', 'player', 'artwork pause'],
   ['audioDetails', 'Audio details', 'player', 'bitrate format flac sample rate quality'],
   ['playCount', 'Play count', 'player', 'plays times'],
   ['endTime', 'End time', 'player', 'remaining time left length duration'],
+  ['playButton', 'Play button', 'player', 'accent neutral colour color black white pause'],
   ['volume', 'Volume slider', 'player', 'loudness media'],
   ['equalizer', 'Equalizer', 'sound', 'bass treble eq preset'],
   ['crossfade', 'Crossfade', 'sound', 'fade gap between songs gapless'],
@@ -364,9 +366,11 @@ function MainList({ onOpenPage }: { onOpenPage: (page: SettingsPage) => void }) 
   const styles = useAppStyles();
   const waiting = useUpdatePrompt().waitingVersion;
   const [isDemoOpen, setIsDemoOpen] = useState(false);
+  const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
   return (
     <>
       <UpdatePopup update={isDemoOpen ? DEMO_UPDATE : null} onClose={() => setIsDemoOpen(false)} canSnooze demo />
+      <UpdatePopup update={isWhatsNewOpen ? DEMO_WHATS_NEW : null} onClose={() => setIsWhatsNewOpen(false)} installed />
       <View style={styles.settingsHeader}>
         <View style={styles.flexSpacer}>
           <Text accessibilityRole="header" style={styles.settingsTitle}>
@@ -404,6 +408,7 @@ function MainList({ onOpenPage }: { onOpenPage: (page: SettingsPage) => void }) 
             onPress={() => setIsDemoOpen(true)}
           />
         )}
+        {isRunningInExpoGo() && <SettingsRow icon="gift" tint={TILE.teal} title="Preview What's new" subtitle="Expo Go only: the sheet after updating, with the new designs" onPress={() => setIsWhatsNewOpen(true)} />}
       </SettingsSection>
     </>
   );
@@ -725,6 +730,9 @@ function usePreviewTint(track: MusicTrack, isSample: boolean): [string, string] 
   return color === null ? null : tintTones(color, theme);
 }
 
+/** The skin card's picture of the player, beside its name. */
+const SKIN_CARD_PREVIEW = 116;
+
 function PlayerPage({ accent }: Props) {
   const styles = useAppStyles();
   const preferences = usePreferences();
@@ -733,25 +741,54 @@ function PlayerPage({ accent }: Props) {
   const [playing] = useState(() => getPlaybackController().getSnapshot().currentTrack);
   const track = playing ?? SKIN_SAMPLE;
   const tint = usePreviewTint(track, !playing);
-  const skin = SKINS.find((item) => item.id === preferences.playerSkin) ?? SKINS[0];
+  const skin = PLAYER_SKINS.find((item) => item.id === preferences.playerSkin) ?? PLAYER_SKINS[0];
+  const seekBar = useSeekBar(preferences.playerSkin);
+  const barLabel = SEEK_BARS.find((item) => item.id === seekBar)?.label ?? '';
+  const [choosing, setChoosing] = useState(false);
   return (
     <>
-      <View style={styles.settingsPreview} accessible accessibilityLabel={`Preview: ${skinLabel(preferences.playerSkin)}`}>
-        <View style={styles.settingsPreviewCaption}>
-          <Text style={styles.settingsPreviewLabel}>Preview</Text>
-          <Text style={styles.settingsPreviewValue}>{skinLabel(preferences.playerSkin)}</Text>
-        </View>
-        <SkinPreview skin={preferences.playerSkin} track={track} tint={tint} previewWidth={196} />
-      </View>
+      {/* The page's one big picture is also its way in: the player in your skin, and the button to change it. */}
+      <Find id="skin">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Skin: ${skin.label}, ${barLabel} seek bar`}
+          accessibilityHint="Opens the skins to choose from"
+          onPress={() => {
+            hapticSelection();
+            setChoosing(true);
+          }}
+          style={({ pressed }) => [styles.settingsSkinCard, pressed && styles.settingsSkinCardPressed]}
+        >
+          <SkinPreview skin={preferences.playerSkin} track={track} tint={tint} previewWidth={SKIN_CARD_PREVIEW} />
+          <View style={styles.settingsSkinInfo}>
+            <Text style={styles.settingsSkinEyebrow}>SKIN</Text>
+            <Text numberOfLines={2} style={styles.settingsSkinName}>
+              {skin.label}
+            </Text>
+            <Text numberOfLines={3} style={styles.settingsSkinHint}>
+              {skin.hint}
+            </Text>
+            <View style={styles.settingsSkinTag}>
+              <Text style={styles.settingsSkinTagText}>{`${barLabel} seek bar`}</Text>
+            </View>
+            <View style={[styles.primaryButton, styles.settingsSkinChange]}>
+              <Text style={styles.primaryButtonLabel}>Change skin</Text>
+            </View>
+          </View>
+        </Pressable>
+      </Find>
+      <Text style={styles.prefSectionFooter}>{`${PLAYER_SKINS.length} skins, all with the same controls, lyrics and Up Next.`}</Text>
+      <PlayerSkinSheet visible={choosing} track={track} tint={tint} onClose={() => setChoosing(false)} />
 
-      <SettingsSection large inset={16} footer="Every skin has the same controls, lyrics and Up Next.">
-        <Find id="skin">
-          <SettingsBlock title="Skin" subtitle={skin.hint}>
+      <SettingsSection large title="Seek bar" inset={16}>
+        <Find id="seekBar">
+          {/* Remembered per skin: each starts on the one it was designed with. */}
+          <SettingsBlock title={`Style in ${skin.label}`} subtitle={seekBarHint(seekBar, preferences.playerSkin)}>
             <Segmented
-              label="Player skin"
-              options={SKINS.map(({ id, label, hint }) => ({ id, label, accessibilityLabel: `${label}: ${hint}` }))}
-              value={preferences.playerSkin}
-              onChange={(value) => setPreference('playerSkin', value)}
+              label="Seek bar"
+              options={SEEK_BARS}
+              value={seekBar}
+              onChange={(value) => setPreference('seekBars', { ...preferences.seekBars, [preferences.playerSkin]: value })}
             />
           </SettingsBlock>
         </Find>
@@ -808,6 +845,20 @@ function PlayerPage({ accent }: Props) {
       </SettingsSection>
 
       <SettingsSection large title="Controls" inset={16}>
+        <Find id="playButton">
+          <SettingsBlock
+            title="Play button"
+            subtitle={
+              preferences.playButton === 'accent'
+                ? 'In your accent color, so it stands out'
+                : preferences.playerSkin === 'sleeve'
+                  ? 'In the sleeve’s own ink'
+                  : 'White in dark mode, black in light'
+            }
+          >
+            <Segmented label="Play button" options={PLAY_BUTTONS} value={preferences.playButton} onChange={(value) => setPreference('playButton', value)} />
+          </SettingsBlock>
+        </Find>
         <Find id="volume">
           <SettingsSwitchRow
             title="Volume slider"

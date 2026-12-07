@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Text, View, useWindowDimensions, type GestureResponderEvent, type ViewProps } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -17,7 +17,10 @@ import { AlbumArtwork } from '../components/AlbumArtwork';
 import { ControlIcon } from '../components/icons';
 import { EASE_OUT, SNAP_BACK_SPRING, clamp, project } from '../motion/motion';
 import { useAppStyles } from '../theme/styles';
+import { usePaneLook } from './skins/PaneLook';
+import { PANE_ROW_HEIGHT } from './playerFrame';
 import { hapticImpact, hapticSelection } from '../utils/haptics';
+import { formatTrackDuration } from '../utils/format';
 
 /** Every row is this tall, so a drag knows which slot it is over. */
 export const QUEUE_ROW_HEIGHT = 60;
@@ -45,7 +48,10 @@ const LIFT_LAYER = {
   backgroundColor: 'rgba(128, 128, 128, 0.18)',
   boxShadow: '0px 12px 28px rgba(0, 0, 0, 0.32)',
 } as const;
+/** In the full player, the card is the rows' own pill. */
+const LIFT_LAYER_PLAIN = { ...LIFT_LAYER, top: 0, bottom: 0, borderRadius: 20 } as const;
 const GHOST = { position: 'absolute', left: 0, right: 0, top: 0, height: QUEUE_ROW_HEIGHT, zIndex: 20 } as const;
+const GHOST_PLAIN = { ...GHOST, height: PANE_ROW_HEIGHT } as const;
 const SEE_THROUGH = { backgroundColor: 'transparent' } as const;
 
 /**
@@ -100,7 +106,12 @@ type Session = {
  * under the finger even as the list scrolls at its edges and recycles rows;
  * its own slot shows a gap that the other rows flow around on springs.
  */
-export function useQueueDrag(count: number, onMove: (from: number, to: number) => void, scroller?: QueueScroller) {
+export function useQueueDrag(
+  count: number,
+  onMove: (from: number, to: number) => void,
+  scroller?: QueueScroller,
+  rowHeight = QUEUE_ROW_HEIGHT,
+) {
   const dragIndex = useSharedValue(-1);
   const hoverIndex = useSharedValue(-1);
   const ghostTop = useSharedValue(0);
@@ -147,14 +158,14 @@ export function useQueueDrag(count: number, onMove: (from: number, to: number) =
     (current: Session) => {
       const scrolled = scroller ? scroller.offset() - current.startOffset : 0;
       ghostTop.set(current.rowTop + current.lastY - current.startY);
-      const hover = clamp(Math.round(current.index + (current.lastY - current.startY + scrolled) / QUEUE_ROW_HEIGHT), 0, count - 1);
+      const hover = clamp(Math.round(current.index + (current.lastY - current.startY + scrolled) / rowHeight), 0, count - 1);
       if (hover !== hoverIndex.get()) {
         // One tick per slot crossed.
         hoverIndex.set(hover);
         hapticSelection();
       }
     },
-    [count, ghostTop, hoverIndex, scroller],
+    [count, ghostTop, hoverIndex, rowHeight, scroller],
   );
 
   const startDrag = useCallback(
@@ -251,7 +262,7 @@ export function useQueueDrag(count: number, onMove: (from: number, to: number) =
       const scrolled = scroller ? scroller.offset() - current.startOffset : 0;
       ghostLift.set(withSpring(0, DROP_SPRING));
       ghostTop.set(
-        withSpring(current.rowTop + (to - from) * QUEUE_ROW_HEIGHT - scrolled, { ...DROP_SPRING, velocity: current.velocity }, (finished) => {
+        withSpring(current.rowTop + (to - from) * rowHeight - scrolled, { ...DROP_SPRING, velocity: current.velocity }, (finished) => {
           'worklet';
           if (!finished) {
             return;
@@ -266,7 +277,7 @@ export function useQueueDrag(count: number, onMove: (from: number, to: number) =
         }),
       );
     },
-    [dragIndex, drop, ghostLift, ghostTop, hoverIndex, scroller],
+    [dragIndex, drop, ghostLift, ghostTop, hoverIndex, rowHeight, scroller],
   );
 
   const fingerUp = () => {
@@ -320,8 +331,10 @@ export function useQueueDrag(count: number, onMove: (from: number, to: number) =
     },
   };
 
+  // Stable, so memoised rows skip a re-render when the list around them changes.
+  const values = useMemo(() => ({ dragIndex, hoverIndex }), [dragIndex, hoverIndex]);
   return {
-    values: { dragIndex, hoverIndex },
+    values,
     ghost: { track: ghostTrack, top: ghostTop, lift: ghostLift, dragIndex },
     wrapperRef,
     startDrag,
@@ -343,37 +356,47 @@ export function QueueDragGhost({ ghost, plain = false }: { ghost: ReturnType<typ
     transform: [{ translateY: top.get() }, { scale: 1 + 0.04 * lift.get() }],
   }));
   const layerStyle = useAnimatedStyle(() => ({ opacity: lift.get() }));
+  const look = usePaneLook();
   if (!ghost.track) {
     return null;
   }
   return (
-    <Animated.View pointerEvents="none" style={[GHOST, style]}>
-      <Animated.View style={[LIFT_LAYER, layerStyle]} />
+    <Animated.View pointerEvents="none" style={[plain ? GHOST_PLAIN : GHOST, style]}>
+      <Animated.View style={[plain ? LIFT_LAYER_PLAIN : LIFT_LAYER, layerStyle]} />
       <View style={[styles.queueRowContent, plain ? styles.queueRowContentPlain : SEE_THROUGH]}>
-        <RowFace track={ghost.track} />
+        <View style={[styles.queueRowMain, plain && styles.queueRowMainPlain]}>
+          {/* Numbered skins: its number is its old place, so the lifted copy leaves it blank. */}
+          <RowFace track={ghost.track} plain={plain} number={plain && look.queueNumbered ? '' : undefined} />
+        </View>
         <View style={styles.queueRowHandle}>
-          <ControlIcon name="drag" size={18} tone="muted" />
+          <ControlIcon name="drag" size={18} tone="muted" color={look.queueModeColor} />
         </View>
       </View>
     </Animated.View>
   );
 }
 
-/** Artwork, title and artist: the same in a row and in the floating copy. */
-function RowFace({ track }: { track: MusicTrack }) {
+/**
+ * Number, artwork, title, artist and (in the full player) length: the same in
+ * a row and in the floating copy, in a designed skin's look (skins/PaneLook).
+ */
+function RowFace({ track, plain, number }: { track: MusicTrack; plain: boolean; number?: number | string }) {
   const styles = useAppStyles();
+  const look = usePaneLook();
   return (
-    <View style={styles.queueRowMain}>
-      <AlbumArtwork track={track} size={40} />
+    <>
+      {number !== undefined && <Text style={[ROW_NUMBER, look.queueNumber]}>{number}</Text>}
+      <AlbumArtwork track={track} size={plain ? 46 : 40} radius={look.queueArtRadius} />
       <View style={styles.playerQueueCopy}>
-        <Text numberOfLines={1} style={styles.playerQueueTitle}>
+        <Text numberOfLines={1} style={[styles.playerQueueTitle, plain && styles.playerPaneSong, look.queueTitle]}>
           {track.title}
         </Text>
-        <Text numberOfLines={1} style={styles.playerQueueArtist}>
+        <Text numberOfLines={1} style={[styles.playerQueueArtist, plain && styles.playerPaneArtist, look.queueArtist]}>
           {track.artist || track.folderTitle}
         </Text>
       </View>
-    </View>
+      {plain && track.duration > 0 && <Text style={[styles.playerPaneLength, look.queueDuration]}>{formatTrackDuration(track.duration)}</Text>}
+    </>
   );
 }
 
@@ -441,8 +464,11 @@ export function UpNextList({
   );
 }
 
+/** A tracklist number before the cover (see skins/PaneLook). */
+export const ROW_NUMBER = { width: 26, fontVariant: ['tabular-nums'] } as const;
+
 /** One Up Next row; the full player's Up Next lists these in a recycling list. */
-export function QueueRow({
+export const QueueRow = memo(function QueueRow({
   track,
   index,
   count,
@@ -455,6 +481,7 @@ export function QueueRow({
   onRemove,
   removeLabel,
   plain = false,
+  number,
 }: {
   track: MusicTrack;
   index: number;
@@ -474,19 +501,23 @@ export function QueueRow({
    * right edge as the row slides, instead of waiting under it.
    */
   plain?: boolean;
+  /** Its place in the queue, for skins that number Up Next like a tracklist. */
+  number?: number;
 }) {
   const styles = useAppStyles();
+  const look = usePaneLook();
   const { width } = useWindowDimensions();
   const { dragIndex, hoverIndex } = drag;
   const rowRef = useRef<ComponentRef<typeof Animated.View>>(null);
   const swipeX = useSharedValue(0);
+  const fullHeight = plain ? PANE_ROW_HEIGHT : QUEUE_ROW_HEIGHT;
   /** Row height: it folds to 0 after a swipe, so the rows below glide up. */
-  const rowHeight = useSharedValue(QUEUE_ROW_HEIGHT);
+  const rowHeight = useSharedValue(fullHeight);
   // A recycled row (or the next song sliding into a removed one's slot) starts whole.
   useLayoutEffect(() => {
     swipeX.set(0);
-    rowHeight.set(QUEUE_ROW_HEIGHT);
-  }, [queueIndex, rowHeight, swipeX, track.id]);
+    rowHeight.set(fullHeight);
+  }, [fullHeight, queueIndex, rowHeight, swipeX, track.id]);
 
   /** Where the row sits on the page decides where the floating copy starts. */
   const pickUp = (pageY: number) => {
@@ -540,15 +571,15 @@ export function QueueRow({
     const hover = hoverIndex.get();
     const shift =
       index > active && index <= hover
-        ? -QUEUE_ROW_HEIGHT
+        ? -fullHeight
         : index < active && index >= hover
-          ? QUEUE_ROW_HEIGHT
+          ? fullHeight
           : 0;
     return { opacity: 1, transform: [{ translateY: withSpring(shift, MAKE_WAY_SPRING) }] };
   });
   const heightStyle = useAnimatedStyle(() => {
     const height = rowHeight.get();
-    return { height, overflow: height < QUEUE_ROW_HEIGHT ? 'hidden' : 'visible' };
+    return { height, overflow: height < fullHeight ? 'hidden' : 'visible' };
   });
   const contentStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: swipeX.get() }],
@@ -595,17 +626,9 @@ export function QueueRow({
             onPress={() => onSelect(queueIndex)}
             delayLongPress={HOLD_MS}
             onLongPress={(event) => pickUp(event.nativeEvent.pageY)}
-            style={styles.queueRowMain}
+            style={[styles.queueRowMain, plain && styles.queueRowMainPlain]}
           >
-            <AlbumArtwork track={track} size={40} />
-            <View style={styles.playerQueueCopy}>
-              <Text numberOfLines={1} style={styles.playerQueueTitle}>
-                {track.title}
-              </Text>
-              <Text numberOfLines={1} style={styles.playerQueueArtist}>
-                {track.artist || track.folderTitle}
-              </Text>
-            </View>
+            <RowFace track={track} plain={plain} number={number} />
           </Pressable>
           {/* Picks the song up as the finger lands; dragging on moves it. */}
           <Pressable
@@ -614,10 +637,10 @@ export function QueueRow({
             onPressIn={(event) => pickUp(event.nativeEvent.pageY)}
             style={styles.queueRowHandle}
           >
-            <ControlIcon name="drag" size={18} tone="muted" />
+            <ControlIcon name="drag" size={18} tone="muted" color={look.queueModeColor} />
           </Pressable>
         </Animated.View>
       </GestureDetector>
     </Animated.View>
   );
-}
+});

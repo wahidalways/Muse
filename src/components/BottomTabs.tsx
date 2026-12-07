@@ -15,8 +15,6 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Svg, { Path } from 'react-native-svg';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
-  Extrapolation,
-  interpolate,
   FadeIn,
   FadeOut,
   useAnimatedStyle,
@@ -39,7 +37,7 @@ import { Glass, useGlassColors } from './Glass';
 import { opticalSize, PlaybackGlyph } from './icons';
 import { PressableScale } from './PressableScale';
 import { MINI_ART_RADIUS, MiniProgressLine, SETTLED_MS } from '../player/MiniPlayer';
-import type { PlayerTransition } from '../player/playerTransition';
+import { SHEET_OPAQUE_AT, type PlayerTransition } from '../player/playerTransition';
 import { useTrackSwipe } from '../player/useTrackSwipe';
 import { SearchInput } from './SearchInput';
 
@@ -500,7 +498,7 @@ function SongInBar({
   // Hands over to the player sheet as it opens, as the floating card does,
   // and hides its cover while the big one is in flight.
   const handOffStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(transition.progress.get(), [0, 0.15], [1, 0], Extrapolation.CLAMP),
+    opacity: transition.progress.get() < SHEET_OPAQUE_AT ? 1 : 0,
   }));
   const artStyle = useAnimatedStyle(() => ({ opacity: transition.progress.get() > 0.001 ? 0 : 1 }));
   // Once it has slid in, it is the spot the player opens from and closes into,
@@ -510,7 +508,6 @@ function SongInBar({
     return () => clearTimeout(timer);
   }, [measure]);
   const artist = shown.artist || shown.albumArtist || shown.album || shown.folderTitle || 'Unknown artist';
-
   return (
     <Animated.View ref={cardRef} collapsable={false} style={[localStyles.fill, handOffStyle]}>
       <View style={localStyles.song}>

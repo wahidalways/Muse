@@ -180,19 +180,20 @@ assert.equal(formatPlayCount(1200), '1,200 plays');
 // Dynamic accent: nearest Muse hue; grey or missing covers keep the chosen one.
 // The swatches as in src/theme/theme.ts.
 const ACCENTS = [
-  { id: 'muse', swatch: '#739B42' }, { id: 'ocean', swatch: '#4D9DD1' },
+  { id: 'lime', swatch: '#A4D65E' }, { id: 'ocean', swatch: '#4D9DD1' }, { id: 'violet', swatch: '#8A6AD6' },
   { id: 'sunset', swatch: '#C88732' }, { id: 'rose', swatch: '#E2558A' },
   { id: 'coral', swatch: '#D56B68' }, { id: 'teal', swatch: '#4C9B91' },
   { id: 'red', swatch: '#E11D2A' },
 ];
-assert.equal(accentForCover({ hue: 205, colorfulness: 0.4 }, 'muse', ACCENTS), 'ocean');
-assert.equal(accentForCover({ hue: 95, colorfulness: 0.4 }, 'rose', ACCENTS), 'muse');
-assert.equal(accentForCover({ hue: 30, colorfulness: 0.4 }, 'muse', ACCENTS), 'sunset');
-assert.equal(accentForCover({ hue: 335, colorfulness: 0.4 }, 'muse', ACCENTS), 'rose');
+assert.equal(accentForCover({ hue: 205, colorfulness: 0.4 }, 'lime', ACCENTS), 'ocean');
+assert.equal(accentForCover({ hue: 95, colorfulness: 0.4 }, 'rose', ACCENTS), 'lime');
+assert.equal(accentForCover({ hue: 270, colorfulness: 0.4 }, 'lime', ACCENTS), 'violet', 'purple covers');
+assert.equal(accentForCover({ hue: 30, colorfulness: 0.4 }, 'lime', ACCENTS), 'sunset');
+assert.equal(accentForCover({ hue: 335, colorfulness: 0.4 }, 'lime', ACCENTS), 'rose');
 // Coral sits at about 2 degrees: 359 is 2.6 away across 0, not 357.
-assert.equal(accentForCover({ hue: 359, colorfulness: 0.4 }, 'muse', ACCENTS), 'coral', 'wraps around 0');
-assert.equal(accentForCover({ hue: 352, colorfulness: 0.4 }, 'muse', ACCENTS), 'red');
-assert.equal(accentForCover({ hue: 170, colorfulness: 0.4 }, 'muse', ACCENTS), 'teal');
+assert.equal(accentForCover({ hue: 359, colorfulness: 0.4 }, 'lime', ACCENTS), 'coral', 'wraps around 0');
+assert.equal(accentForCover({ hue: 352, colorfulness: 0.4 }, 'lime', ACCENTS), 'red');
+assert.equal(accentForCover({ hue: 170, colorfulness: 0.4 }, 'lime', ACCENTS), 'teal');
 assert.equal(accentForCover({ hue: 205, colorfulness: 0.05 }, 'rose', ACCENTS), 'rose', 'grey cover');
 assert.equal(accentForCover(null, 'teal', ACCENTS), 'teal', 'no cover');
 
@@ -569,6 +570,11 @@ console.log('queue order checks passed');
   assert.equal(shortVersion('1.0.1'), '1.0.1', 'a real patch number stays');
   assert.equal(shortVersion('1.10'), '1.10');
   assert.equal(releaseNotes('one\ntwo\nthree', 8), 'one\ntwo\n…', 'cut at a line');
+  const pictured = releaseNotes('## New\n ![Lens and Sleeve](https://x.y/a.png)\n- [Docs](https://x.y)');
+  assert.equal(pictured, '## New\n![Lens and Sleeve](https://x.y/a.png)\n• Docs', 'a picture line stays whole');
+  const { releaseImage } = await import('../src/settings/updates.ts');
+  assert.deepEqual(releaseImage(pictured), { uri: 'https://x.y/a.png', label: 'Lens and Sleeve' });
+  assert.equal(releaseImage('• See ![x](https://x.y/a.png) here\n![y](http://x.y/b.png)'), null, 'only https, on its own line');
   const { whatsNew } = await import('../src/settings/updates.ts');
   assert.equal(
     whatsNew('A small update.\n\n- Faster covers\n\n**Install:** download the APK.\n\nMuse is free for everyone.'),

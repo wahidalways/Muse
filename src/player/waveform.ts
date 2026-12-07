@@ -1,0 +1,80 @@
+import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
+
+import { getWaveform } from '../../modules/muse-audio-metadata';
+import type { MusicTrack } from '../types';
+
+// Expo Go only (see demoTracks): the demo songs' measured waveforms. A release build folds `__DEV__` to false
+// and drops this require (an import could not be dropped).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const demo: typeof import('../library/demoTracks') | null = __DEV__ ? require('../library/demoTracks') : null;
+
+/** How many bars a waveform has, whatever the song's length (the Lens mock's 60). */
+export const WAVEFORM_BARS = 60;
+
+/** Songs whose waveform (or "none") stays in memory; the oldest goes first. */
+const MEMORY_SIZE = 50;
+const remembered = new Map<string, number[] | null>();
+
+function remember(trackId: string, bars: number[] | null) {
+  remembered.delete(trackId);
+  remembered.set(trackId, bars);
+  if (remembered.size > MEMORY_SIZE) {
+    const oldest = remembered.keys().next().value;
+    if (oldest !== undefined) {
+      remembered.delete(oldest);
+    }
+  }
+}
+
+/**
+ * The song's loudness over time, WAVEFORM_BARS values from 0 to 1, measured
+ * once per song by Muse's decoder and cached on the phone. Null until it is
+ * ready, when it cannot be read (Expo Go, bar the demo songs; a file that will not decode), or
+ * when `enabled` is false and it was not measured yet; callers draw a plain line then. One measured
+ * before shows even while not enabled, so the closed player opens with it rather than a line.
+ */
+export function useWaveform(track: MusicTrack, enabled: boolean): number[] | null {
+  const trackId = track.id;
+  const [loaded, setLoaded] = useState<{ trackId: string; bars: number[] | null } | null>(null);
+
+  useEffect(() => {
+    if (!enabled || remembered.has(trackId)) {
+      return;
+    }
+    let isActive = true;
+    const measure = () =>
+      void getWaveform(trackId, WAVEFORM_BARS).then((measured) => {
+        const bars = measured ?? demo?.demoWaveform(trackId, WAVEFORM_BARS) ?? null;
+        remember(trackId, bars);
+        if (isActive) {
+          setLoaded({ trackId, bars });
+        }
+      });
+    // Not with the screen off (the open player stays "open" there): songs that change unseen are measured on return.
+    if (AppState.currentState === 'active') {
+      measure();
+      return () => {
+        isActive = false;
+      };
+    }
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        subscription.remove();
+        measure();
+      }
+    });
+    return () => {
+      isActive = false;
+      subscription.remove();
+    };
+  }, [enabled, trackId]);
+
+  if (remembered.has(trackId)) {
+    return remembered.get(trackId) ?? null;
+  }
+  if (!enabled) {
+    return null;
+  }
+  return loaded?.trackId === trackId ? loaded.bars : null;
+}

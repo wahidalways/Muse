@@ -135,23 +135,34 @@ export async function fetchReleaseNotes(version: string): Promise<string | null>
   }
 }
 
+/** A picture on its own line of the notes: "![Lens, Sleeve and Instrument](https://...png)". */
+const IMAGE_LINE = /^!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)$/m;
+
+/** The notes' first picture line, shown in the update sheet's window; null when they have none. */
+export function releaseImage(notes: string): { uri: string; label: string } | null {
+  const match = IMAGE_LINE.exec(notes);
+  return match ? { uri: match[2], label: match[1] } : null;
+}
+
 /**
  * GitHub release notes (Markdown) as plain lines for the update sheet:
  * headings kept as "## New" (the sheet groups changes under them), emphasis
  * dropped, links kept as their text, list items as bullets, runs of blank
- * lines folded. Long notes are cut at a line.
+ * lines folded, a picture line kept whole. Long notes are cut at a line.
  */
 export function releaseNotes(markdown: string, limit = 1200): string {
   const lines = markdown
     .replace(/\r/g, '')
     .split('\n')
     .map((line) =>
-      line
-        .replace(/^\s*#{1,6}\s*/, '## ')
-        .replace(/^\s*[-*+]\s+/, '• ')
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-        .replace(/\*\*|__|`/g, '')
-        .trimEnd(),
+      IMAGE_LINE.test(line.trim())
+        ? line.trim()
+        : line
+            .replace(/^\s*#{1,6}\s*/, '## ')
+            .replace(/^\s*[-*+]\s+/, '• ')
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+            .replace(/\*\*|__|`/g, '')
+            .trimEnd(),
     )
     .filter((line, index, all) => line !== '' || (index > 0 && all[index - 1] !== ''));
   let text = lines.join('\n').trim();

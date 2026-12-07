@@ -1,31 +1,76 @@
-import { useContext, useState } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { memo, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../components/Pressable';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  useAnimatedReaction,
+  useAnimatedRef,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { MusicTrack } from '../types';
 import { Sheet } from '../components/Sheet';
 import { AlbumArtwork } from '../components/AlbumArtwork';
-import { ControlIcon, PlaybackGlyph } from '../components/icons';
+import { ControlIcon, PlaybackGlyph, usePlayerPlayButton } from '../components/icons';
+import { Segmented } from '../components/SettingsList';
 import { showToast } from '../components/Toast';
-import { setPreference, usePreferences, type PlayerSkin } from '../settings/preferences';
+import { SKIN_SEEK_BAR, setPreference, usePreferences, useSeekBar, type PlayerSkin, type SeekBar } from '../settings/preferences';
 import { ThemeContext } from '../theme/theme';
 import { useAppStyles } from '../theme/styles';
+import { formatTrackDuration } from '../utils/format';
 import { hapticSelection } from '../utils/haptics';
 import { VinylDisc } from './VinylDisc';
+import { GROUP_GAP_MAX, PREVIEW_AT } from './playerFrame';
+import { StillSlider } from './progress';
+import { StillSeek, useStillBars } from './skins/lens/LensSeek';
+import { lensColors } from './skins/lens/look';
+import { BODY_SKINS, isBodySkin, useBodySkin } from './skins/registry';
 import { MINIMAL_TITLE_LINES, minimalLabels, minimalTitleSize, minimalTitleStyle } from './minimalType';
 
+/** Classic first (the default), then Lens, Muse's own look, one swipe away; the rest after. */
+const SKIN_ORDER: PlayerSkin[] = ['classic', 'lens', 'bleed', 'vinyl', 'minimal', 'sleeve', 'instrument'];
 export const PLAYER_SKINS: { id: PlayerSkin; label: string; hint: string }[] = [
-  { id: 'classic', label: 'Classic', hint: 'Big cover, controls below' },
-  { id: 'bleed', label: 'Full-bleed', hint: 'Cover edge to edge' },
-  { id: 'vinyl', label: 'Vinyl', hint: 'A record that turns' },
-  { id: 'minimal', label: 'Minimal type', hint: 'Small cover, huge title' },
-];
+  { id: 'classic' as const, label: 'Classic', hint: 'Big cover, controls below' },
+  { id: 'bleed' as const, label: 'Full-bleed', hint: 'Cover edge to edge' },
+  { id: 'vinyl' as const, label: 'Vinyl', hint: 'A record that turns' },
+  { id: 'minimal' as const, label: 'Minimal type', hint: 'Small cover, huge title' },
+  ...Object.values(BODY_SKINS).map(({ id, label, hint }) => ({ id, label, hint })),
+].sort((a, b) => SKIN_ORDER.indexOf(a.id) - SKIN_ORDER.indexOf(b.id));
 export const skinLabel = (skin: PlayerSkin) => PLAYER_SKINS.find((item) => item.id === skin)?.label ?? 'Classic';
+
+/** Settings › Player › Seek bar, and the picker's: the same three in every skin. */
+export const SEEK_BARS: { id: SeekBar; label: string }[] = [
+  { id: 'wave', label: 'Wave' },
+  { id: 'straight', label: 'Straight' },
+  { id: 'waveform', label: 'Waveform' },
+];
+
+/** What `bar` looks like in `skin`: Straight is Sleeve's ruler and Instrument's tape, and in Lens the lens rides every line. */
+export function seekBarHint(bar: SeekBar, skin: PlayerSkin): string {
+  if (bar === 'waveform') {
+    return "The song's own shape, under a lens that magnifies it";
+  }
+  if (bar === 'wave') {
+    return skin === 'lens' ? 'A flowing wave under the lens' : 'Flows gently while music plays';
+  }
+  if (skin === 'sleeve') {
+    return "The sleeve's printed ruler";
+  }
+  if (skin === 'instrument') {
+    return 'The tape scale under a lit pointer';
+  }
+  return skin === 'lens' ? 'A plain line under the lens' : 'A still, plain line';
+}
 
 const PREVIEW_WIDTH = 136;
 /** The header's height with its margins, as in the real player. */
 const PREVIEW_HEADER = 68;
+/** Between two previews in the picker; the neighbours peek in at the sides. */
+const PAGE_GAP = 16;
 /** Shown when nothing is playing (Settings), so every skin still has a song to show. */
 export const SKIN_SAMPLE: MusicTrack = {
   id: 'skin-preview',
@@ -44,12 +89,13 @@ export const SKIN_SAMPLE: MusicTrack = {
   albumArtUri: null,
   dateAdded: null,
   dateModified: null,
-  duration: 0,
+  // A length, so the previews' times read like a song's.
+  duration: 214,
 };
 
 /**
- * Choose how the full player looks. Tapping a skin only changes the
- * preview (the song playing now, in that skin); "Use" saves it.
+ * Choose how the full player looks, and its seek bar. Swiping (or a chip)
+ * only changes the preview (the song playing now, in that skin); "Use" saves.
  */
 export function PlayerSkinSheet({
   visible,
@@ -65,7 +111,7 @@ export function PlayerSkinSheet({
   onClose: () => void;
 }) {
   return (
-    <Sheet visible={visible} eyebrow="PLAYER SKIN" title="Choose a skin" onClose={onClose}>
+    <Sheet visible={visible} tall eyebrow="PLAYER SKIN" title="Choose a skin" onClose={onClose}>
       {/* Mounts with each opening, so it starts on the skin in use. */}
       <Picker track={track ?? SKIN_SAMPLE} tint={tint} onClose={onClose} />
     </Sheet>
@@ -74,91 +120,274 @@ export function PlayerSkinSheet({
 
 function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, string] | null; onClose: () => void }) {
   const styles = useAppStyles();
-  const { playerSkin: current } = usePreferences();
-  const [chosen, setChosen] = useState<PlayerSkin>(current);
-  const label = skinLabel(chosen);
+  const { playerSkin: current, seekBars } = usePreferences();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const [index, setIndex] = useState(() => Math.max(0, PLAYER_SKINS.findIndex((skin) => skin.id === current)));
+  // Seek bars picked here, per skin; only the skin you use keeps its pick.
+  const [bars, setBars] = useState(seekBars);
+  // The room the previews get: whatever the sheet has left over (measured).
+  const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
+  // Neighbours draw first, so the sheet rises without drawing seven players; the rest just after.
+  const [allDrawn, setAllDrawn] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setAllDrawn(true), 400);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const pager = useAnimatedRef<Animated.ScrollView>();
+  // Where the row is scrolled, on the UI thread; it starts on the skin in use.
+  const offset = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      offset.set(event.contentOffset.x);
+    },
+  });
+  const previewSize = (height: number) => Math.round(height * (screenWidth / screenHeight));
+  const previewWidth = room ? previewSize(room.height) : 0;
+  const pageWidth = previewWidth + PAGE_GAP;
+  // The page the last tick was for, so a chip's jump and its landing tick once.
+  const ticked = useRef(index);
+  // The page nearest the middle is the one shown: its name, chip and seek bar follow the swipe.
+  useAnimatedReaction(
+    () => (pageWidth > 0 ? Math.round(offset.get() / pageWidth) : -1),
+    (page, previous) => {
+      if (page >= 0 && previous !== null && previous >= 0 && page !== previous) {
+        scheduleOnRN(setIndex, Math.min(PLAYER_SKINS.length - 1, Math.max(0, page)));
+      }
+    },
+  );
+
+  const chips = useRef<ComponentRef<typeof ScrollView>>(null);
+  const chipX = useRef<number[]>([]);
+  useEffect(() => {
+    const x = chipX.current[index];
+    if (x !== undefined) {
+      chips.current?.scrollTo({ x: Math.max(0, x - screenWidth / 3), animated: true });
+    }
+  }, [index, screenWidth]);
+
+  const skin = PLAYER_SKINS[index];
+  const savedBar = seekBars[skin.id] ?? SKIN_SEEK_BAR[skin.id];
+  const bar = bars[skin.id] ?? SKIN_SEEK_BAR[skin.id];
+  const changed = skin.id !== current || bar !== savedBar;
+  const bleed = Number(styles.sleepTimerSheet.paddingHorizontal) || 0;
+  const jump = (to: number) => {
+    hapticSelection();
+    ticked.current = to;
+    pager.current?.scrollTo({ x: to * pageWidth, animated: true });
+  };
+
   return (
-    <View style={styles.sheetBody}>
-      <View style={styles.playerSkinRow}>
-        {/* A new preview fades in over the old (opacity only). */}
-        <Animated.View key={chosen} entering={FadeIn.duration(180)} accessible accessibilityLabel={`Preview: ${label}`}>
-          <SkinPreview skin={chosen} track={track} tint={tint} />
-        </Animated.View>
-        <View accessibilityRole="radiogroup" accessibilityLabel="Player skin" style={styles.playerSkinOptions}>
-          {PLAYER_SKINS.map((skin) => {
-            const selected = skin.id === chosen;
+    <View style={styles.playerSkinPicker}>
+      <View
+        style={[styles.playerSkinPager, { marginHorizontal: -bleed }]}
+        onLayout={(event) => {
+          const { width, height } = event.nativeEvent.layout;
+          if (!room) {
+            offset.set(index * (previewSize(height) + PAGE_GAP));
+          }
+          setRoom((was) => (was && was.width === width && was.height === height ? was : { width, height }));
+        }}
+      >
+        {room && previewWidth > 0 && (
+          <Animated.ScrollView
+            ref={pager}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            snapToInterval={pageWidth}
+            decelerationRate="fast"
+            contentOffset={{ x: index * pageWidth, y: 0 }}
+            onScroll={onScroll}
+            onMomentumScrollEnd={() => {
+              if (ticked.current !== index) {
+                ticked.current = index;
+                hapticSelection();
+              }
+            }}
+            contentContainerStyle={{ paddingHorizontal: (room.width - pageWidth) / 2 }}
+            accessibilityLabel="Player skins"
+          >
+            {PLAYER_SKINS.map((item, page) => (
+              <Page
+                key={item.id}
+                page={page}
+                offset={offset}
+                pageWidth={pageWidth}
+                onPress={page === index ? undefined : () => jump(page)}
+                label={item.label}
+              >
+                {(allDrawn || Math.abs(page - index) <= 1) && (
+                  <SkinPreview skin={item.id} track={track} tint={tint} previewWidth={previewWidth} seekBar={bars[item.id] ?? SKIN_SEEK_BAR[item.id]} />
+                )}
+              </Page>
+            ))}
+          </Animated.ScrollView>
+        )}
+      </View>
+
+      <Animated.View key={skin.id} entering={FadeIn.duration(160)} style={styles.playerSkinCaption}>
+        <View style={styles.playerSkinNameRow}>
+          <Text style={styles.playerSkinLabel}>{skin.label}</Text>
+          {skin.id === current && <Text style={styles.playerSkinInUse}>IN USE</Text>}
+        </View>
+        <Text numberOfLines={2} style={styles.playerSkinHint}>
+          {skin.hint}
+        </Text>
+      </Animated.View>
+
+      <ScrollView
+        ref={chips}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ marginHorizontal: -bleed, flexGrow: 0 }}
+        contentContainerStyle={[styles.playerSkinChips, { paddingHorizontal: bleed }]}
+      >
+        <View accessibilityRole="radiogroup" accessibilityLabel="Player skin" style={styles.playerSkinChipRow}>
+          {PLAYER_SKINS.map((item, chip) => {
+            const isOn = chip === index;
             return (
               <Pressable
-                key={skin.id}
+                key={item.id}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                accessibilityLabel={`${skin.label}${skin.id === current ? ', in use' : ''}`}
-                accessibilityHint={skin.hint}
+                accessibilityState={{ checked: isOn }}
+                accessibilityLabel={`${item.label}${item.id === current ? ', in use' : ''}`}
+                accessibilityHint={item.hint}
+                onLayout={(event) => {
+                  chipX.current[chip] = event.nativeEvent.layout.x;
+                }}
                 onPress={() => {
-                  if (!selected) {
-                    hapticSelection();
-                    setChosen(skin.id);
+                  if (!isOn) {
+                    jump(chip);
                   }
                 }}
-                style={({ pressed }) => [
-                  styles.playerSkinOption,
-                  selected && styles.playerSkinOptionOn,
-                  pressed && !selected && styles.sortSheetOptionPressed,
-                ]}
+                style={[styles.goalChip, isOn && styles.goalChipActive]}
               >
-                <View style={[styles.sortSheetRadio, selected && styles.playerSkinRadioOn]} />
-                <View style={styles.flexSpacer}>
-                  <Text style={styles.playerSkinLabel}>{skin.label}</Text>
-                  <Text numberOfLines={2} style={styles.playerSkinHint}>
-                    {skin.hint}
-                  </Text>
-                  {skin.id === current && <Text style={styles.playerSkinInUse}>IN USE</Text>}
-                </View>
+                <Text numberOfLines={1} style={[styles.goalChipLabel, isOn && styles.goalChipLabelActive]}>
+                  {item.label}
+                </Text>
               </Pressable>
             );
           })}
         </View>
+      </ScrollView>
+
+      <View style={styles.playerSkinSeek}>
+        <Text style={styles.playerSkinSeekTitle}>Seek bar</Text>
+        <Segmented label={`Seek bar in ${skin.label}`} options={SEEK_BARS} value={bar} onChange={(value) => setBars({ ...bars, [skin.id]: value })} />
+        <Text numberOfLines={1} style={styles.playerSkinHint}>
+          {seekBarHint(bar, skin.id)}
+        </Text>
       </View>
+
       <Pressable
         accessibilityRole="button"
         onPress={() => {
-          if (chosen !== current) {
+          if (changed) {
             hapticSelection();
-            setPreference('playerSkin', chosen);
-            showToast('Player skin changed', { detail: label, icon: 'skin' });
+            if (bar !== savedBar) {
+              setPreference('seekBars', { ...seekBars, [skin.id]: bar });
+            }
+            if (skin.id !== current) {
+              setPreference('playerSkin', skin.id);
+              showToast('Player skin changed', { detail: skin.label, icon: 'skin' });
+            } else {
+              showToast('Seek bar changed', { detail: `${SEEK_BARS.find((item) => item.id === bar)?.label} in ${skin.label}`, icon: 'skin' });
+            }
           }
           onClose();
         }}
         style={[styles.primaryButton, styles.playerSkinUse]}
       >
-        <Text style={styles.primaryButtonLabel}>{chosen === current ? `Keep ${label}` : `Use ${label}`}</Text>
+        <Text style={styles.primaryButtonLabel}>{skin.id !== current ? `Use ${skin.label}` : bar !== savedBar ? 'Save' : `Keep ${skin.label}`}</Text>
       </Pressable>
     </View>
   );
 }
 
+/** One preview in the picker's row: the neighbours step back (smaller, fainter) as it leaves the middle. Transform and opacity only. */
+export function Page({
+  page,
+  offset,
+  pageWidth,
+  label,
+  onPress,
+  children,
+}: {
+  page: number;
+  offset: SharedValue<number>;
+  pageWidth: number;
+  label: string;
+  onPress?: () => void;
+  children: ReactNode;
+}) {
+  const styles = useAppStyles();
+  const style = useAnimatedStyle(() => {
+    const away = Math.min(1, Math.abs(offset.get() / pageWidth - page));
+    return { opacity: 1 - 0.5 * away, transform: [{ scale: 1 - 0.08 * away }] };
+  });
+  return (
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`Preview of ${label}`}
+      accessibilityHint={onPress ? 'Shows this skin' : undefined}
+      disabled={!onPress}
+      onPress={onPress}
+      style={[styles.playerSkinPage, { width: pageWidth }]}
+    >
+      <Animated.View style={style}>{children}</Animated.View>
+    </Pressable>
+  );
+}
+
 /**
- * The player in `skin`, drawn at the phone's size and scaled down. Still:
- * no wave, no turning record, so the sheet costs nothing while it is open.
+ * The player in `skin`, drawn at the phone's size and scaled down, with the
+ * seek bar chosen for it. Still: no wave flowing, no turning record, so it
+ * costs nothing while it shows. Memo: the picker re-renders as you swipe, the previews do not.
  */
-export function SkinPreview({
+export const SkinPreview = memo(function SkinPreview({
   skin,
   track,
   tint,
   previewWidth = PREVIEW_WIDTH,
+  seekBar,
 }: {
   skin: PlayerSkin;
   track: MusicTrack;
   tint: [string, string] | null;
   /** How wide the scaled-down phone is drawn (setup shows it larger). */
   previewWidth?: number;
+  /** The seek bar to show; the one chosen for `skin` otherwise. */
+  seekBar?: SeekBar;
 }) {
   const styles = useAppStyles();
   const { theme } = useContext(ThemeContext);
+  const playButton = usePlayerPlayButton();
   const { width, height } = useWindowDimensions();
+  const chosenBar = useSeekBar(skin);
+  const bar = seekBar ?? chosenBar;
+  const bars = useStillBars(track, !isBodySkin(skin) && bar === 'waveform');
   const scale = previewWidth / width;
+  const bodySkin = useBodySkin(skin);
+  const accent = String(styles.libraryTrackTitleCurrent.color);
+  const frame = { width: previewWidth, height: Math.round(height * scale) };
+  if (isBodySkin(skin)) {
+    // A designed skin draws its own still picture at the phone's size, scaled like the others; an empty frame
+    // for the moment its typefaces load (text drawn before them would keep the system font).
+    const Preview = bodySkin?.Preview;
+    return (
+      <View style={[styles.playerSkinPreview, frame]}>
+        {Preview && (
+          <View style={{ width, height, transform: [{ scale }], transformOrigin: 'left top' }}>
+            <Preview track={track} theme={theme} accent={accent} width={width} height={height} seekBar={bar} />
+          </View>
+        )}
+      </View>
+    );
+  }
   const art = width - 48;
-  const line = theme === 'light' ? 'rgba(25, 34, 24, 0.18)' : 'rgba(255, 255, 255, 0.24)';
+  const times: [string, string] = [formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)];
+  // Classic, Full-bleed and Vinyl group the title, seek bar and controls, as the player does with room to spare.
+  const gap = skin === 'minimal' ? null : <View style={{ height: GROUP_GAP_MAX }} />;
   const title = (
     <View style={[styles.fullPlayerTrackInfo, skin === 'bleed' && styles.playerBleedInfo]}>
       <View style={styles.fullPlayerTrackCopy}>
@@ -237,7 +466,7 @@ export function SkinPreview({
     );
   }
   return (
-    <View style={[styles.playerSkinPreview, { width: previewWidth, height: Math.round(height * scale) }]}>
+    <View style={[styles.playerSkinPreview, frame]}>
       {/* The phone at full size, then scaled: no flex here, or it would take the box's height instead. */}
       <View
         style={{
@@ -276,12 +505,23 @@ export function SkinPreview({
               <ControlIcon name="more" size={20} color={skin === 'bleed' ? '#FFFFFF' : undefined} />
             </View>
           </View>
-          <View style={styles.playerHeroArea}>{hero}</View>
+          <View style={[styles.playerHeroArea, skin === 'minimal' && styles.playerHeroAreaMinimal]}>{hero}</View>
           <View style={styles.fullPlayerPlayback}>
-            <View style={styles.playerPreviewLine}>
-              <View style={[styles.playerPreviewPlayed, { backgroundColor: String(styles.fullPlayerTrackTitle.color) }]} />
-              <View style={[styles.playerPreviewRest, { backgroundColor: line }]} />
-            </View>
+            {gap}
+            {bar === 'waveform' ? (
+              <StillSeek
+                c={lensColors(theme, accent)}
+                ratio={PREVIEW_AT}
+                width={art}
+                bars={bars}
+                times={times}
+                timeStyle={styles.playerTimeText}
+                style={{ marginTop: 0 }}
+              />
+            ) : (
+              <StillSlider look={bar} ratio={PREVIEW_AT} width={art} times={times} />
+            )}
+            {gap}
             <View style={styles.fullPlayerControls}>
               <View style={styles.fullPlayerModeButton}>
                 <ControlIcon name="shuffle" size={18} tone="muted" />
@@ -289,8 +529,9 @@ export function SkinPreview({
               <View style={styles.playerControlSkip}>
                 <PlaybackGlyph mode="previous" color="text" size={22} />
               </View>
-              <View style={styles.fullPlayerPlayButton}>
-                <PlaybackGlyph mode="pause" color="inverse" size={24} />
+              {/* In the accent, as in the player. */}
+              <View style={[styles.fullPlayerPlayButton, styles.fullPlayerPlayAccent, { backgroundColor: playButton.background, boxShadow: playButton.shadow }]}>
+                <PlaybackGlyph mode="pause" color="inverse" tint={playButton.glyph} size={24} />
               </View>
               <View style={styles.playerControlSkip}>
                 <PlaybackGlyph mode="next" color="text" size={22} />
@@ -299,6 +540,7 @@ export function SkinPreview({
                 <ControlIcon name="repeat" size={18} tone="muted" />
               </View>
             </View>
+            {gap}
           </View>
           <View style={styles.playerBar}>
             {['Lyrics', '1×', '', 'Up Next'].map((text, index) => (
@@ -314,4 +556,4 @@ export function SkinPreview({
       </View>
     </View>
   );
-}
+});
