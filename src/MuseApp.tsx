@@ -59,7 +59,7 @@ import {
   setAppIcon,
   takeLastCrash,
 } from '../modules/muse-audio-metadata';
-import { usePlayback, usePlaybackValue } from './playback/usePlayback';
+import { refreshHiddenProgress, usePlayback, usePlaybackValue } from './playback/usePlayback';
 import type {
   MusicTrack,
   CachedLibrary,
@@ -175,6 +175,7 @@ let pendingCrashNotice: ConfirmRequest | null = lastCrash
 
 /** History is written at most this often while songs change quickly. */
 const HISTORY_SAVE_GAP_MS = 3000;
+const NO_RECENT: MusicTrack[] = [];
 /** Without Android's library fingerprint, rescan on return at most this often. */
 const FULL_CHECK_INTERVAL_MS = 5 * 60_000;
 
@@ -417,6 +418,10 @@ export function MuseApp({
     (open: boolean) => {
       if (playerTransition.target.get() !== (open ? 1 : 0)) {
         settlePlayer(playerTransition, open);
+      }
+      if (open) {
+        // The closed player's times stopped where it closed; they are about to show.
+        refreshHiddenProgress();
       }
       startTransition(() => setIsFullPlayerOpen(open));
     },
@@ -2239,6 +2244,7 @@ type PlaybackProp =
  */
 function FullPlayerHost({
   fallbackTrack,
+  recentTracks,
   ...props
 }: Omit<ComponentProps<typeof FullPlayer>, PlaybackProp> & { fallbackTrack: MusicTrack }) {
   const live = usePlayback();
@@ -2247,6 +2253,8 @@ function FullPlayerHost({
   return (
     <FullPlayer
       {...props}
+      // Only Up Next reads it: a new list per play would re-render the closed player each song.
+      recentTracks={props.isOpen ? recentTracks : NO_RECENT}
       track={playback.currentTrack ?? fallbackTrack}
       queue={playback.queue}
       currentIndex={playback.queueIndex}

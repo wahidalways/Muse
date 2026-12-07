@@ -6,6 +6,11 @@ import { getPreferences } from '../settings/preferences';
 import { removeCoverFile, saveCoverPhoto } from './playlists';
 import { createSavedStore } from './savedStore';
 
+// Expo Go only (see demoTracks): the demo songs' known cover colours. A release build folds `__DEV__` to false
+// and drops this require (an import could not be dropped).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const demo: typeof import('./demoTracks') | null = __DEV__ ? require('./demoTracks') : null;
+
 /**
  * A song's own cover, chosen in Change cover, for that song only. `image` is
  * a picture saved inside Muse (from the song's file, online or a photo), and
@@ -94,5 +99,5 @@ export async function coverColor(trackId: string): Promise<CoverColor | null> {
       return color;
     }
   }
-  return getArtworkColor(trackId);
+  return (await getArtworkColor(trackId)) ?? demo?.demoCoverColor(trackId) ?? null;
 }

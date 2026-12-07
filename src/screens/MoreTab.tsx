@@ -33,6 +33,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import type { ListeningEvent, MusicTrack } from '../types';
 import {
+  groupKeyFor,
   groupTracks,
   folderGroups,
   smartList,
@@ -362,7 +363,11 @@ function MoreTabBase({
 
   // Built only when the page or its data changes, not on every play/pause.
   const group = useMemo(
-    () => (route?.kind === 'group' ? groupTracks(tracks, route.group).find((item) => item.key === route.key) : undefined),
+    // Only this page's songs are grouped (same group, without sorting every album in the library).
+    () =>
+      route?.kind === 'group'
+        ? groupTracks(tracks.filter((track) => groupKeyFor(track, route.group) === route.key), route.group)[0]
+        : undefined,
     [route, tracks],
   );
   const smart = useMemo(

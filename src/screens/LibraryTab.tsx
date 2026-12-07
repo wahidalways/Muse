@@ -1,6 +1,7 @@
 import {
   createContext,
   forwardRef,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -96,6 +97,7 @@ import { setDockHidden, useBarScroll } from '../motion/barScroll';
 import { PageVisible } from '../components/TabLayer';
 import { sidewaysDragLock } from '../motion/gestureLock';
 import { addToQueue, playNext } from '../playback/queueActions';
+import { usePlaybackProgress } from '../playback/usePlayback';
 import { formatListeningTime, formatTrackDuration } from '../utils/format';
 
 const NO_ANCHOR = { disabled: true };
@@ -126,6 +128,8 @@ const UNDERLINE_TRAIL_DELAY = 90;
 /** The line's drawn width; scaleX stretches it to each word's width. */
 const UNDERLINE_BASE = 100;
 const TOOLS_TIMING = { duration: 180, easing: EASE_OUT };
+/** Scroll positions arrive every 32 ms (scrollEventThrottle); the titles ease between them, so they move every frame. */
+const FOLD_STEP = { duration: 32, easing: Easing.linear };
 
 const getTrackKey = (track: MusicTrack) => track.id;
 const getGroupKey = (group: TrackGroup) => group.key;
@@ -222,19 +226,65 @@ function withMatches(text: string, words: string[] | undefined, matchStyle: obje
 /** "Artist · Album", falling back to the folder for untagged files. */
 function trackSubtitle(track: MusicTrack): string {
   const tagged = [track.artist, track.album].filter((value): value is string => Boolean(value));
-  return tagged.length > 0 ? tagged.join(' · ') : track.folderTitle || 'Unknown artist';
+  // An album named after its artist (common for stories and downloads) shows once, not twice.
+  const shown = tagged.length === 2 && tagged[0].toLowerCase() === tagged[1].toLowerCase() ? [tagged[0]] : tagged;
+  return shown.length > 0 ? shown.join(' · ') : track.folderTitle || 'Unknown artist';
 }
+
+/** `text` with its separators drawn faint, so the words read first; search words still picked out. */
+function withFaintSeparators(
+  text: string,
+  separator: string,
+  words: string[] | undefined,
+  matchStyle: object,
+  faintStyle: object,
+): ReactNode {
+  const parts = text.split(separator);
+  if (parts.length === 1) {
+    return withMatches(text, words, matchStyle);
+  }
+  return parts.map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && <Text style={faintStyle}>{separator}</Text>}
+      {withMatches(part, words, matchStyle)}
+    </Fragment>
+  ));
+}
+
+/** A theme color made see-through (#RRGGBB plus alpha), or the color itself when it is not in that form. */
+const seeThrough = (color: unknown, alpha: string) =>
+  typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? `${color}${alpha}` : String(color);
 
 /**
  * One song row, shared with More's lists. Memoized so a play/pause or song
  * change only re-renders the rows whose `isCurrent` or `isPlaying` changed.
- * The playing song shows moving bars over its cover and an accent title.
+ * The length (or the sort value) sits on the right; the second line starts
+ * with a heart for favourites, then artist and album. The playing song has an
+ * accent name, a soft accent pill in its length's place (moving bars, or a
+ * pause sign, and the time left); the mini player shows how far along it is.
  * Tap plays; the ⋯ button opens the song menu. With `swipeable`, a drag
  * right is Play next and left is Add to queue. While `selected` is set the
  * row is in a selection: tap toggles it, and a check replaces the ⋯.
  */
 /** A row counts as seen when half of it shows. */
 const HALF_VISIBLE = { itemVisiblePercentThreshold: 50 };
+
+/** The playing row's time left. Its own component: it re-renders every second, the row does not. */
+function PlayingTimeLeft({ duration }: { duration: number }) {
+  const styles = useAppStyles();
+  // Hidden pages stop the clock (it catches up when shown). Read here, so only the playing row follows page changes.
+  const live = useContext(PageVisible);
+  const { currentTime, duration: known } = usePlaybackProgress(live);
+  const length = known > 0 ? known : duration;
+  if (length <= 0) {
+    return null;
+  }
+  return (
+    <Text style={styles.libraryPillTime}>
+      {`−${formatTrackDuration(Math.max(0, length - Math.min(currentTime, length)))}`}
+    </Text>
+  );
+}
 
 export const LibraryTrackRow = memo(function LibraryTrackRow({
   track,
@@ -257,7 +307,7 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   /** A short accent glow that points the row out (Library landing on the playing song). */
   glow?: boolean;
   isPlaying: boolean;
-  /** A small grey heart before the length. */
+  /** A small accent heart at the start of the second line. */
   isFavorite?: boolean;
   /** Shown instead of the length, for example the date when sorting by date. */
   valueLabel: string | null;
@@ -282,6 +332,8 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   const selecting = selected !== undefined;
   const openMenu = onMenu ?? onLongPress;
   const canQueue = swipeable && !selecting && Boolean(track.uri);
+  const accent = String(styles.libraryTrackTitleCurrent.color);
+  const faint = seeThrough(styles.libraryTrackSubtitle.color, '80');
   const row = (
       <Pressable
         accessibilityRole={selecting ? 'checkbox' : 'button'}
@@ -316,9 +368,16 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
           isCurrent && styles.libraryTrackRowPlaying,
           selected && styles.libraryTrackRowSelected,
           !selecting && !track.uri && styles.libraryTrackRowDisabled,
-          pressed && !isCurrent && styles.sortSheetOptionPressed,
+          pressed && styles.sortSheetOptionPressed,
         ]}
       >
+        {isCurrent && (
+          // A child, not the row's own background, so a swipeable row stays opaque over its swipe strip.
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, styles.libraryRowGlow, { backgroundColor: seeThrough(accent, '14') }]}
+          />
+        )}
         {glow && (
           <Animated.View
             pointerEvents="none"
@@ -329,42 +388,41 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
         )}
         <View style={styles.libraryArtWrap}>
           <AlbumArtwork track={track} size={ROW_ART} />
-          {isCurrent && (
-            <View style={styles.libraryArtOverlay}>
-              <EqualizerBars playing={isPlaying} size={16} />
-            </View>
-          )}
         </View>
         <View style={styles.libraryTrackCopy}>
           <Text
             style={[styles.libraryTrackTitle, isCurrent && styles.libraryTrackTitleCurrent]}
             numberOfLines={1}
           >
-            {withMatches(track.title, highlight, styles.libraryMatch)}
+            {withFaintSeparators(track.title, ' | ', highlight, styles.libraryMatch, { color: faint })}
           </Text>
-          <Text
-            style={styles.libraryTrackSubtitle}
-            numberOfLines={1}
-            // A file name or path keeps its end (the name) in view.
-            ellipsizeMode={subtitleOverride ? 'middle' : 'tail'}
-          >
-            {withMatches(subtitle, highlight, styles.libraryMatch)}
-          </Text>
+          <View style={styles.libraryTrackDetails}>
+            {/* First on every row, so hearts line up down the list. */}
+            {isFavorite && <Ionicons accessibilityLabel="Favorite" name="heart" size={11} color={accent} />}
+            <Text
+              style={[styles.libraryTrackSubtitle, styles.libraryTrackDetailText]}
+              numberOfLines={1}
+              // A file name or path keeps its end (the name) in view.
+              ellipsizeMode={subtitleOverride ? 'middle' : 'tail'}
+            >
+              {withFaintSeparators(subtitle, ' · ', highlight, styles.libraryMatch, { color: faint })}
+            </Text>
+          </View>
         </View>
-        {isFavorite && (
-          <Ionicons
-            accessibilityLabel="Favorite"
-            name="heart"
-            size={12}
-            style={styles.libraryTrackFavorite}
-          />
-        )}
-        {valueLabel !== null ? (
+        {isCurrent ? (
+          // In the length's place: moving bars (a pause sign when paused) and the time left, or the sort value.
+          <View style={[styles.libraryPlayingPill, { backgroundColor: seeThrough(accent, '26') }]}>
+            {isPlaying ? <EqualizerBars playing size={9} /> : <Ionicons name="pause" size={10} color={accent} />}
+            {valueLabel !== null ? (
+              <Text style={styles.libraryPillTime}>{valueLabel}</Text>
+            ) : (
+              <PlayingTimeLeft duration={track.duration} />
+            )}
+          </View>
+        ) : valueLabel !== null ? (
           <Text style={[styles.libraryTrackDuration, styles.libraryTrackSortValue]}>{valueLabel}</Text>
         ) : (
-          track.duration > 0 && (
-            <Text style={styles.libraryTrackDuration}>{formatTrackDuration(track.duration)}</Text>
-          )
+          track.duration > 0 && <Text style={styles.libraryTrackDuration}>{formatTrackDuration(track.duration)}</Text>
         )}
         {selecting ? (
           // In the ⋯'s place, so nothing in the row moves.
@@ -727,18 +785,23 @@ function LibraryTabBase({
       }
     },
   );
+  const foldY = useSharedValue(0);
+  useAnimatedReaction(
+    () => scrollY.get(),
+    (y) => foldY.set(withTiming(y, FOLD_STEP)),
+  );
   const titleFoldStyle = useAnimatedStyle(() => {
-    const fold = interpolate(scrollY.get(), [4, 48], [0, 1], Extrapolation.CLAMP);
+    const fold = interpolate(foldY.get(), [4, 48], [0, 1], Extrapolation.CLAMP);
     return {
       opacity: 1 - fold,
       transform: [{ translateY: -8 * fold }, { scale: 1 - 0.06 * fold }],
     };
   });
   const slimBackStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(scrollY.get(), [20, 50], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(foldY.get(), [20, 50], [0, 1], Extrapolation.CLAMP),
   }));
   const slimTitleStyle = useAnimatedStyle(() => {
-    const shown = interpolate(scrollY.get(), [36, 60], [0, 1], Extrapolation.CLAMP);
+    const shown = interpolate(foldY.get(), [36, 60], [0, 1], Extrapolation.CLAMP);
     return { opacity: shown, transform: [{ translateY: (1 - shown) * 6 }] };
   });
   const toolsStyle = useAnimatedStyle(() => ({
@@ -1195,6 +1258,9 @@ function LibraryTabBase({
             // Scrolling the results puts the keyboard away, as in Search.
             keyboardDismissMode="on-drag"
             onScroll={barScroll}
+            // Also turns on Android's fling-end event, which carries the final offset: a
+            // throttled last scroll event left the titles folded with the list at the top.
+            onMomentumScrollEnd={barScroll}
             scrollEventThrottle={32}
             showsVerticalScrollIndicator={false}
             onViewableItemsChanged={onViewableItemsChanged}
@@ -1217,6 +1283,9 @@ function LibraryTabBase({
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             onScroll={barScroll}
+            // Also turns on Android's fling-end event, which carries the final offset: a
+            // throttled last scroll event left the titles folded with the list at the top.
+            onMomentumScrollEnd={barScroll}
             scrollEventThrottle={32}
             showsVerticalScrollIndicator={false}
           />

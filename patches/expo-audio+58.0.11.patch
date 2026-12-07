@@ -1,8 +1,8 @@
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
-index bf3f9c5..8c24d03 100644
+index bf3f9c5..03f0995 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
-@@ -25,11 +25,12 @@ class AudioPlaylist(
+@@ -25,11 +25,14 @@ class AudioPlaylist(
    updateInterval: Double,
    dataSourceFactory: DataSource.Factory
  ) : BaseAudioPlayer(
@@ -14,6 +14,8 @@ index bf3f9c5..8c24d03 100644
 -    .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
 +    .setLoadControl(MuseHooks.loadControl())
 +    .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, MuseHooks.extractorsFactory()))
++    // Wakes when the audio buffer needs a refill instead of every 10 ms (default from Media3 1.11; 1.9.1 has its fixes).
++    .experimentalSetDynamicSchedulingEnabled(true)
      .build(),
    appContext = appContext,
    updateInterval = updateInterval,
@@ -158,7 +160,7 @@ index 0000000..d8b1bec
 +  }
 +}
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 53c36f7..94f216c 100644
+index 53c36f7..20b692f 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -25,6 +25,7 @@ import androidx.media3.session.MediaStyleNotificationHelper
@@ -286,10 +288,12 @@ index 53c36f7..94f216c 100644
      }
    }
  
-@@ -598,8 +624,17 @@ class AudioControlsService : MediaSessionService() {
+@@ -598,8 +624,29 @@ class AudioControlsService : MediaSessionService() {
  
        artworkLoadJob = scope.launch {
          try {
+-          val bitmap = url.openConnection().getInputStream().use {
+-            BitmapFactory.decodeStream(it)
 +          // Muse: the notification icon is small; Media3 reads the session's own copy for the
 +          // lock screen. Halved until about 720 px, so a 1440 px cover holds 2 MB, not 8.
 +          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -299,13 +303,24 @@ index 53c36f7..94f216c 100644
 +            sample *= 2
 +          }
 +          val options = BitmapFactory.Options().apply { inSampleSize = sample }
-           val bitmap = url.openConnection().getInputStream().use {
--            BitmapFactory.decodeStream(it)
++          val decoded = url.openConnection().getInputStream().use {
 +            BitmapFactory.decodeStream(it, null, options)
++          }
++          // Halving lands between 720 and 1439 px (a 1200 px cover stayed 5.8 MB): scale the rest of the way.
++          val longest = if (decoded != null) maxOf(decoded.width, decoded.height) else 0
++          val bitmap = if (decoded != null && longest > 720) {
++            Bitmap.createScaledBitmap(
++              decoded,
++              maxOf(1, decoded.width * 720 / longest),
++              maxOf(1, decoded.height * 720 / longest),
++              true
++            ).also { if (it !== decoded) decoded.recycle() }
++          } else {
++            decoded
            }
  
            if (isActive) {
-@@ -641,11 +676,13 @@ class AudioControlsService : MediaSessionService() {
+@@ -641,11 +688,13 @@ class AudioControlsService : MediaSessionService() {
      val notificationManager: NotificationManager =
        getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
      notificationManager.cancel(notificationId)

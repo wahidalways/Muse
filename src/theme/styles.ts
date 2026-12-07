@@ -1,5 +1,6 @@
 import { useContext } from 'react';
 import { StyleSheet } from 'react-native';
+import { HEART_PULL, PANE_ROW_HEIGHT, PLAYER_HEADER } from '../player/playerFrame';
 import { type Accent, type Theme, ThemeContext } from './theme';
 
 export const colors = {
@@ -367,12 +368,13 @@ const styleDefinitions = {
     justifyContent: 'space-between',
     paddingBottom: 14,
   },
+  // The shared header row (playerFrame); the cover keeps its old distance below the buttons.
   fullPlayerHeader: {
+    ...PLAYER_HEADER,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
-    marginBottom: 16,
+    marginBottom: 12,
   },
   fullPlayerHeaderSide: {
     width: 96,
@@ -385,11 +387,11 @@ const styleDefinitions = {
   },
   // Header actions are plain icons: the cover is the only thing that pops.
   fullPlayerClose: {
-    width: 48,
-    height: 48,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 24,
+    borderRadius: 22,
   },
   fullPlayerHeaderCopy: {
     flex: 1,
@@ -704,11 +706,13 @@ const styleDefinitions = {
     fontSize: 12,
     fontWeight: '700',
   },
+  // Pulled out by the shuffle and repeat buttons' padding, so their icons line up with the title.
   fullPlayerControls: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 10,
+    marginHorizontal: -14,
   },
   // Shuffle and repeat: a plain icon, tinted with the accent and marked
   // with a small dot when on.
@@ -738,10 +742,17 @@ const styleDefinitions = {
   playerHeroAreaMinimal: {
     alignItems: 'stretch',
   },
-  /** Title and artist sit midway between the picture and the controls. */
+  /** The skin preview: title and artist sit just above the seek bar, as in the player. */
   playerTitleSpacer: {
     width: '100%',
-    marginVertical: 'auto',
+    marginTop: 'auto',
+  },
+  /** Classic, Full-bleed and Vinyl: the room between the picture and the title (FullPlayer measures it). */
+  playerHeroSpare: {
+    flex: 1,
+  },
+  playerTitleGroup: {
+    width: '100%',
   },
   /** Full-bleed: the header floats over the cover. */
   playerHeaderOver: {
@@ -826,7 +837,12 @@ const styleDefinitions = {
     minHeight: 52,
     // Room under the 72pt play button, so the controls read as their own group.
     marginTop: 24,
-    marginHorizontal: -8,
+    // Pulled out by the buttons' padding, so Lyrics and Up Next line up with the title.
+    marginHorizontal: -14,
+  },
+  /** The heart at the end of a row: its ink on the content edge. */
+  playerHeart: {
+    marginRight: HEART_PULL,
   },
   playerBarButton: {
     height: 44,
@@ -848,7 +864,7 @@ const styleDefinitions = {
     fontVariant: ['tabular-nums'],
   },
   playerBarLabelOn: {
-    color: colors.text,
+    color: colors.lime,
   },
   playerBarLabelSet: {
     color: colors.lime,
@@ -936,82 +952,89 @@ const styleDefinitions = {
     lineHeight: 20,
     marginTop: 6,
   },
+  // Up Next in the full player. Rows reach 12 past the words each side (a list clips its rows),
+  // so the pill behind the song playing frames it; the drag handles sit in that margin.
+  // Out of the flow: it stays built, hidden, while Lyrics shows (QueuePane).
+  playerPaneQueue: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    marginHorizontal: -12,
+  },
   playerPaneList: {
     paddingBottom: 40,
   },
-  playerPaneLabel: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    marginTop: 22,
-    marginBottom: 6,
+  playerPaneQueueEmpty: {
+    paddingHorizontal: 12,
   },
-  playerPaneLabelInline: {
-    marginTop: 0,
-    marginBottom: 0,
-  },
+  // Played and playing rows keep the handle's column empty, so every length lines up.
   playerPaneRow: {
+    height: PANE_ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    // Same as queueRowMain, so every title in Up Next starts on one line.
-    gap: 10,
-    minHeight: 60,
-    borderRadius: 14,
+    gap: 12,
+    paddingLeft: 12,
+    paddingRight: 48,
+    borderRadius: 20,
   },
   playerPaneRowPast: {
-    opacity: 0.5,
+    opacity: 0.42,
   },
-  playerPaneHead: {
-    marginTop: 22,
-    marginBottom: 4,
+  playerPaneSong: {
+    fontSize: 15.5,
+    fontWeight: '600',
   },
-  playerPaneHeadRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    // On a narrow phone or with big text, Save and Clear drop to a second line instead of running off the edge.
-    gap: 6,
-    rowGap: 8,
+  playerPaneArtist: {
+    fontSize: 13,
   },
-  playerPaneCount: {
+  playerPaneLength: {
+    minWidth: 34,
+    textAlign: 'right',
     color: colors.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
-  playerPaneChip: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: 18,
+  playerPaneHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  playerPaneChipText: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  playerPanePill: {
-    paddingHorizontal: 14,
-  },
-  playerPanePillOn: {
-    color: colors.lime,
-  },
-  playerPanePillOff: {
-    color: colors.muted,
-  },
-  playerPaneModes: {
-    flexDirection: 'row',
     gap: 8,
-    marginTop: 8,
-    marginBottom: 6,
+    paddingTop: 16,
+    paddingBottom: 6,
+    paddingLeft: 12,
+    paddingRight: 4,
   },
-  playerSkinRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 14,
+  playerPaneHeadTitle: {
+    color: colors.text,
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  playerPaneCount: {
+    flex: 1,
+    color: colors.muted,
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+  },
+  playerPaneMode: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  /** The skin picker fills the tall sheet; the previews take whatever height is left. */
+  playerSkinPicker: {
+    flex: 1,
+  },
+  playerSkinPager: {
+    flex: 1,
+    minHeight: 160,
+  },
+  playerSkinPage: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   playerSkinPreview: {
     borderRadius: 18,
@@ -1019,67 +1042,58 @@ const styleDefinitions = {
     borderWidth: 1,
     borderColor: colors.border,
   },
-  playerSkinOptions: {
-    flex: 1,
-    gap: 4,
+  playerSkinCaption: {
+    marginTop: 14,
+    alignItems: 'center',
+    minHeight: 50,
   },
-  playerSkinOption: {
+  playerSkinNameRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    padding: 10,
-    borderRadius: 14,
-  },
-  playerSkinOptionOn: {
-    backgroundColor: '#2B3821',
-  },
-  playerSkinRadioOn: {
-    borderColor: colors.lime,
-    borderWidth: 6,
+    alignItems: 'center',
+    gap: 8,
   },
   playerSkinLabel: {
     color: colors.text,
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '700',
   },
   playerSkinHint: {
     color: colors.muted,
-    fontSize: 12,
-    lineHeight: 16,
-    marginTop: 2,
+    fontSize: 12.5,
+    lineHeight: 17,
+    marginTop: 3,
+    textAlign: 'center',
   },
   playerSkinInUse: {
     color: colors.lime,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.3,
+  },
+  playerSkinChips: {
+    paddingVertical: 10,
+  },
+  playerSkinChipRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  playerSkinSeek: {
     marginTop: 4,
+    gap: 8,
+  },
+  playerSkinSeekTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
   },
   playerSkinUse: {
-    marginTop: 16,
+    marginTop: 14,
   },
   /** The preview's player, at full size before scaling: the real player's padding. */
   playerPreviewBody: {
     flex: 1,
     paddingTop: 62,
     paddingHorizontal: 24,
-  },
-  playerPreviewLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 36,
-    marginTop: 10,
-  },
-  playerPreviewPlayed: {
-    width: '30%',
-    height: 4,
-    borderRadius: 2,
-  },
-  playerPreviewRest: {
-    flex: 1,
-    height: 4,
-    borderRadius: 2,
-    marginLeft: 12,
   },
   flexSpacer: {
     flex: 1,
@@ -1103,6 +1117,11 @@ const styleDefinitions = {
     shadowOpacity: 0.18,
     shadowRadius: 10,
     elevation: 3,
+  },
+  /** In the accent: its own soft shadow (boxShadow) replaces the grey one. */
+  fullPlayerPlayAccent: {
+    shadowOpacity: 0,
+    elevation: 0,
   },
   fullPlayerErrorRow: {
     flexDirection: 'row',
@@ -1192,6 +1211,7 @@ const styleDefinitions = {
     paddingLeft: 10,
     borderRadius: 18,
   },
+  // No padding here: the Remove strip's left: '100%' is measured inside it and would peek in by that much.
   queueRowContentPlain: {
     backgroundColor: 'transparent',
     paddingLeft: 0,
@@ -1208,8 +1228,8 @@ const styleDefinitions = {
     gap: 6,
     paddingLeft: 18,
     backgroundColor: '#252C20',
-    borderTopLeftRadius: 14,
-    borderBottomLeftRadius: 14,
+    borderTopLeftRadius: 20,
+    borderBottomLeftRadius: 20,
   },
   queueRowDivider: {
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -1222,6 +1242,10 @@ const styleDefinitions = {
     alignItems: 'center',
     gap: 10,
     alignSelf: 'stretch',
+  },
+  queueRowMainPlain: {
+    gap: 12,
+    paddingLeft: 12,
   },
   queueRowHandle: {
     width: 48,
@@ -3145,6 +3169,151 @@ const styleDefinitions = {
     fontSize: 12.5,
     marginTop: 1,
   },
+  /** The release's picture in the window (a PNG from GitHub, in its own colours). */
+  updateImage: {
+    height: 152,
+    marginTop: 12,
+    borderRadius: 16,
+    backgroundColor: '#252C20',
+  },
+  // What's new with new player designs: the window holds them, the changes follow under it.
+  updateWindow: {
+    backgroundColor: '#2B3821',
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
+  updateWindowHead: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
+  },
+  updateWindowId: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  updateWindowTitle: {
+    color: colors.text,
+    fontSize: 26,
+    fontWeight: '800',
+    letterSpacing: -0.8,
+    marginTop: 1,
+  },
+  updateWindowLead: {
+    color: colors.text,
+    fontSize: 14.5,
+    lineHeight: 20,
+    opacity: 0.86,
+    marginTop: 6,
+  },
+  updateCount: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: -6,
+    marginRight: -8,
+    paddingLeft: 8,
+    paddingRight: 6,
+  },
+  updateRail: {
+    marginTop: 12,
+  },
+  updateTag: {
+    height: 19,
+    paddingHorizontal: 7,
+    borderRadius: 6,
+    justifyContent: 'center',
+  },
+  updateTagNew: {
+    backgroundColor: '#C4F078',
+  },
+  updateTagText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  updateTagNewText: {
+    color: '#202719',
+  },
+  /** On a design, where its status bar would be. */
+  updateLookTag: {
+    position: 'absolute',
+    top: 7,
+    alignSelf: 'center',
+  },
+  updateCaption: {
+    minHeight: 108,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 14,
+  },
+  updateCaptionRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  updateCaptionName: {
+    color: colors.text,
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  updateCaptionHint: {
+    color: colors.text,
+    fontSize: 14,
+    lineHeight: 18,
+    opacity: 0.84,
+    marginTop: 4,
+  },
+  updateTry: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingLeft: 12,
+    paddingRight: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#46513A',
+  },
+  updateTryText: {
+    color: colors.text,
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  updateOkMark: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#C4F078',
+  },
+  /** Use beside Keep or Back: the wider of the two. */
+  updateUse: {
+    flex: 1.45,
+  },
+  // Try it: the design near full size over everything, its seek bar and Use under it.
+  updateFit: {
+    flex: 1,
+    paddingHorizontal: 16,
+    backgroundColor: colors.background,
+  },
+  updateFitStage: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  updateFitControls: {
+    marginTop: 12,
+    gap: 8,
+  },
+  updateFitLabel: {
+    color: colors.muted,
+    fontSize: 12.5,
+    fontWeight: '600',
+    paddingHorizontal: 4,
+  },
   confirmNotes: {
     maxHeight: 220,
     backgroundColor: colors.surface,
@@ -4144,16 +4313,13 @@ const styleDefinitions = {
     paddingVertical: 8,
     borderRadius: 14,
   },
-  // The playing song: a soft accent card, so it is easy to spot in a long list.
+  /** The playing row widens into a faint card (tint set inline); padding keeps its contents in line with the other rows. */
   libraryTrackRowPlaying: {
-    backgroundColor: '#2B3821',
-    borderRadius: 14,
-    borderBottomColor: 'transparent',
     marginHorizontal: -10,
-    paddingLeft: 10,
-    paddingRight: 4,
+    paddingLeft: 12,
+    paddingRight: 10,
   },
-  /** The glow's shape; its accent color is set inline. */
+  /** The glow's (and the playing tint's) shape; its accent color is set inline. */
   libraryRowGlow: {
     borderRadius: 14,
   },
@@ -4177,10 +4343,6 @@ const styleDefinitions = {
     shadowRadius: 10,
     elevation: 4,
   },
-  libraryTrackFavorite: {
-    color: colors.muted,
-    marginRight: -4,
-  },
   libraryTrackRowDisabled: {
     opacity: 0.72,
   },
@@ -4200,6 +4362,32 @@ const styleDefinitions = {
   libraryTrackSubtitle: {
     color: '#B3B7A9',
     fontSize: 13,
+  },
+  /** A song row's second line: heart, the playing pill, then artist and album. */
+  libraryTrackDetails: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+  },
+  libraryTrackDetailText: {
+    flexShrink: 1,
+  },
+  /** The playing song's pill: moving bars (a pause sign when paused) and the time left. Its tint is set inline. */
+  libraryPlayingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 20,
+    paddingLeft: 7,
+    paddingRight: 8,
+    borderRadius: 10,
+  },
+  libraryPillTime: {
+    color: colors.lime,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   libraryTrackDuration: {
     color: '#B3B7A9',
@@ -4461,28 +4649,63 @@ const styleDefinitions = {
   prefCardLarge: {
     borderRadius: 20,
   },
-  settingsPreview: {
+  /** Settings › Player: the skin card, the player in your skin beside its name, and the way to change it. */
+  settingsSkinCard: {
     marginTop: 20,
-    borderRadius: 20,
-    padding: 12,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-  },
-  settingsPreviewCaption: {
-    alignSelf: 'stretch',
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-    paddingHorizontal: 4,
+    gap: 16,
+    padding: 14,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
   },
-  settingsPreviewLabel: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '700',
+  settingsSkinCardPressed: {
+    opacity: 0.85,
   },
-  settingsPreviewValue: {
+  settingsSkinInfo: {
+    flex: 1,
+    minWidth: 0,
+    paddingTop: 4,
+  },
+  settingsSkinEyebrow: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  settingsSkinName: {
+    color: colors.text,
+    fontSize: 24,
+    lineHeight: 28,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+    marginTop: 6,
+  },
+  settingsSkinHint: {
+    color: colors.muted,
+    fontSize: 13.5,
+    lineHeight: 19,
+    marginTop: 6,
+  },
+  settingsSkinTag: {
+    alignSelf: 'flex-start',
+    marginTop: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  settingsSkinTagText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  /** At the card's foot, however tall the picture makes it. */
+  settingsSkinChange: {
+    marginTop: 'auto',
+    minHeight: 44,
+    borderRadius: 14,
+    paddingHorizontal: 14,
   },
   prefSectionFooter: {
     color: colors.muted,
@@ -5128,8 +5351,8 @@ const styleDefinitions = {
 } as const;
 
 /** Accent-filled buttons and the text on them: the accent's action color and its readable label color. */
-const ACTION_FILLS = new Set(['primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone', 'updateStepDotOn']);
-const ACTION_LABELS = new Set(['primaryButtonLabel', 'buttonArrow', 'sheetDoneText', 'coverSearchButtonText', 'updateBarFillText', 'updateGoGlyph']);
+const ACTION_FILLS = new Set(['primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone', 'updateStepDotOn', 'updateTagNew', 'updateOkMark']);
+const ACTION_LABELS = new Set(['primaryButtonLabel', 'buttonArrow', 'sheetDoneText', 'coverSearchButtonText', 'updateBarFillText', 'updateGoGlyph', 'updateTagNewText']);
 
 function buildStyles(theme: Theme, accent: Accent, isAmoled: boolean) {
   return StyleSheet.create(
@@ -5171,12 +5394,12 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
       muted: '#93BF55',
       surface: '#313E1F',
     },
-    muse: {
-      primary: '#B9E77B',
-      action: '#B9E77B',
-      onAction: '#24331A',
-      muted: '#87AE50',
-      surface: '#2D3A22',
+    violet: {
+      primary: '#C5B3FF',
+      action: '#C5B3FF',
+      onAction: '#271D45',
+      muted: '#9A85E2',
+      surface: '#2A2147',
     },
     ocean: {
       primary: '#8BD7FF',
@@ -5345,14 +5568,13 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
       surface: '#F2F8E6',
       tint: '#E9F4D6',
     },
-    muse: {
-      // Was #739B42, only 3:1 on the light background.
-      primary: '#4A7323',
-      action: '#A5D66A',
-      onAction: '#1C2913',
-      border: '#739B42',
-      surface: '#F1F6EC',
-      tint: '#E8F2DE',
+    violet: {
+      primary: '#6644C4',
+      action: '#B8A5F5',
+      onAction: '#22184A',
+      border: '#7556D0',
+      surface: '#F5F2FE',
+      tint: '#ECE6FC',
     },
     ocean: {
       primary: '#176A9A',

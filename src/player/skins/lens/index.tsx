@@ -1,0 +1,165 @@
+import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { AlbumArtwork } from '../../../components/AlbumArtwork';
+import { ControlIcon } from '../../../components/icons';
+import type { SeekBar } from '../../../settings/preferences';
+import type { Theme } from '../../../theme/theme';
+import type { MusicTrack } from '../../../types';
+import { formatTrackDuration, summarizeAudio } from '../../../utils/format';
+import { PREVIEW_AT } from '../../playerFrame';
+import { StillSlider } from '../../progress';
+import type { SkinModule } from '../types';
+import { ART_RADIUS, Bar, Header, LensBody, Transport, b, deckGap, glassFill, lensArt } from './Body';
+import { StillSeek, useStillBars } from './LensSeek';
+import { lensColors } from './look';
+
+function LensBackdrop({ theme }: { theme: Theme }) {
+  return <View style={[StyleSheet.absoluteFill, { backgroundColor: lensColors(theme, '').bg }]} />;
+}
+
+const noop = () => undefined;
+
+/**
+ * A still of the player at phone size for the skin picker (which scales it down): no motion, no touches.
+ * Laid out as the real deck: the heart, album and format badge, and the three gaps that spare room opens.
+ */
+function LensPreview({
+  track,
+  theme,
+  accent,
+  width,
+  height,
+  seekBar,
+}: {
+  track: MusicTrack;
+  theme: Theme;
+  accent: string;
+  width: number;
+  height: number;
+  seekBar: SeekBar;
+}) {
+  const c = lensColors(theme, accent);
+  const bars = useStillBars(track, seekBar === 'waveform');
+  const art = lensArt(width - 48, Math.round(Math.max(160, Math.min(width - 48, 520, height - 470))));
+  // As in the player: the cover area's room beyond the cover opens the deck's gaps.
+  const [room, setRoom] = useState(0);
+  const gap = deckGap(room, art);
+  const spacer = gap > 0 ? <View style={{ height: gap }} /> : null;
+  // The format from the file's extension: all a still picture knows without reading the file.
+  const format = summarizeAudio(null, track.filename).format;
+  return (
+    <View pointerEvents="none" style={[preview.screen, { width, height, backgroundColor: c.bg }]}>
+      <Header c={c} queueSource={null} onClose={noop} onOpenMenu={noop} />
+      <View style={b.coverArea} onLayout={(event) => setRoom(Math.round(event.nativeEvent.layout.height) + 3 * gap)}>
+        <View style={{ borderRadius: ART_RADIUS, boxShadow: c.coverShadow }}>
+          <AlbumArtwork track={track} size={art} radius={ART_RADIUS} />
+          <View style={[b.coverEdge, { borderColor: c.coverEdge }]} />
+        </View>
+      </View>
+      <View style={b.deck}>
+        <View style={b.deckGlassClip}>
+          <View style={[b.deckGlass, glassFill(c)]} />
+        </View>
+        <Text numberOfLines={1} style={[b.title, { fontFamily: c.semibold, color: c.text }]}>
+          {track.title}
+        </Text>
+        <View style={b.artistRow}>
+          <View style={b.links}>
+            <Text numberOfLines={1} style={[b.artist, b.artistLink, { fontFamily: track.artist ? c.medium : c.regular, color: track.artist ? c.text : c.muted }]}>
+              {track.artist ?? 'Unknown artist'}
+            </Text>
+            {track.album ? (
+              <>
+                <Text style={[b.artist, b.dot, { fontFamily: c.regular, color: c.muted }]}>·</Text>
+                <Text numberOfLines={1} style={[b.artist, b.albumLink, { fontFamily: c.regular, color: c.muted }]}>
+                  {track.album}
+                </Text>
+              </>
+            ) : null}
+          </View>
+          <View style={[b.heart, preview.heart]}>
+            <ControlIcon name="heart-outline" size={22} tone="muted" />
+          </View>
+        </View>
+        <View style={b.details}>
+          {format ? (
+            <View style={[b.badge, { borderColor: c.faint }]}>
+              <Text style={[b.badgeText, { fontFamily: c.semibold, color: c.text }]}>{format}</Text>
+            </View>
+          ) : null}
+        </View>
+        {spacer}
+        {seekBar === 'waveform' ? (
+          <StillSeek
+            c={c}
+            ratio={PREVIEW_AT}
+            width={width - 64}
+            bars={bars}
+            times={[formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)]}
+          />
+        ) : (
+          // As in the player: Muse's own Wave / Straight in Lens's colours.
+          <StillSlider
+            look={seekBar}
+            ratio={PREVIEW_AT}
+            width={width - 64}
+            times={[formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)]}
+            tint={{ active: c.text, inactive: c.waveOff, time: c.muted }}
+            timeStyle={{ fontFamily: c.medium }}
+          />
+        )}
+        {spacer}
+        <Transport
+          c={c}
+          isPlaying
+          isBuffering={false}
+          shuffle={false}
+          repeatMode="none"
+          onToggleShuffle={noop}
+          onSkip={noop}
+          onTogglePlayback={noop}
+          onCycleRepeat={noop}
+        />
+        {spacer}
+        <Bar
+          c={c}
+          trackId={track.id}
+          mode="cover"
+          hasLyrics={null}
+          screenWidth={width}
+          sleepTimerEndsAt={null}
+          sleepAtTrackEnd={false}
+          onChooseMode={noop}
+          onOpenSpeed={noop}
+          onOpenSleepTimer={noop}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** Lens: the glass dock grown into the player, with a clear lens riding the song's waveform as the playhead. */
+export const LENS: SkinModule = {
+  id: 'lens',
+  label: 'Lens',
+  hint: 'A clear lens rides the song’s waveform',
+  visual: (contentWidth, classicSize) => ({ size: lensArt(contentWidth, classicSize), radius: ART_RADIUS }),
+  Backdrop: LensBackdrop,
+  Body: LensBody,
+  Preview: LensPreview,
+};
+
+const preview = StyleSheet.create({
+  screen: {
+    paddingTop: 42,
+    paddingHorizontal: 24,
+    paddingBottom: 24,
+  },
+  // FavoriteButton's box, so the heart sits where the player's does.
+  heart: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

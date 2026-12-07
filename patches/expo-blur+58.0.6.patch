@@ -1,9 +1,9 @@
 diff --git a/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedBlurView.java b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedBlurView.java
 new file mode 100644
-index 0000000..cc3ee2d
+index 0000000..713ace5
 --- /dev/null
 +++ b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedBlurView.java
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,81 @@
 +/*
 + * Muse (2026), an addition to BlurView 3.1.0 (Copyright 2025 Dmytro Saviuk, Apache License 2.0).
 + * A BlurView that, on Android 12 and newer, blurs only the band of the
@@ -55,6 +55,25 @@ index 0000000..cc3ee2d
 +        }
 +    }
 +
++    @SuppressLint("NewApi")
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        if (blurController instanceof CroppedRenderNodeBlurController) {
++            ((CroppedRenderNodeBlurController) blurController).onViewAttached();
++        }
++    }
++
++    @SuppressLint("NewApi")
++    @Override
++    protected void onDetachedFromWindow() {
++        // Leaves the shared blur band (BlurView itself only stops updating here).
++        if (blurController instanceof CroppedRenderNodeBlurController) {
++            ((CroppedRenderNodeBlurController) blurController).onViewDetached();
++        }
++        super.onDetachedFromWindow();
++    }
++
 +    /** True when the blur draws its own rounded corners (Android 12+), so a clip is not needed. */
 +    public boolean shapesItself() {
 +        return blurController instanceof CroppedRenderNodeBlurController;
@@ -68,21 +87,25 @@ index 0000000..cc3ee2d
 +}
 diff --git a/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java
 new file mode 100644
-index 0000000..73d5859
+index 0000000..7dbd8e6
 --- /dev/null
 +++ b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java
-@@ -0,0 +1,397 @@
+@@ -0,0 +1,530 @@
 +/*
 + * BlurView, Copyright 2025 Dmytro Saviuk (github.com/Dimezis/BlurView), Apache License 2.0.
 + * Changed for Muse (2026): a copy of RenderNodeBlurController from BlurView
-+ * 3.1.0 that blurs only the band of the target behind the BlurView (full
-+ * width, plus a margin above and below wider than the blur reaches) instead
-+ * of the whole target. The pixels inside the BlurView are the same; the layer
-+ * is a fraction of the screen, so far less is redrawn and blurred per frame.
-+ * When the view moves out of its band between draws (a slide, a fold), the
-+ * band moves with it before the frame is drawn.
++ * 3.1.0 that blurs only the band of the target behind its views (full width,
++ * plus a margin above and below wider than the blur reaches) instead of the
++ * whole target. The pixels inside each view are the same; the layer is a
++ * fraction of the screen, so far less is redrawn and blurred per frame.
 + *
-+ * With corner radii (setCornerRadii), the blurred layer is cut to the rounded
++ * Views over the same target with the same blur share one band (Band below):
++ * glass pieces side by side (a folded bar's three) or stacked (a joined dock)
++ * used to render and blur the same strip once each. Each view then draws its
++ * own window of the shared band through a node of its own size. When a band
++ * moves (a view left it), every view on it is placed again in the same frame.
++ *
++ * With corner radii (setCornerRadii), a view's window is cut to the rounded
 + * shape inside its own effect, by an alpha mask drawn once per size, and the
 + * noise and tint are drawn as the same rounded shape. Nothing has to clip the
 + * layer, so no clip mask is rasterised again on every frame.
@@ -95,7 +118,6 @@ index 0000000..73d5859
 +import android.graphics.BlendMode;
 +import android.graphics.Canvas;
 +import android.graphics.Color;
-+import android.graphics.Matrix;
 +import android.graphics.Paint;
 +import android.graphics.Path;
 +import android.graphics.PorterDuff;
@@ -114,22 +136,125 @@ index 0000000..73d5859
 +import androidx.annotation.Nullable;
 +import androidx.annotation.RequiresApi;
 +
++import java.util.ArrayList;
++
 +import eightbitlab.com.blurview.SizeScaler.Size;
 +
 +@RequiresApi(api = Build.VERSION_CODES.S)
 +public class CroppedRenderNodeBlurController implements BlurController {
 +    /**
-+     * The crop starts on this grid, counted from the target's top left, so the
++     * A band starts on this grid, counted from the target's top left, so the
 +     * blur's own downsampling lines up exactly as it does for the whole target.
 +     */
 +    private static final int CROP_GRID = 64;
++
++    /** Every live band; there are only ever a few (one per target and blur). Touched on the UI thread only. */
++    private static final ArrayList<Band> BANDS = new ArrayList<>();
++
++    /**
++     * One blurred strip of a target, full width, shared by every view over it
++     * that uses the same blur. It covers all of its views' needs and is
++     * recorded again only when it has to move or has become much too tall.
++     */
++    private static final class Band {
++        final BlurTarget target;
++        final float radius;
++        final RenderNode node = new RenderNode("BlurView band");
++        final ArrayList<CroppedRenderNodeBlurController> users = new ArrayList<>();
++        int top = -1;
++        int bottom = -1;
++        int width = -1;
++
++        Band(BlurTarget target, float radius) {
++            this.target = target;
++            this.radius = radius;
++            node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
++        }
++
++        /**
++         * True when the user's need overlaps (or nearly) the other users' needs, so
++         * sharing this band costs nothing extra; a far-off view gets a band of its own.
++         */
++        boolean isNear(CroppedRenderNodeBlurController user) {
++            if (user.needBottom <= user.needTop) {
++                return true;
++            }
++            int othersTop = Integer.MAX_VALUE;
++            int othersBottom = Integer.MIN_VALUE;
++            for (CroppedRenderNodeBlurController other : users) {
++                if (other != user && other.needBottom > other.needTop) {
++                    othersTop = Math.min(othersTop, other.needTop);
++                    othersBottom = Math.max(othersBottom, other.needBottom);
++                }
++            }
++            return othersTop >= othersBottom
++                    || (user.needTop <= othersBottom + CROP_GRID && user.needBottom >= othersTop - CROP_GRID);
++        }
++
++        /** @return true when the band moved (and was recorded again). */
++        boolean place(@Nullable Drawable frameClear) {
++            int needTop = Integer.MAX_VALUE;
++            int needBottom = Integer.MIN_VALUE;
++            for (CroppedRenderNodeBlurController user : users) {
++                if (user.needBottom > user.needTop) {
++                    needTop = Math.min(needTop, user.needTop);
++                    needBottom = Math.max(needBottom, user.needBottom);
++                }
++            }
++            if (needTop >= needBottom) {
++                return false;
++            }
++            int targetWidth = target.getWidth();
++            boolean covers = targetWidth == width && top >= 0 && top <= needTop && bottom >= needBottom;
++            // Up to one grid step above and one of slack below is normal; more means a view left.
++            boolean tooTall = top >= 0 && (needTop - top) + (bottom - needBottom) > 3 * CROP_GRID;
++            if (covers && !tooTall) {
++                return false;
++            }
++            top = Math.max(0, Math.floorDiv(needTop, CROP_GRID) * CROP_GRID);
++            // One grid step of slack below, so a slow slide does not move the band every frame.
++            bottom = Math.min(target.getHeight(), needBottom + CROP_GRID);
++            width = targetWidth;
++            node.setPosition(0, 0, Math.max(1, width), Math.max(1, bottom - top));
++            RecordingCanvas canvas = node.beginRecording();
++            canvas.translate(0, -top);
++            if (frameClear != null) {
++                frameClear.draw(canvas);
++            }
++            canvas.drawRenderNode(target.renderNode);
++            node.endRecording();
++            return true;
++        }
++    }
++
++    private static Band joinBand(BlurTarget target, float radius, CroppedRenderNodeBlurController user) {
++        for (Band band : BANDS) {
++            if (band.target == target && band.radius == radius && band.isNear(user)) {
++                band.users.add(user);
++                return band;
++            }
++        }
++        Band band = new Band(target, radius);
++        band.users.add(user);
++        BANDS.add(band);
++        return band;
++    }
++
++    private static void leaveBand(Band band, CroppedRenderNodeBlurController user) {
++        band.users.remove(user);
++        if (band.users.isEmpty()) {
++            band.node.discardDisplayList();
++            BANDS.remove(band);
++        }
++    }
 +
 +    private final int[] targetLocation = new int[2];
 +    private final int[] blurViewLocation = new int[2];
 +
 +    private final BlurView blurView;
 +    private final BlurTarget target;
-+    private final RenderNode blurNode = new RenderNode("BlurView node");
++    /** This view's window onto the shared band, the size of the view. */
++    private final RenderNode viewNode = new RenderNode("BlurView view");
 +    private final float scaleFactor;
 +    private final boolean applyNoise;
 +
@@ -137,11 +262,17 @@ index 0000000..73d5859
 +    private int overlayColor;
 +    private float blurRadius = 1f;
 +    private boolean enabled = true;
-+    /** The band of the target that is blurred, in the target's coordinates. */
-+    private final int cropLeft = 0;
-+    private int cropTop = -1;
-+    private int cropBottom = -1;
-+    private int cropWidth = -1;
++    /** The shared band, while the view is on the window (null while detached). */
++    @Nullable
++    private Band band;
++    /** The part of the target this view needs blurred, in the target's coordinates (empty: none). */
++    int needTop = 0;
++    int needBottom = 0;
++    /** Where the band was drawn into viewNode last time, and at what size. */
++    private int placedX = Integer.MIN_VALUE;
++    private int placedY = Integer.MIN_VALUE;
++    private int placedWidth = -1;
++    private int placedHeight = -1;
 +
 +    /** Corner radii in px (8 values, as Path.addRoundRect takes them), or null for a square view. */
 +    @Nullable
@@ -153,9 +284,6 @@ index 0000000..73d5859
 +    private Bitmap shapeMask;
 +    private int shapeWidth = -1;
 +    private int shapeHeight = -1;
-+    /** Where the view sits in the band, as last given to the mask (it must follow the view). */
-+    private int maskX = Integer.MIN_VALUE;
-+    private int maskY = Integer.MIN_VALUE;
 +    @Nullable
 +    private static Paint shapedNoisePaint;
 +
@@ -167,10 +295,9 @@ index 0000000..73d5859
 +
 +    private final ViewTreeObserver.OnPreDrawListener drawListener = () -> {
 +        saveOnScreenLocation();
-+        if (enabled && placeCrop()) {
-+            drawSnapshot();
++        if (enabled) {
++            placeOnBand();
 +        }
-+        updateRenderNodeProperties();
 +        return true;
 +    };
 +
@@ -180,6 +307,9 @@ index 0000000..73d5859
 +        this.target = target;
 +        this.scaleFactor = scaleFactor;
 +        this.applyNoise = applyNoise;
++        if (blurView.isAttachedToWindow()) {
++            band = joinBand(target, blurRadius * scaleFactor, this);
++        }
 +        blurView.setWillNotDraw(false);
 +        blurView.getViewTreeObserver().addOnPreDrawListener(drawListener);
 +    }
@@ -200,12 +330,10 @@ index 0000000..73d5859
 +    }
 +
 +    private void hardwarePath(Canvas canvas) {
-+        placeCrop();
 +        boolean shaped = updateShape();
-+        updateRenderNodeProperties();
-+        drawSnapshot();
++        placeOnBand();
 +
-+        canvas.drawRenderNode(blurNode);
++        canvas.drawRenderNode(viewNode);
 +        if (applyNoise) {
 +            if (shaped) {
 +                canvas.drawPath(shapePath, noisePaint(blurView));
@@ -223,6 +351,62 @@ index 0000000..73d5859
 +        }
 +    }
 +
++    /**
++     * Gives the band this view's need: from a margin above the view to a
++     * margin below it. The margin is wider than the blur reaches (Android
++     * turns a radius r into a gaussian whose kernel ends near 1.73r + 1.5),
++     * and it is clamped to the target, so the band's edges get the same
++     * clamped treatment as the whole target did. Then places the band (it only
++     * moves when some view left it, and then in CROP_GRID steps) and this
++     * view's window on it. When the band moved, every view on it is placed
++     * again now, so none draws from the old place this frame.
++     */
++    private void placeOnBand() {
++        if (band == null) {
++            return;
++        }
++        int margin = (int) Math.ceil(blurRadius * scaleFactor * 2) + 4;
++        int top = getTop();
++        needTop = Math.max(0, top - margin);
++        needBottom = Math.min(target.getHeight(), top + blurView.getHeight() + margin);
++        if (!band.isNear(this)) {
++            leaveBand(band, this);
++            band = joinBand(target, blurRadius * scaleFactor, this);
++            placedX = Integer.MIN_VALUE;
++        }
++        if (band.place(frameClearDrawable)) {
++            for (CroppedRenderNodeBlurController user : band.users) {
++                user.placeWindow(true);
++            }
++        } else {
++            placeWindow(false);
++        }
++    }
++
++    /** Records this view's window: the band, shifted so this view's part of it lands at (0, 0). */
++    private void placeWindow(boolean force) {
++        if (band == null || band.top < 0) {
++            return;
++        }
++        // The node's top left is the band's top left; this view sits (left, top) into the target.
++        int x = -getLeft();
++        int y = band.top - getTop();
++        int width = Math.max(1, blurView.getWidth());
++        int height = Math.max(1, blurView.getHeight());
++        if (!force && x == placedX && y == placedY && width == placedWidth && height == placedHeight) {
++            return;
++        }
++        placedX = x;
++        placedY = y;
++        placedWidth = width;
++        placedHeight = height;
++        viewNode.setPosition(0, 0, width, height);
++        RecordingCanvas canvas = viewNode.beginRecording();
++        canvas.translate(x, y);
++        canvas.drawRenderNode(band.node);
++        viewNode.endRecording();
++    }
++
 +    /** Rounded corners for the blur, in px (8 values), or null for square. */
 +    public void setCornerRadii(@Nullable float[] radii) {
 +        boolean rounded = false;
@@ -237,8 +421,9 @@ index 0000000..73d5859
 +    }
 +
 +    /**
-+     * Makes the rounded shape (a path, and an anti-aliased alpha mask for the
-+     * blur's effect) when the size or radii change. False when square.
++     * Makes the rounded shape (a path, and an anti-aliased alpha mask that
++     * keeps the window only inside it) when the size or radii change. False
++     * when square.
 +     */
 +    private boolean updateShape() {
 +        int width = blurView.getWidth();
@@ -246,7 +431,7 @@ index 0000000..73d5859
 +        if (cornerRadii == null || width <= 0 || height <= 0) {
 +            if (shapeMask != null) {
 +                shapeMask = null;
-+                maskX = Integer.MIN_VALUE;
++                viewNode.setRenderEffect(null);
 +            }
 +            return false;
 +        }
@@ -261,7 +446,11 @@ index 0000000..73d5859
 +        Bitmap mask = Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8);
 +        new Canvas(mask).drawPath(shapePath, new Paint(Paint.ANTI_ALIAS_FLAG));
 +        shapeMask = mask;
-+        maskX = Integer.MIN_VALUE;
++        // The window's own content (the blurred band), kept only inside the rounded shape. The mask
++        // is in the window's coordinates, so it never has to follow the view.
++        BitmapShader shape = new BitmapShader(mask, Shader.TileMode.DECAL, Shader.TileMode.DECAL);
++        viewNode.setRenderEffect(RenderEffect.createBlendModeEffect(
++                RenderEffect.createShaderEffect(shape), RenderEffect.createOffsetEffect(0f, 0f), BlendMode.SRC_IN));
 +        return true;
 +    }
 +
@@ -280,59 +469,6 @@ index 0000000..73d5859
 +            shapedNoisePaint = paint;
 +        }
 +        return shapedNoisePaint;
-+    }
-+
-+    /**
-+     * Places the band the blur reads: the full width of the target, from a
-+     * margin above this view to a margin below it. The margin is wider than
-+     * the blur reaches (Android turns a radius r into a gaussian whose kernel
-+     * ends near 1.73r + 1.5), and the band is clamped to the target, so its
-+     * edges get the same clamped treatment as the whole target did. The band
-+     * only moves when the view leaves it, and then in CROP_GRID steps.
-+     *
-+     * @return true when the band changed and the snapshot must be recorded again.
-+     */
-+    private boolean placeCrop() {
-+        int margin = (int) Math.ceil(blurRadius * scaleFactor * 2) + 4;
-+        int top = getTop();
-+        int needTop = Math.max(0, top - margin);
-+        int needBottom = Math.min(target.getHeight(), top + blurView.getHeight() + margin);
-+        int width = target.getWidth();
-+        if (width == cropWidth && cropTop >= 0 && cropTop <= needTop && cropBottom >= needBottom) {
-+            return false;
-+        }
-+        cropTop = Math.max(0, Math.floorDiv(needTop, CROP_GRID) * CROP_GRID);
-+        // One grid step of slack below, so a slow slide does not move the band every frame.
-+        cropBottom = Math.min(target.getHeight(), needBottom + CROP_GRID);
-+        cropWidth = width;
-+        blurNode.setPosition(0, 0, Math.max(1, width), Math.max(1, cropBottom - cropTop));
-+        return true;
-+    }
-+
-+    private void updateRenderNodeProperties() {
-+        // The node's top left is the crop's top left; this view sits (left, top) into the target.
-+        float layoutTranslationX = cropLeft - getLeft();
-+        float layoutTranslationY = cropTop - getTop();
-+
-+        blurNode.setPivotX(blurView.getWidth() / 2f - layoutTranslationX);
-+        blurNode.setPivotY(blurView.getHeight() / 2f - layoutTranslationY);
-+        blurNode.setTranslationX(layoutTranslationX);
-+        blurNode.setTranslationY(layoutTranslationY);
-+        // The mask sits at the view's place in the band: follow it when it moves.
-+        if (shapeMask != null && (getLeft() - cropLeft != maskX || getTop() - cropTop != maskY)) {
-+            applyBlur();
-+        }
-+    }
-+
-+    private void drawSnapshot() {
-+        RecordingCanvas recordingCanvas = blurNode.beginRecording();
-+        recordingCanvas.translate(-cropLeft, -cropTop);
-+        if (frameClearDrawable != null) {
-+            frameClearDrawable.draw(recordingCanvas);
-+        }
-+        recordingCanvas.drawRenderNode(target.renderNode);
-+        applyBlur();
-+        blurNode.endRecording();
 +    }
 +
 +    private void softwarePath(Canvas canvas) {
@@ -400,7 +536,8 @@ index 0000000..73d5859
 +    @Override
 +    public void destroy() {
 +        blurView.getViewTreeObserver().removeOnPreDrawListener(drawListener);
-+        blurNode.discardDisplayList();
++        onViewDetached();
++        viewNode.discardDisplayList();
 +        if (fallbackBlur != null) {
 +            fallbackBlur.destroy();
 +            fallbackBlur = null;
@@ -410,6 +547,11 @@ index 0000000..73d5859
 +    @Override
 +    public BlurViewFacade setBlurEnabled(boolean enabled) {
 +        this.enabled = enabled;
++        if (!enabled) {
++            // A hidden view no longer holds the shared band open.
++            needTop = 0;
++            needBottom = 0;
++        }
 +        blurView.invalidate();
 +        return this;
 +    }
@@ -432,27 +574,16 @@ index 0000000..73d5859
 +    @Override
 +    public BlurViewFacade setBlurRadius(float radius) {
 +        this.blurRadius = radius;
-+        applyBlur();
-+        return this;
-+    }
-+
-+    private void applyBlur() {
 +        // scaleFactor is only used to increase the blur radius
 +        // because RenderEffect already scales down the snapshot when needed.
 +        float realBlurRadius = blurRadius * scaleFactor;
-+        RenderEffect blur = RenderEffect.createBlurEffect(realBlurRadius, realBlurRadius, Shader.TileMode.CLAMP);
-+        Bitmap mask = shapeMask;
-+        if (mask != null) {
-+            // Keeps the blurred content only inside the rounded shape (after the blur, so the edge stays sharp).
-+            maskX = getLeft() - cropLeft;
-+            maskY = getTop() - cropTop;
-+            BitmapShader shape = new BitmapShader(mask, Shader.TileMode.DECAL, Shader.TileMode.DECAL);
-+            Matrix place = new Matrix();
-+            place.setTranslate(maskX, maskY);
-+            shape.setLocalMatrix(place);
-+            blur = RenderEffect.createBlendModeEffect(RenderEffect.createShaderEffect(shape), blur, BlendMode.SRC_IN);
++        if (band != null && band.radius != realBlurRadius) {
++            leaveBand(band, this);
++            band = joinBand(target, realBlurRadius, this);
++            placedX = Integer.MIN_VALUE;
++            blurView.invalidate();
 +        }
-+        blurNode.setRenderEffect(blur);
++        return this;
 +    }
 +
 +    @Override
@@ -462,6 +593,27 @@ index 0000000..73d5859
 +            blurView.invalidate();
 +        }
 +        return this;
++    }
++
++    /**
++     * BlurView only stops updating when it leaves the window (it is destroyed
++     * only when set up again), so the shared band is left here: a view off
++     * the window neither keeps the band tall nor is kept alive by it.
++     */
++    void onViewDetached() {
++        if (band != null) {
++            leaveBand(band, this);
++            band = null;
++        }
++        needTop = 0;
++        needBottom = 0;
++    }
++
++    void onViewAttached() {
++        if (band == null) {
++            band = joinBand(target, blurRadius * scaleFactor, this);
++            placedX = Integer.MIN_VALUE;
++        }
 +    }
 +
 +    private void saveOnScreenLocation() {

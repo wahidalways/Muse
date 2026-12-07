@@ -25,6 +25,12 @@ export type PlayerTransition = {
 
 export const NO_RECT: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
+/**
+ * The growing sheet is opaque from this progress on. The mini player stays
+ * whole under it until then: a crossfade let the page show through both.
+ */
+export const SHEET_OPAQUE_AT = 0.25;
+
 /** One stable object for the app's lifetime: effects depend on it. */
 export function usePlayerTransition(): PlayerTransition {
   const progress = useSharedValue(0);
@@ -38,9 +44,12 @@ export function usePlayerTransition(): PlayerTransition {
   );
 }
 
+/** How long the player takes to open or close. */
+export const PLAYER_SETTLE_MS = 480;
+
 /** Critically damped: no bounce past either end, which would show a gap. */
 const PLAYER_SPRING = {
-  duration: 480,
+  duration: PLAYER_SETTLE_MS,
   dampingRatio: 1,
   overshootClamping: true,
   reduceMotion: ReduceMotion.System,

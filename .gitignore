@@ -84,3 +84,8 @@ artifacts/
 /.github/prompts/
 /.github/skills/
 /.impeccable/
+
+# Local build and test leftovers: Gradle cache from opening the module, phone test results.
+/modules/muse-audio-metadata/android/.gradle/
+/scripts/perf/__pycache__/
+/scripts/perf/results.jsonl

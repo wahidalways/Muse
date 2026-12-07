@@ -39,8 +39,8 @@ import { ART_SETS, MuseArtTile } from '../components/MuseArt';
 import { Segmented, SettingsBlock, SettingsSection, SettingsSwitchRow, TILE } from '../components/SettingsList';
 import { opticalSize } from '../components/icons';
 import { EASE_OUT } from '../motion/motion';
-import { SKIN_SAMPLE, PLAYER_SKINS, SkinPreview } from '../player/PlayerSkinSheet';
-import { MUSE_LOOK, SAVER_LOOK, setPreference, usePreferences, type ArtworkStyle, type MiniDock } from '../settings/preferences';
+import { SEEK_BARS, SKIN_SAMPLE, PLAYER_SKINS, SkinPreview, seekBarHint, skinLabel } from '../player/PlayerSkinSheet';
+import { MUSE_LOOK, SAVER_LOOK, setPreference, usePreferences, useSeekBar, type ArtworkStyle, type MiniDock } from '../settings/preferences';
 import { funkyName } from '../settings/funkyNames';
 import { SurpriseButton } from '../components/SurpriseButton';
 import { NAME_LIMIT, setProfileName, setProfilePhoto, setProfilePreset, clearProfileImage, useProfile } from '../settings/profile';
@@ -97,7 +97,7 @@ const DEFAULT_LOOK = MUSE_LOOK;
 /** The Welcome scene's second color for each accent: [dark theme, light theme]. */
 const SECOND: Record<Accent, [string, string]> = {
   lime: ['#4FD1C5', '#1F8A7E'],
-  muse: ['#4FD1C5', '#1F8A7E'],
+  violet: ['#FF8FB8', '#C2416B'],
   ocean: ['#A78BFA', '#6D4FD8'],
   sunset: ['#FF7A9A', '#C2416B'],
   rose: ['#A78BFA', '#7A4FD0'],
@@ -1011,12 +1011,24 @@ function PlayerPicker({ tracks }: { tracks: MusicTrack[] }) {
   );
 }
 
-/** Under the pinned player: covers, and the Muse art that songs without one get. */
+/** Under the pinned player: the chosen skin's seek bar, covers, and the Muse art that songs without one get. */
 function PlayerArtwork() {
   const tokens = useTokens();
-  const { artworkStyle, artSet } = usePreferences();
+  const { artworkStyle, artSet, playerSkin, seekBars } = usePreferences();
+  const seekBar = useSeekBar(playerSkin);
   return (
     <>
+      {/* Per skin, as in Settings: the preview above shows it. */}
+      <SettingsSection title="Seek bar" footer={seekBarHint(seekBar, playerSkin)}>
+        <SettingsBlock icon="pulse" tint={TILE.teal} title={`In ${skinLabel(playerSkin)}`}>
+          <Segmented
+            label={`Seek bar in ${skinLabel(playerSkin)}`}
+            options={SEEK_BARS}
+            value={seekBar}
+            onChange={(value) => setPreference('seekBars', { ...seekBars, [playerSkin]: value })}
+          />
+        </SettingsBlock>
+      </SettingsSection>
       <SettingsSection
         title="Artwork"
         footer={artworkStyle === 'generated' ? 'Muse art for every song, even ones with a cover.' : 'Covers come from your song files. Songs without one get Muse art.'}

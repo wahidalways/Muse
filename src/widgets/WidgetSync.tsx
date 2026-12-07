@@ -80,6 +80,9 @@ export function WidgetSync({
     const summary = getGoalSummary(history, (id) => tracksById.get(id), goalMinutes * 60);
     return { todayMinutes: Math.floor(summary.todaySeconds / 60), streak: getStreaks(history).current };
   }, [goalMinutes, history, tracksById]);
+  // The numbers, not the object: most history changes leave them as they were, and the widgets need no redraw then.
+  const { todayMinutes, streak } = listening;
+  const day = localDay();
 
   useEffect(() => {
     let isActive = true;
@@ -93,10 +96,10 @@ export function WidgetSync({
           cover: track ? await coverData(track) : null,
           accent: (accent.startsWith('#') ? accent : `#${accent}`) as `#${string}`,
           dark,
-          todayMinutes: listening.todayMinutes,
+          todayMinutes,
           goalMinutes,
-          streak: listening.streak,
-          day: localDay(),
+          streak,
+          day,
         };
         if (!isActive) {
           return;
@@ -121,7 +124,7 @@ export function WidgetSync({
       isActive = false;
       clearTimeout(timer);
     };
-  }, [accent, dark, goalMinutes, isPlaying, listening, track]);
+  }, [accent, dark, day, goalMinutes, isPlaying, streak, todayMinutes, track]);
 
   return null;
 }

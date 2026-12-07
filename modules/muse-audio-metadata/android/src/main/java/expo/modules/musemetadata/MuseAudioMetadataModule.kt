@@ -29,6 +29,7 @@ import android.provider.Settings
 import android.provider.BaseColumns
 import android.provider.MediaStore
 import android.util.Size
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
@@ -260,6 +261,14 @@ class MuseAudioMetadataModule : Module() {
       val context = appContext.reactContext
         ?: throw IllegalStateException("Muse cannot access the Android media library.")
       readLyrics(context.contentResolver, trackId)
+    }
+
+    // The song's loudness over time (Waveform.kt): `bars` values from 0 to 1,
+    // measured once on Muse's own background thread and saved. Null when the
+    // file cannot be read. Resolves later, so other native calls never wait on it.
+    AsyncFunction("getWaveform") { trackId: String, bars: Int, promise: Promise ->
+      val context = appContext.reactContext ?: return@AsyncFunction promise.resolve(null)
+      Waveform.request(context, trackId, bars, promise)
     }
 
     OnStartObserving("onAudioBecomingNoisy") {

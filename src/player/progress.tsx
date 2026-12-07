@@ -2,12 +2,13 @@ import {
   memo,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { PixelRatio, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { PixelRatio, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import {
   GestureDetector,
@@ -26,9 +27,10 @@ import Animated, {
   useSharedValue,
   withRepeat,
   withTiming,
+  type DerivedValue,
   type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { EASE_OUT, clamp } from '../motion/motion';
@@ -67,7 +69,7 @@ function useTrackProgress(fallbackDuration: number, live = true) {
  * correct the glide when it has drifted, the song changed, or playback
  * paused or resumed.
  */
-function useSmoothProgress(
+export function useSmoothProgress(
   fallbackDuration: number,
   isScrubbing?: SharedValue<boolean>,
   /** False while hidden (the closed player): the bar steps once a report instead of gliding every frame. */
@@ -146,7 +148,7 @@ function useSmoothProgress(
  * drawn when the line really moves (a few times a second for a song, instead
  * of at the screen's full refresh rate).
  */
-function useFillStyle(ratio: SharedValue<number>, width: SharedValue<number>) {
+export function useFillStyle(ratio: SharedValue<number>, width: SharedValue<number>) {
   const scale = PixelRatio.get();
   const offset = useDerivedValue(() => Math.round((ratio.get() - 1) * width.get() * scale) / scale);
   return useAnimatedStyle(() => ({
@@ -184,28 +186,27 @@ const FLOW_CYCLE_MS = 1800;
 const SETTLE = { duration: 420, easing: EASE_OUT };
 const TWO_PI = Math.PI * 2;
 const AnimatedPath = Animated.createAnimatedComponent(Path);
-const AnimatedLine = Animated.createAnimatedComponent(Line);
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 /**
- * The played part of the track as a sine wave, sampled every 2px. It eases
- * to flat at both ends, so it starts on the line and meets the handle level.
- * Runs on the UI thread every frame.
+ * A sine wave `total` long, sampled every 1 dp, starting on the line. Drawn once and slid sideways
+ * to flow; rebuilt only while its height changes (growing in, settling flat).
  */
-function wavePath(end: number, middle: number, amplitude: number, phase: number, wavelength: number): string {
+function flowPath(total: number, middle: number, amplitude: number, wavelength: number): string {
   'worklet';
-  if (end <= 0) {
-    return `M0 ${middle}`;
-  }
   if (amplitude < 0.05) {
-    return `M0 ${middle} L${end} ${middle}`;
+    return `M0 ${middle} L${total} ${middle}`;
   }
   let path = `M0 ${middle}`;
-  for (let x = 2; x < end; x += 2) {
-    const taper = Math.min(1, x / 10, (end - x) / 14);
-    path += ` L${x} ${middle + amplitude * taper * Math.sin(phase + (x / wavelength) * TWO_PI)}`;
+  for (let x = 1; x <= total; x += 1) {
+    path += ` L${x} ${(middle + amplitude * Math.sin((x / wavelength) * TWO_PI)).toFixed(2)}`;
   }
-  return `${path} L${end} ${middle}`;
+  return path;
+}
+
+/** The position in quarter screen pixels: it reads as a glide, yet a playing song moves it some 16 times a second, not every frame. */
+function useGlidePosition(ratio: SharedValue<number>, width: SharedValue<number>) {
+  const step = PixelRatio.get() * 4;
+  return useDerivedValue(() => Math.round(ratio.get() * width.get() * step) / step);
 }
 
 /**
@@ -219,29 +220,29 @@ function ProgressSliderBase({
   onSeek,
   variant,
   animate = true,
-  flat = false,
+  look = 'wave',
+  tint,
+  timeStyle,
 }: {
   fallbackDuration: number;
   onSeek: (ratio: number) => void;
   variant: 'full' | 'home';
   /** Off while the slider is hidden, for example under the full player. */
   animate?: boolean;
-  /** A still, straight line (the Minimal type skin): no wave, no per-frame work. */
-  flat?: boolean;
+  /** The flowing wave or a straight line (Settings › Player › Seek bar; Waveform is the Lens seek bar). */
+  look?: 'wave' | 'straight';
+  /** A designed skin's own colours; Muse's otherwise. */
+  tint?: SliderTint;
+  /** A designed skin's own time type (its colour comes from `tint`). */
+  timeStyle?: StyleProp<TextStyle>;
 }) {
   const styles = useAppStyles();
   const size = SLIDER[variant];
-  const middle = size.height / 2;
+  const active = tint?.active ?? String(styles.sliderActive.backgroundColor);
+  const inactive = tint?.inactive ?? String(styles.sliderInactive.backgroundColor);
+  // Kept between renders, so a song change does not redraw the track and its dots.
+  const colors = useMemo(() => ({ active, inactive }), [active, inactive]);
   const controller = getPlaybackController();
-  // Re-renders on play and pause only. Position ticks never re-render this,
-  // so the drawing below is not rebuilt every second.
-  const isPlaying = useSyncExternalStore(
-    controller.subscribe,
-    () => controller.getSnapshot().isPlaying,
-  );
-  const reduceMotion = useReducedMotion();
-  const activeColor = String(styles.sliderActive.backgroundColor);
-  const inactiveColor = String(styles.sliderInactive.backgroundColor);
 
   const [layoutWidth, setLayoutWidth] = useState(0);
   const width = useSharedValue(0);
@@ -262,66 +263,19 @@ function ProgressSliderBase({
     return controller.subscribeProgress(sync);
   }, [controller, durationValue, fallbackDuration]);
 
-  // The wave's phase turns forever while music flows, and holds when it stops.
-  const flowing = isPlaying && animate && !reduceMotion && !flat;
-  const phase = useSharedValue(0);
-  const isFlowing = useSharedValue(flowing);
-  useEffect(() => {
-    isFlowing.set(flowing);
-    if (flowing) {
-      phase.set(
-        withRepeat(
-          withTiming(phase.get() + TWO_PI, {
-            duration: FLOW_CYCLE_MS,
-            easing: Easing.linear,
-            reduceMotion: ReduceMotion.Never,
-          }),
-          -1,
-        ),
-      );
-    } else {
-      cancelAnimation(phase);
-    }
-    return () => cancelAnimation(phase);
-  }, [flowing, isFlowing, phase]);
-
-  // Height of the wave: grows in when music flows, flattens when it stops.
-  const amplitude = useDerivedValue(() =>
-    withTiming(isFlowing.get() && !isScrubbing.get() ? size.amplitude : 0, SETTLE),
+  // 0 to 1 as the finger holds the slider. Its own value: an animation started inside the styles below
+  // would start again on every frame of the glide and push the styles to the screen each frame.
+  const held = useDerivedValue((): number => withTiming(isScrubbing.get() ? 1 : 0, SCRUB_FEEDBACK));
+  // Follows the glide only while shown: reading the glide in the style would push the hidden bubble every frame.
+  const bubbleX = useDerivedValue(() =>
+    held.get() > 0 ? clamp(ratio.get() * width.get(), 24, Math.max(24, width.get() - 24)) - 28 : 0,
   );
-
-  const waveProps = useAnimatedProps(() => ({
-    d: wavePath(
-      Math.max(0, ratio.get() * width.get() - size.gap),
-      middle,
-      amplitude.get(),
-      phase.get(),
-      size.wavelength,
-    ),
-  }));
-  const restProps = useAnimatedProps(() => {
-    const start = Math.min(width.get(), ratio.get() * width.get() + size.gap);
-    const end = width.get() - size.stroke / 2;
-    return { x1: start, x2: Math.max(start, end), strokeOpacity: start < end ? 1 : 0 };
-  });
-  // The end dot hides once the handle reaches it.
-  const stopProps = useAnimatedProps(() => ({
-    opacity: ratio.get() * width.get() < width.get() - size.gap * 2 ? 1 : 0,
-  }));
-  const handleStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: ratio.get() * width.get() - size.handleWidth / 2 },
-      // Material's handle gets thinner while held, so the time beneath shows.
-      { scaleX: withTiming(isScrubbing.get() ? 0.5 : 1, SCRUB_FEEDBACK) },
-      { scaleY: withTiming(isScrubbing.get() ? 1.12 : 1, SCRUB_FEEDBACK) },
-    ],
-  }));
   const bubbleStyle = useAnimatedStyle(() => ({
-    opacity: withTiming(isScrubbing.get() ? 1 : 0, SCRUB_FEEDBACK),
+    opacity: held.get(),
     transform: [
-      { translateX: clamp(ratio.get() * width.get(), 24, Math.max(24, width.get() - 24)) - 28 },
-      { translateY: withTiming(isScrubbing.get() ? 0 : 6, SCRUB_FEEDBACK) },
-      { scale: withTiming(isScrubbing.get() ? 1 : 0.85, SCRUB_FEEDBACK) },
+      { translateX: bubbleX.get() },
+      { translateY: 6 * (1 - held.get()) },
+      { scale: 0.85 + 0.15 * held.get() },
     ],
   }));
 
@@ -428,51 +382,219 @@ function ProgressSliderBase({
         }}
         live={animate}
       >
-        {layoutWidth > 0 && (
-          <Svg width={layoutWidth} height={size.height} pointerEvents="none">
-            <AnimatedLine
-              y1={middle}
-              y2={middle}
-              stroke={inactiveColor}
-              strokeWidth={size.stroke}
-              strokeLinecap="round"
-              animatedProps={restProps}
-            />
-            <AnimatedCircle
-              cx={layoutWidth - size.stroke / 2}
-              cy={middle}
-              r={size.stroke / 2}
-              fill={activeColor}
-              animatedProps={stopProps}
-            />
-            <AnimatedPath
-              stroke={activeColor}
-              strokeWidth={size.stroke}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              fill="none"
-              animatedProps={waveProps}
-            />
-          </Svg>
-        )}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.sliderHandle,
-            {
-              width: size.handleWidth,
-              height: size.handleHeight,
-              top: middle - size.handleHeight / 2,
-              borderRadius: size.handleWidth / 2,
-            },
-            handleStyle,
-          ]}
-        />
+        {layoutWidth > 0 &&
+          (look === 'wave' ? (
+            <WaveTrack size={size} ratio={ratio} width={width} layoutWidth={layoutWidth} held={held} colors={colors} isScrubbing={isScrubbing} animate={animate} />
+          ) : (
+            <PlainTrack size={size} ratio={ratio} width={width} layoutWidth={layoutWidth} held={held} colors={colors} />
+          ))}
       </SeekArea>
       {variant === 'full' && (
-        <SliderTimes fallbackDuration={fallbackDuration} scrubSeconds={scrubSeconds} live={animate} />
+        <SliderTimes fallbackDuration={fallbackDuration} scrubSeconds={scrubSeconds} live={animate} tint={tint} timeStyle={timeStyle} />
       )}
     </View>
+  );
+}
+
+type SliderSize = (typeof SLIDER)[keyof typeof SLIDER];
+/** A designed skin's colours for the slider: the played part and handle, the rest, and the times. */
+export type SliderTint = { active: string; inactive: string; time: string };
+type SliderColors = { active: string; inactive: string };
+
+/** The handle at `at` (its middle), thinner and a little taller while held, as in Material. */
+function Handle({ size, at, held, color }: { size: SliderSize; at: DerivedValue<number>; held: DerivedValue<number>; color: string }) {
+  const styles = useAppStyles();
+  const handleStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: at.get() - size.handleWidth / 2 }, { scaleX: 1 - 0.5 * held.get() }, { scaleY: 1 + 0.12 * held.get() }],
+  }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.sliderHandle,
+        { width: size.handleWidth, height: size.handleHeight, top: size.height / 2 - size.handleHeight / 2, borderRadius: size.handleWidth / 2, backgroundColor: color },
+        handleStyle,
+      ]}
+    />
+  );
+}
+
+type TrackProps = {
+  size: SliderSize;
+  ratio: SharedValue<number>;
+  width: SharedValue<number>;
+  layoutWidth: number;
+  held: DerivedValue<number>;
+  colors: SliderColors;
+};
+
+/**
+ * The played part flows as a wave while music plays. The wave is drawn once, a wavelength longer than
+ * the track, and slides a wavelength every FLOW_CYCLE_MS: the flow is a transform, so a playing song
+ * redraws nothing (the old wave rebuilt and redrew its path every frame). The path is rebuilt only
+ * while the wave grows in or settles flat (play, pause, a drag). It shows through a clip that ends
+ * before the handle, and a dot riding the wave rounds its end.
+ */
+const WaveTrack = memo(function WaveTrack({ size, ratio, width, layoutWidth, held, colors, isScrubbing, animate }: TrackProps & { isScrubbing: SharedValue<boolean>; animate: boolean }) {
+  const middle = size.height / 2;
+  const controller = getPlaybackController();
+  // Re-renders on play and pause only.
+  const isPlaying = useSyncExternalStore(controller.subscribe, () => controller.getSnapshot().isPlaying);
+  const reduceMotion = useReducedMotion();
+  // How far the wave has slid; it repeats every wavelength, and holds where it is when the music stops.
+  const flowing = isPlaying && animate && !reduceMotion;
+  const flow = useSharedValue(0);
+  const isFlowing = useSharedValue(flowing);
+  useEffect(() => {
+    isFlowing.set(flowing);
+    if (flowing) {
+      const from = flow.get() % size.wavelength;
+      flow.set(from);
+      flow.set(
+        withRepeat(withTiming(from + size.wavelength, { duration: FLOW_CYCLE_MS, easing: Easing.linear, reduceMotion: ReduceMotion.Never }), -1),
+      );
+    } else {
+      cancelAnimation(flow);
+    }
+    return () => cancelAnimation(flow);
+  }, [flow, flowing, isFlowing, size.wavelength]);
+
+  // Height of the wave: grows in when music flows, flattens when it stops or is dragged.
+  const amplitude = useDerivedValue<number>(() =>
+    withTiming(isFlowing.get() && !isScrubbing.get() ? size.amplitude : 0, SETTLE),
+  );
+  const total = layoutWidth + size.wavelength;
+  // Reads the height only, so it is rebuilt while the height changes, never as the wave flows.
+  const waveProps = useAnimatedProps(() => ({ d: flowPath(total, middle, amplitude.get(), size.wavelength) }));
+  const at = useGlidePosition(ratio, width);
+  // The drawn strip shows between the two tapers: a fixed clip for the start, one sliding with the song for the end.
+  const clipStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: Math.max(TAPER_IN, at.get() - size.gap - TAPER_OUT) - TAPER_IN - width.get() }],
+  }));
+  const waveStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: width.get() - Math.max(TAPER_IN, at.get() - size.gap - TAPER_OUT) - (flow.get() % size.wavelength) }],
+  }));
+  const dot = { size, at, flow, amplitude, color: colors.active };
+  return (
+    <>
+      <StraightLine size={size} at={at} width={width} layoutWidth={layoutWidth} colors={colors} played={false} />
+      <View pointerEvents="none" style={{ position: 'absolute', left: TAPER_IN, top: 0, width: Math.max(0, layoutWidth - TAPER_IN), height: size.height, overflow: 'hidden' }}>
+        <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: layoutWidth, height: size.height, overflow: 'hidden' }, clipStyle]}>
+          <Animated.View style={waveStyle}>
+            <Svg width={total} height={size.height}>
+              <AnimatedPath stroke={colors.active} strokeWidth={size.stroke} strokeLinejoin="round" fill="none" animatedProps={waveProps} />
+            </Svg>
+          </Animated.View>
+        </Animated.View>
+      </View>
+      {taperInDots(size.stroke).map((x) => (
+        <TaperDot key={`in${x}`} {...dot} offset={x} fromEnd={false} />
+      ))}
+      {TAPER_OUT_DOTS.map((x) => (
+        <TaperDot key={`out${x}`} {...dot} offset={x} fromEnd />
+      ))}
+      <Handle size={size} at={at} held={held} color={colors.active} />
+    </>
+  );
+});
+
+/**
+ * The wave's ends ease to the line, as the first wave did: it starts on the line at the track's start and
+ * meets the handle level at the played end. The strip slides, so its ends can't carry the ease; these
+ * round dots, 1 dp apart along the same curve, draw the two short ends instead (transform only, no redraw).
+ */
+const TAPER_IN = 10;
+const TAPER_OUT = 14;
+// The dots run 2 dp past each clip edge: a slanted stroke cut square there would otherwise show a small bite.
+const SEAM = 2;
+/** The first dot's round end sits at the track's start, where Straight's played line starts. */
+const taperInDots = (stroke: number) =>
+  Array.from({ length: TAPER_IN + SEAM - Math.floor(stroke / 2) + 1 }, (_, index) => Math.min(TAPER_IN + SEAM, stroke / 2 + index));
+const TAPER_OUT_DOTS = Array.from({ length: TAPER_OUT + SEAM + 1 }, (_, index) => index);
+
+/** How far from the line the wave is at `x` (0 at both ends, full height between the tapers). */
+function taperedRise(x: number, end: number, amplitude: number, shift: number, wavelength: number): number {
+  'worklet';
+  const ease = Math.max(0, Math.min(1, x / TAPER_IN, (end - x) / TAPER_OUT));
+  return amplitude * ease * Math.sin(((x + shift) / wavelength) * TWO_PI);
+}
+
+/** The wave as a still: the playing wave's curve and eased ends, drawn once (from `from`, the first round end). */
+function stillWavePath(from: number, end: number, middle: number, amplitude: number, wavelength: number): string {
+  if (end <= from) {
+    return '';
+  }
+  const y = (x: number) => (middle + taperedRise(x, end, amplitude, 0, wavelength)).toFixed(2);
+  let path = `M${from} ${y(from)}`;
+  for (let x = Math.floor(from) + 1; x < end; x += 1) {
+    path += ` L${x} ${y(x)}`;
+  }
+  return `${path} L${end} ${middle}`;
+}
+
+/** One dot of a tapered end: `offset` dp from the start, or back from the played end (`fromEnd`). */
+const TaperDot = memo(function TaperDot({
+  size,
+  at,
+  flow,
+  amplitude,
+  color,
+  offset,
+  fromEnd,
+}: {
+  size: SliderSize;
+  at: DerivedValue<number>;
+  flow: SharedValue<number>;
+  amplitude: DerivedValue<number>;
+  color: string;
+  offset: number;
+  fromEnd: boolean;
+}) {
+  const half = size.stroke / 2;
+  const style = useAnimatedStyle(() => {
+    const end = at.get() - size.gap;
+    const x = fromEnd ? end - offset : offset;
+    const rise = taperedRise(x, end, amplitude.get(), flow.get() % size.wavelength, size.wavelength);
+    // From `half` on: an end dot nearer the start would poke out past it, and twitch as the song moves.
+    return { opacity: end > 0 && x >= half && x <= end ? 1 : 0, transform: [{ translateX: x - half }, { translateY: rise }] };
+  });
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[{ position: 'absolute', left: 0, top: size.height / 2 - half, width: size.stroke, height: size.stroke, borderRadius: half, backgroundColor: color }, style]}
+    />
+  );
+});
+
+/** A straight line: views moved by transform in quarter pixels, so nothing is redrawn as the song plays. */
+function PlainTrack({ size, ratio, width, layoutWidth, held, colors }: TrackProps) {
+  const at = useGlidePosition(ratio, width);
+  return (
+    <>
+      <StraightLine size={size} at={at} width={width} layoutWidth={layoutWidth} colors={colors} />
+      <Handle size={size} at={at} held={held} color={colors.active} />
+    </>
+  );
+}
+
+type PartProps = { size: SliderSize; at: DerivedValue<number>; width: SharedValue<number>; layoutWidth: number; colors: SliderColors };
+
+/** Rounded bars slid along a rounded track: the ends at the handle's gap stay round. `played` false: the rest only (the wave draws the played part). */
+function StraightLine({ size, at, width, layoutWidth, colors, played = true }: PartProps & { played?: boolean }) {
+  const half = size.stroke / 2;
+  const playedStyle = useAnimatedStyle(() => ({ transform: [{ translateX: at.get() - size.gap + half - width.get() }] }));
+  const restStyle = useAnimatedStyle(() => ({ transform: [{ translateX: at.get() + size.gap - half }] }));
+  // The end dot hides once the handle reaches it.
+  const stopStyle = useAnimatedStyle(() => ({ opacity: at.get() < width.get() - size.gap * 2 ? 1 : 0 }));
+  const bar = { position: 'absolute', left: 0, top: 0, width: layoutWidth, height: size.stroke, borderRadius: half } as const;
+  return (
+    <>
+      <View pointerEvents="none" style={[bar, { top: size.height / 2 - half, overflow: 'hidden' }]}>
+        <Animated.View style={[bar, { backgroundColor: colors.inactive }, restStyle]} />
+        {played && <Animated.View style={[bar, { backgroundColor: colors.active }, playedStyle]} />}
+      </View>
+      <Animated.View pointerEvents="none" style={[bar, { backgroundColor: colors.active, left: layoutWidth - size.stroke, top: size.height / 2 - half, width: size.stroke }, stopStyle]} />
+    </>
   );
 }
 
@@ -537,11 +659,15 @@ function SliderTimes({
   fallbackDuration,
   scrubSeconds,
   live,
+  tint,
+  timeStyle,
 }: {
   fallbackDuration: number;
   scrubSeconds: number | null;
   /** False while hidden: position ticks do not re-render it. */
   live: boolean;
+  tint?: SliderTint;
+  timeStyle?: StyleProp<TextStyle>;
 }) {
   const styles = useAppStyles();
   const { currentTime, duration } = useTrackProgress(fallbackDuration, live);
@@ -550,7 +676,7 @@ function SliderTimes({
   const left = Math.max(0, duration - shown);
   return (
     <View style={styles.playerTimeRow}>
-      <Text style={[styles.playerTimeText, scrubSeconds !== null && styles.playerTimeTextActive]}>
+      <Text style={[styles.playerTimeText, timeStyle, tint && { color: tint.time }, scrubSeconds !== null && (tint ? { color: tint.active } : styles.playerTimeTextActive)]}>
         {formatTrackDuration(shown)}
       </Text>
       {/* Tap to switch between the song's length and the time left. */}
@@ -566,7 +692,7 @@ function SliderTimes({
           setPreference('showTimeRemaining', !showTimeRemaining);
         }}
       >
-        <Text style={styles.playerTimeText}>
+        <Text style={[styles.playerTimeText, timeStyle, tint && { color: tint.time }]}>
           {showTimeRemaining ? `-${formatTrackDuration(left)}` : formatTrackDuration(duration)}
         </Text>
       </Pressable>
@@ -575,6 +701,11 @@ function SliderTimes({
 }
 
 const progressStyles = StyleSheet.create({
+  still: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+  },
   fill: {
     position: 'absolute',
     left: 0,
@@ -586,3 +717,67 @@ const progressStyles = StyleSheet.create({
 
 // Skips the full player's renders (song details, lyrics, tint) when its own props did not change.
 export const ProgressSlider = memo(ProgressSliderBase);
+
+/**
+ * The full player's seek bar as a still, for the skin picker: Wave or Straight with the handle at
+ * `ratio` of `width`, and the times, in the same sizes and colours as the real one. Drawn once.
+ */
+export function StillSlider({
+  look,
+  ratio,
+  width,
+  times,
+  tint,
+  timeStyle: ownTimeStyle,
+}: {
+  look: 'wave' | 'straight';
+  ratio: number;
+  width: number;
+  times: [string, string];
+  tint?: SliderTint;
+  timeStyle?: StyleProp<TextStyle>;
+}) {
+  const styles = useAppStyles();
+  const size = SLIDER.full;
+  const active = tint?.active ?? String(styles.sliderActive.backgroundColor);
+  const inactive = tint?.inactive ?? String(styles.sliderInactive.backgroundColor);
+  const middle = size.height / 2;
+  const half = size.stroke / 2;
+  const at = Math.round(ratio * width);
+  const played = Math.max(0, at - size.gap);
+  const line = { position: 'absolute', top: middle - half, height: size.stroke, borderRadius: half } as const;
+  const timeStyle = [styles.playerTimeText, ownTimeStyle, tint && { color: tint.time }];
+  return (
+    <View pointerEvents="none" style={styles.playerProgressWrap}>
+      <View style={{ width, height: size.height }}>
+        {look === 'wave' ? (
+          <Svg width={width} height={size.height} style={progressStyles.still}>
+            <Path
+              d={stillWavePath(half, played, middle, size.amplitude, size.wavelength)}
+              stroke={active}
+              strokeWidth={size.stroke}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </Svg>
+        ) : (
+          <View style={[line, { left: 0, width: played, backgroundColor: active }]} />
+        )}
+        <View style={[line, { left: at + size.gap, width: Math.max(0, width - at - size.gap), backgroundColor: inactive }]} />
+        <View style={[line, { left: width - size.stroke, width: size.stroke, backgroundColor: active }]} />
+        <View
+          style={[
+            styles.sliderHandle,
+            { top: middle - size.handleHeight / 2, width: size.handleWidth, height: size.handleHeight, borderRadius: size.handleWidth / 2, backgroundColor: active },
+            { transform: [{ translateX: at - size.handleWidth / 2 }] },
+          ]}
+        />
+      </View>
+      <View style={styles.playerTimeRow}>
+        <Text style={timeStyle}>{times[0]}</Text>
+        <Text style={timeStyle}>{times[1]}</Text>
+      </View>
+    </View>
+  );
+}

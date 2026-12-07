@@ -6,7 +6,7 @@ export type Appearance = Theme | 'system';
 
 export type Accent =
   | 'lime'
-  | 'muse'
+  | 'violet'
   | 'ocean'
   | 'sunset'
   | 'rose'
@@ -42,16 +42,6 @@ export const ACCENT_OPTIONS: {
     darkSurface: '#313E1F',
   },
   {
-    id: 'muse',
-    label: 'Muse Green',
-    swatch: '#739B42',
-    // Deeper than the swatch: #739B42 text was only 3:1 on the light background.
-    lightText: '#4A7323',
-    darkText: '#B9E77B',
-    lightSurface: '#EAF2E1',
-    darkSurface: '#2D3A22',
-  },
-  {
     id: 'ocean',
     label: 'Ocean Blue',
     swatch: '#4D9DD1',
@@ -59,6 +49,16 @@ export const ACCENT_OPTIONS: {
     darkText: '#8BD7FF',
     lightSurface: '#E4F2FB',
     darkSurface: '#193247',
+  },
+  // Fills the gap between Ocean Blue and Rose (it replaced Muse Green, 2 degrees from Lime); purple covers match it.
+  {
+    id: 'violet',
+    label: 'Violet',
+    swatch: '#8A6AD6',
+    lightText: '#6644C4',
+    darkText: '#C5B3FF',
+    lightSurface: '#F0ECFC',
+    darkSurface: '#2A2147',
   },
   {
     id: 'sunset',

@@ -13,6 +13,7 @@ import Animated, {
   Easing,
   ReduceMotion,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withDelay,
@@ -27,49 +28,68 @@ const SCROLL_SPEED = 32;
 const PAUSE_MS = 2000;
 /** Space between the end of the title and its next copy. */
 const GAP = 48;
+/** Each pass eases in over this distance and time, so it sets off gently instead of jerking into motion. */
+const EASE_IN_DISTANCE = 12;
+const EASE_IN_MS = 600;
+/** Stopping mid-pass glides back to the start this fast, instead of jumping. */
+const RETURN_MS = 380;
+/** Width of the soft fade at each edge (with `fadeColor`). */
+const FADE = 18;
 
 /**
  * One line of text that scrolls when it is too long to fit, so the whole
  * title can be read. Short text stays still. It loops seamlessly with a
  * second copy, resting at the start between passes, and runs on the UI
- * thread. With reduced motion on, long text wraps onto two lines instead.
+ * thread. Each pass sets off gently; when it stops (paused, hidden), it glides
+ * back to the start and the line ends in "…". With reduced motion on, long
+ * text wraps onto two lines instead.
  */
 export function MarqueeText({
   text,
   style,
   paused = false,
+  fadeColor,
 }: {
   text: string;
   style: StyleProp<TextStyle>;
   /** Stops scrolling, for example while the view is hidden, so no frames are drawn. */
   paused?: boolean;
+  /** The solid colour behind the text: the scrolling line then fades out softly at the edges. Leave out on glass or pictures. */
+  fadeColor?: string;
 }) {
   const reduceMotion = useReducedMotion();
   const [containerWidth, setContainerWidth] = useState(0);
   const [textWidth, setTextWidth] = useState(0);
   const offset = useSharedValue(0);
-  const overflows =
-    !paused && !reduceMotion && containerWidth > 0 && textWidth > containerWidth + 1;
+  const tooLong = containerWidth > 0 && textWidth > containerWidth + 1;
+  const overflows = !paused && !reduceMotion && tooLong;
   const distance = textWidth + GAP;
 
   useEffect(() => {
     cancelAnimation(offset);
-    offset.set(0);
     if (!overflows) {
+      // Back to the start: a glide if it stopped mid-pass, so the title never jumps.
+      offset.set(withTiming(0, { duration: offset.get() === 0 ? 0 : RETURN_MS, easing: Easing.out(Easing.cubic) }));
       return;
     }
+    const run = Math.max(0, distance - EASE_IN_DISTANCE);
     offset.set(
       withRepeat(
         withSequence(
           withDelay(
             PAUSE_MS,
-            withTiming(-distance, {
-              duration: (distance / SCROLL_SPEED) * 1000,
-              easing: Easing.linear,
-              // Reduced motion is handled above, by not scrolling at all.
+            withTiming(-EASE_IN_DISTANCE, {
+              duration: EASE_IN_MS,
+              easing: Easing.in(Easing.quad),
               reduceMotion: ReduceMotion.Never,
             }),
           ),
+          withTiming(-distance, {
+            duration: (run / SCROLL_SPEED) * 1000,
+            easing: Easing.linear,
+            // Reduced motion is handled above, by not scrolling at all.
+            reduceMotion: ReduceMotion.Never,
+          }),
           // The copy is now exactly where the title started: jump back
           // invisibly and go again.
           withTiming(0, { duration: 0, reduceMotion: ReduceMotion.Never }),
@@ -80,9 +100,13 @@ export function MarqueeText({
     return () => cancelAnimation(offset);
   }, [distance, offset, overflows, text]);
 
+  // A running animation reports every frame, even through the rest between passes; this only changes when the title moves.
+  const x = useDerivedValue(() => offset.get());
   const scrollStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: offset.get() }],
+    transform: [{ translateX: x.get() }],
   }));
+  // The left fade only while the title is moving, so its first letter is never dimmed at rest.
+  const leftFadeStyle = useAnimatedStyle(() => ({ opacity: x.get() < -1 ? 1 : 0 }));
 
   if (reduceMotion) {
     return (
@@ -96,9 +120,7 @@ export function MarqueeText({
     <View
       accessible
       accessibilityLabel={text}
-      onLayout={(event: LayoutChangeEvent) =>
-        setContainerWidth(event.nativeEvent.layout.width)
-      }
+      onLayout={(event: LayoutChangeEvent) => setContainerWidth(event.nativeEvent.layout.width)}
     >
       {/*
         A horizontal ScrollView does not limit its content's width, so the
@@ -110,14 +132,13 @@ export function MarqueeText({
         scrollEnabled={false}
         showsHorizontalScrollIndicator={false}
         importantForAccessibility="no-hide-descendants"
+        style={tooLong && !overflows ? marqueeStyles.measureOnly : undefined}
       >
         <Animated.View style={[marqueeStyles.row, scrollStyle]}>
           <Text
             numberOfLines={1}
             style={style}
-            onLayout={(event: LayoutChangeEvent) =>
-              setTextWidth(event.nativeEvent.layout.width)
-            }
+            onLayout={(event: LayoutChangeEvent) => setTextWidth(event.nativeEvent.layout.width)}
           >
             {text}
           </Text>
@@ -128,8 +149,31 @@ export function MarqueeText({
           )}
         </Animated.View>
       </ScrollView>
+      {/* Too long but resting: the same line, cut with "…" at the edge instead of mid-letter. */}
+      {tooLong && !overflows && (
+        <Text numberOfLines={1} ellipsizeMode="tail" style={[style, marqueeStyles.resting]} importantForAccessibility="no-hide-descendants">
+          {text}
+        </Text>
+      )}
+      {overflows && fadeColor && (
+        <>
+          <View
+            pointerEvents="none"
+            style={[marqueeStyles.fadeRight, { backgroundImage: `linear-gradient(to right, ${transparent(fadeColor)}, ${fadeColor})` }]}
+          />
+          <Animated.View
+            pointerEvents="none"
+            style={[marqueeStyles.fadeLeft, { backgroundImage: `linear-gradient(to left, ${transparent(fadeColor)}, ${fadeColor})` }, leftFadeStyle]}
+          />
+        </>
+      )}
     </View>
   );
+}
+
+/** The same colour, fully see-through (#RRGGBB only; anything else fades to transparent black). */
+function transparent(color: string): string {
+  return /^#[0-9a-f]{6}$/i.test(color) ? `${color}00` : 'transparent';
 }
 
 const marqueeStyles = StyleSheet.create({
@@ -138,5 +182,29 @@ const marqueeStyles = StyleSheet.create({
   },
   copy: {
     marginLeft: GAP,
+  },
+  // Still measured (for when scrolling resumes), but the cut "…" line shows instead.
+  measureOnly: {
+    opacity: 0,
+  },
+  resting: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+  },
+  fadeRight: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: FADE,
+  },
+  fadeLeft: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: FADE,
   },
 });

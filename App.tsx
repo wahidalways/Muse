@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ACCENT_KEY, AMOLED_KEY, FULL_SCREEN_KEY, THEME_KEY } from './src/constants';
 import { ACCENT_OPTIONS, type Accent, type Appearance, ThemeContext } from './src/theme/theme';
 import { MuseApp } from './src/MuseApp';
+import { preloadSkinFonts } from './src/player/skins/fonts';
 import { useCurrentTrackId } from './src/playback/usePlayback';
 import { usePreferences } from './src/settings/preferences';
 import { accentForCover } from './src/theme/dynamicAccent';
@@ -179,7 +180,9 @@ export default function App() {
   const [coverAccent, setCoverAccent] = useState<Accent | null>(null);
   // The cover the song shows: re-read when one is chosen in Change cover.
   const ownCover = useSongCover(playingTrackId ?? '');
-  const { bestFileCover } = usePreferences();
+  const { bestFileCover, playerSkin } = usePreferences();
+  // The saved skin's typefaces (if it has any), early, so it is ready before the mini player shows.
+  useEffect(() => preloadSkinFonts(playerSkin), [playerSkin]);
   useEffect(() => {
     if (!dynamicAccent || !playingTrackId) {
       return;

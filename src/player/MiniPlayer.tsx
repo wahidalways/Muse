@@ -4,8 +4,8 @@ import { Pressable } from '../components/Pressable';
 import { Glass } from '../components/Glass';
 import { useGlassStyle } from '../theme/glassStyle';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated';
-import { NO_RECT, type PlayerTransition } from './playerTransition';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { NO_RECT, SHEET_OPAQUE_AT, type PlayerTransition } from './playerTransition';
 import type { MusicTrack } from '../types';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { MiniPlayerProgress } from './progress';
@@ -24,6 +24,8 @@ export const MINI_ART_SIZE = 48;
 export const MINI_ART_RADIUS = 12;
 /** The joined card's outer corners: the tab pill's own, so the two read as one piece. */
 export const JOINED_RADIUS = 28;
+/** A floating card's corners, and the full player sheet's, which grows out of the card. */
+export const CARD_RADIUS = 22;
 /** Long enough for a card or pill to finish sliding in before it is measured. */
 export const SETTLED_MS = 320;
 
@@ -91,9 +93,9 @@ export const MiniPlayer = memo(function MiniPlayer({
       transition.miniArt.set({ x, y, width, height }),
     );
   }, [transition]);
-  // It hands over to the morphing sheet as soon as the player starts to open.
+  // It hands over to the morphing sheet once the sheet is opaque over it.
   const handOffStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(transition.progress.get(), [0, 0.15], [1, 0], Extrapolation.CLAMP),
+    opacity: transition.progress.get() < SHEET_OPAQUE_AT ? 1 : 0,
   }));
   // Gone from the screen: the next open rises from the bottom edge instead.
   useEffect(
@@ -128,10 +130,9 @@ export const MiniPlayer = memo(function MiniPlayer({
   // Solid sits flush on the bar as one block; glass styles float as a card.
   const isSolid = useGlassStyle() === 'solid';
   const Shell = isSolid ? SolidShell : Glass;
-
   return (
     <Animated.View ref={cardRef} onLayout={measure} collapsable={false} style={handOffStyle}>
-    <Shell blurTarget={blurTarget} radius={joined ? JOINED_RADIUS : 22} seam={joined ? 'bottom' : undefined} style={styles.miniPlayer}>
+    <Shell blurTarget={blurTarget} radius={joined ? JOINED_RADIUS : CARD_RADIUS} seam={joined ? 'bottom' : undefined} style={styles.miniPlayer}>
       <View style={styles.miniPlayerTop}>
         <GestureDetector gesture={swipe.gesture}>
           <AnimatedPressable

@@ -1,7 +1,8 @@
 import { useContext, type ComponentProps } from 'react';
 import { Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { ThemeContext } from '../theme/theme';
+import { usePreferences } from '../settings/preferences';
+import { ACCENT_OPTIONS, ThemeContext, type Accent, type Theme } from '../theme/theme';
 import { useAppStyles } from '../theme/styles';
 
 type IconTone = 'text' | 'muted' | 'accent';
@@ -13,7 +14,7 @@ function useIconColor(tone: IconTone): string {
     return theme === 'light'
       ? {
           lime: '#4F7A12',
-          muse: '#4A7323',
+          violet: '#6644C4',
           ocean: '#17678F',
           sunset: '#9B5B12',
           rose: '#B0275B',
@@ -23,7 +24,7 @@ function useIconColor(tone: IconTone): string {
         }[accent]
       : {
           lime: '#C4F27A',
-          muse: '#B9E77B',
+          violet: '#C5B3FF',
           ocean: '#8BD7FF',
           sunset: '#FFD18A',
           rose: '#FF8FB8',
@@ -286,6 +287,7 @@ const PLAYBACK_GLYPHS = {
 export function PlaybackGlyph({
   mode,
   color,
+  tint,
   size,
 }: {
   mode: 'play' | 'pause' | 'previous' | 'next';
@@ -294,6 +296,8 @@ export function PlaybackGlyph({
    * button from `usePlayButtonColor`.
    */
   color: 'text' | 'action' | 'inverse';
+  /** An exact colour instead: the player's play button (usePlayerPlayButton's glyph). */
+  tint?: string;
   size: number;
 }) {
   const { theme, accent } = useContext(ThemeContext);
@@ -305,7 +309,7 @@ export function PlaybackGlyph({
       ? '#FFFFFF'
       : {
           lime: '#24331A',
-          muse: '#24331A',
+          violet: '#271D45',
           ocean: '#173247',
           sunset: '#3B2A18',
           rose: '#4A1028',
@@ -322,14 +326,42 @@ export function PlaybackGlyph({
       size={glyphSize}
       style={opticalOffset(PLAYBACK_GLYPHS[mode], glyphSize)}
       color={
-        color === 'action'
+        tint ??
+        (color === 'action'
           ? actionColor
           : color === 'inverse'
             ? inverseGlyphColor(theme)
-            : textColor
+            : textColor)
       }
     />
   );
+}
+
+/**
+ * The play button in the accent, in the shade the player shows it (seek bar, lit controls): deep in light
+ * mode under a white glyph, bright in dark mode under the accent's own deep shade. Every accent's glyph
+ * reads at 5:1 or more in both modes.
+ */
+function accentPlay(theme: Theme, accent: Accent): { background: string; glyph: string } {
+  const option = ACCENT_OPTIONS.find((item) => item.id === accent) ?? ACCENT_OPTIONS[0];
+  return theme === 'light' ? { background: option.lightText, glyph: '#FFFFFF' } : { background: option.darkText, glyph: option.darkSurface };
+}
+
+/**
+ * The player's play button, as chosen in Settings › Player: in the accent, so it is what stands out,
+ * lifted by a soft drop shadow (not a ring); or neutral, as usePlayButtonColors (Sleeve's neutral is its
+ * own ink). Its glyph goes to PlaybackGlyph's `tint`.
+ */
+export function usePlayerPlayButton(): { background: string; glyph: string; shadow: string } {
+  const { theme, accent } = useContext(ThemeContext);
+  const { playButton } = usePreferences();
+  if (playButton === 'neutral') {
+    return { background: theme === 'light' ? '#202719' : '#F5F5F7', glyph: inverseGlyphColor(theme), shadow: '0px 5px 10px rgba(0, 0, 0, 0.18)' };
+  }
+  const { background, glyph } = accentPlay(theme, accent);
+  // The accent's own shadow on a light page; on a dark one a coloured shadow would glow, so it is a deeper black.
+  const shadow = theme === 'light' ? `0px 6px 16px ${background}59` : '0px 6px 16px rgba(0, 0, 0, 0.55)';
+  return { background, glyph, shadow };
 }
 
 function inverseGlyphColor(theme: 'light' | 'dark'): string {
@@ -337,13 +369,14 @@ function inverseGlyphColor(theme: 'light' | 'dark'): string {
 }
 
 /**
- * The play button is a neutral, high-contrast circle: near-black in light
- * mode, off-white in dark mode. It reads clearly with every accent color;
- * the accent is carried by the progress bar and active controls instead.
+ * A neutral, high-contrast play button: near-black in light mode, off-white
+ * in dark mode. It reads clearly with every accent color (Search, Home).
+ * The player's own follows Settings › Player › Play button: usePlayerPlayButton.
  */
 export function usePlayButtonColors(): { background: string; glyph: string } {
   const { theme } = useContext(ThemeContext);
   return {
+    // As usePlayerPlayButton's neutral.
     background: theme === 'light' ? '#202719' : '#F5F5F7',
     glyph: inverseGlyphColor(theme),
   };

@@ -1,12 +1,24 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, Linking, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
+import { ActivityIndicator, Image, Linking, Modal, ScrollView, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { Pressable } from './Pressable';
-import Animated from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  FadeInRight,
+  ZoomIn,
+  useAnimatedReaction,
+  useAnimatedRef,
+  useAnimatedScrollHandler,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { AppIconMark } from './AppIconSheet';
 import { APP_VERSION } from './Brand';
+import { Segmented } from './SettingsList';
 import { Sheet } from './Sheet';
 import { showToast } from './Toast';
 import {
@@ -17,9 +29,11 @@ import {
   downloadUpdate,
   installUpdate,
 } from '../../modules/muse-audio-metadata/files';
-import { POP_IN, PUSH_IN } from '../motion/motion';
-import { usePreferences } from '../settings/preferences';
-import { checkForUpdate, fetchReleaseNotes, isNewer, shortVersion, type UpdateCheck } from '../settings/updates';
+import { EASE_OUT, POP_IN, PUSH_IN } from '../motion/motion';
+import { getPlaybackController } from '../playback/PlaybackController';
+import { PLAYER_SKINS, Page, SEEK_BARS, SKIN_SAMPLE, SkinPreview, skinLabel } from '../player/PlayerSkinSheet';
+import { SKIN_SEEK_BAR, setPreference, usePreferences, useSeekBar, type PlayerSkin, type SeekBar } from '../settings/preferences';
+import { checkForUpdate, fetchReleaseNotes, isNewer, releaseImage, shortVersion, type UpdateCheck } from '../settings/updates';
 import {
   SNOOZE_CHOICES,
   changeUpdatePrompt,
@@ -28,7 +42,9 @@ import {
   isSnoozed,
   updatePromptReady,
 } from '../settings/updatePrompt';
+import type { MusicTrack } from '../types';
 import { formatBytes } from '../utils/format';
+import { hapticSelection } from '../utils/haptics';
 import { useAppStyles } from '../theme/styles';
 
 export type AvailableUpdate = Extract<UpdateCheck, { status: 'available' }>;
@@ -52,22 +68,41 @@ export const DEMO_UPDATE: AvailableUpdate = {
   apkName: 'Muse-next.apk',
   apkSize: 16_000_000,
   apkSha256: null,
+  // Muse 1.6's notes, as on its GitHub release.
   notes: [
     '## New',
-    "- APE, WavPack, DSD and AIFF play, with Muse's own decoders",
-    '- Hi-Res and bit-perfect output to USB DACs',
-    '- A Folders tab in Library, with play, queue, exclude and delete',
-    "- Home screen widgets: now playing and today's listening",
-    '- Updates download inside Muse',
+    '- Three new player designs: Lens, Sleeve and Instrument',
+    "- A Waveform seek bar that shows each song's real shape, under a magnifying lens",
+    '- Pick the seek bar for each design: Wave, Straight or Waveform',
+    '- The play button in your accent colour, or a neutral one',
+    '- Violet joins the accents, in place of Muse Green',
     '## Better',
-    '- WAV and AIFF show their real titles, artists and covers',
-    '- Cover search finds the right album more often',
-    '- Home sections sit in clearer groups',
+    '- The design picker shows big previews you can swipe through',
+    '- Song rows show your favourites, the length on the right, and a clear playing row',
+    '- Up Next opens faster, right at the song that is playing',
+    '- Long titles scroll more gently',
+    '- Smoother scrolling: the glass dock and tabs draw much less each frame',
+    '- Lighter on the battery while music plays',
+    '- Search answers faster',
+    '- Saved covers stay under 300 MB',
     '## Fixed',
-    '- The Library sort button stays on screen',
+    '- A saved Light theme no longer turns Dark when AMOLED black is on',
+    '- The Library title no longer freezes after a quick scroll',
   ].join('\n'),
   publishedAt: new Date().toISOString(),
 };
+
+/** The same notes as What's new after updating to this app's own version (Settings › Preview What's new). */
+export const DEMO_WHATS_NEW: AvailableUpdate = { ...DEMO_UPDATE, version: APP_VERSION };
+
+/** Player designs new in a version: its What's new leads with them (tagged NEW), to try and use. */
+const NEW_SKINS: Record<string, PlayerSkin[]> = { '1.6': ['lens', 'sleeve', 'instrument'] };
+
+/** What's new: the designs glide in from the right as the sheet rises. */
+const GLIDE_IN = FadeInRight.duration(620).delay(140).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateX: 120 }] });
+/** Try it: the design grows to near full size, and its controls rise under it. */
+const GROW_IN = ZoomIn.duration(420).easing(EASE_OUT).withInitialValues({ transform: [{ scale: 0.72 }] });
+const RISE_IN = FadeInDown.duration(320).delay(120).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateY: 12 }] });
 
 /** This version's notes, shown once after updating. */
 const installedRelease = (notes: string): AvailableUpdate => ({
@@ -102,7 +137,8 @@ function noteGroups(notes: string): Group[] {
   const groups: Group[] = [];
   for (const raw of notes.split('\n')) {
     const line = raw.trim();
-    if (!line || line === '…') {
+    // The picture line shows in the window, not as a change.
+    if (!line || line === '…' || releaseImage(line)) {
       continue;
     }
     if (line.startsWith('#')) {
@@ -137,7 +173,7 @@ function snooze(days: number | null, save: boolean) {
 /** Changes shown before "See all". */
 const NOTES_PREVIEW = 4;
 
-/** The changes, grouped under New / Better / Fixed, first few then "See all". */
+/** The changes, grouped under New / Better / Fixed, first few then "See all". The caller scrolls it. */
 function ChangeList({ notes }: { notes: string }) {
   const styles = useAppStyles();
   const [isOpen, setIsOpen] = useState(false);
@@ -154,7 +190,7 @@ function ChangeList({ notes }: { notes: string }) {
     return null;
   }
   return (
-    <ScrollView style={styles.updateList} contentContainerStyle={styles.updateListContent} nestedScrollEnabled>
+    <View style={styles.updateListContent}>
       {shown.map((group, groupIndex) => (
         <View key={groupIndex}>
           {group.title ? (
@@ -187,7 +223,262 @@ function ChangeList({ notes }: { notes: string }) {
           <Ionicons accessible={false} name={isOpen ? 'chevron-up' : 'chevron-down'} size={16} style={styles.updateMoreGlyph} />
         </Pressable>
       )}
-    </ScrollView>
+    </View>
+  );
+}
+
+/** NEW or IN USE, on a design and beside its name. */
+function SkinTag({ label, style }: { label: 'NEW' | 'IN USE'; style?: StyleProp<ViewStyle> }) {
+  const styles = useAppStyles();
+  const isNew = label === 'NEW';
+  // IN USE is the page turned around: text colour behind, page colour for the words.
+  return (
+    <View style={[styles.updateTag, isNew ? styles.updateTagNew : { backgroundColor: String(styles.updateChangeText.color) }, style]}>
+      <Text style={[styles.updateTagText, isNew ? styles.updateTagNewText : { color: String(styles.screen.backgroundColor) }]}>{label}</Text>
+    </View>
+  );
+}
+
+/**
+ * What's new when this version brings player designs: the window shows each
+ * design with the song playing, the new ones first. Swipe, Try it near full
+ * size, then Use one or keep yours. The changes follow under the window.
+ */
+function Showroom({ version, notes, newSkins, onClose }: { version: string; notes: string; newSkins: PlayerSkin[]; onClose: () => void }) {
+  const styles = useAppStyles();
+  const { appIcon, playerSkin: current, seekBars } = usePreferences();
+  const { width: screenWidth } = useWindowDimensions();
+  // Read once: the window never follows playback.
+  const [track] = useState(() => getPlaybackController().getSnapshot().currentTrack ?? SKIN_SAMPLE);
+  const order = [...newSkins, ...PLAYER_SKINS.map((skin) => skin.id)];
+  const skins = [...PLAYER_SKINS].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  const [index, setIndex] = useState(0);
+  const [chosen, setChosen] = useState<PlayerSkin | null>(null);
+  const [isTrying, setIsTrying] = useState(false);
+  // Neighbours draw first, so the sheet rises without drawing seven players; the rest just after.
+  const [allDrawn, setAllDrawn] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setAllDrawn(true), 400);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // The design in the middle takes about half the window; its neighbours peek in at the sides.
+  const windowWidth = screenWidth - 2 * (Number(styles.sleepTimerSheet.paddingHorizontal) || 0) - 2;
+  const previewWidth = Math.round(windowWidth * 0.54);
+  const pageWidth = previewWidth + 14;
+  const last = skins.length - 1;
+  const pager = useAnimatedRef<Animated.ScrollView>();
+  const offset = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      offset.set(event.contentOffset.x);
+    },
+  });
+  useAnimatedReaction(
+    () => Math.round(offset.get() / pageWidth),
+    (page, previous) => {
+      if (previous !== null && page !== previous) {
+        scheduleOnRN(setIndex, Math.min(last, Math.max(0, page)));
+      }
+    },
+  );
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const listY = useRef(0);
+
+  const skin = skins[index];
+  const tagOf = (id: PlayerSkin) => (id === current ? 'IN USE' : newSkins.includes(id) ? 'NEW' : null);
+  const tag = tagOf(skin.id);
+  const total = noteGroups(notes).reduce((sum, group) => sum + group.items.length, 0);
+  // As the skin picker does it; `bar` is the seek bar picked in Try it.
+  const use = (id: PlayerSkin, bar: SeekBar | null) => {
+    const savedBar = seekBars[id] ?? SKIN_SEEK_BAR[id];
+    if (id !== current || (bar !== null && bar !== savedBar)) {
+      hapticSelection();
+      if (bar !== null && bar !== savedBar) {
+        setPreference('seekBars', { ...seekBars, [id]: bar });
+      }
+      if (id !== current) {
+        setPreference('playerSkin', id);
+      }
+      setChosen(id);
+    }
+    setIsTrying(false);
+  };
+
+  return (
+    <>
+      <ScrollView ref={scroll} style={styles.flexSpacer} showsVerticalScrollIndicator={false}>
+        <View style={styles.updateWindow}>
+          <View style={styles.updateWindowHead}>
+            <View style={styles.updateWindowId}>
+              <AppIconMark id={appIcon} size={44} />
+              <View style={styles.flexSpacer}>
+                <Text style={styles.updateHeroEyebrow}>UPDATED</Text>
+                <Text accessibilityRole="header" numberOfLines={1} style={styles.updateWindowTitle}>
+                  Muse {version}
+                </Text>
+              </View>
+              {total > 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint="Goes to the list of changes"
+                  onPress={() => scroll.current?.scrollTo({ y: listY.current - 8, animated: true })}
+                  style={styles.updateCount}
+                >
+                  <Text style={styles.updateFactText}>{total} changes</Text>
+                  <Ionicons accessible={false} name="chevron-down" size={15} style={styles.updateFactGlyph} />
+                </Pressable>
+              )}
+            </View>
+            <Text style={styles.updateWindowLead}>Thanks for updating. Try the new designs.</Text>
+          </View>
+
+          <Animated.View entering={GLIDE_IN} style={styles.updateRail}>
+            <Animated.ScrollView
+              ref={pager}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={pageWidth}
+              decelerationRate="fast"
+              onScroll={onScroll}
+              contentContainerStyle={{ paddingHorizontal: (windowWidth - pageWidth) / 2 }}
+              accessibilityLabel="Player designs, swipe to browse"
+            >
+              {skins.map((item, page) => {
+                const itemTag = tagOf(item.id);
+                return (
+                  <Page
+                    key={item.id}
+                    page={page}
+                    offset={offset}
+                    pageWidth={pageWidth}
+                    label={itemTag ? `${item.label}, ${itemTag.toLowerCase()}` : item.label}
+                    onPress={page === index ? undefined : () => pager.current?.scrollTo({ x: page * pageWidth, animated: true })}
+                  >
+                    {(allDrawn || Math.abs(page - index) <= 1) && (
+                      <>
+                        <SkinPreview skin={item.id} track={track} tint={null} previewWidth={previewWidth} />
+                        {itemTag && <SkinTag label={itemTag} style={styles.updateLookTag} />}
+                      </>
+                    )}
+                  </Page>
+                );
+              })}
+            </Animated.ScrollView>
+          </Animated.View>
+
+          <Animated.View key={`${skin.id}:${chosen === skin.id}`} entering={FadeIn.duration(200)} style={styles.updateCaption}>
+            <View style={styles.updateCaptionRow}>
+              {chosen === skin.id ? (
+                <>
+                  <View style={styles.updateOkMark}>
+                    <Ionicons accessible={false} name="checkmark" size={18} style={styles.updateGoGlyph} />
+                  </View>
+                  <Text style={styles.updateCaptionName}>Now using {skin.label}</Text>
+                </>
+              ) : (
+                <>
+                  <View style={[styles.playerSkinNameRow, styles.flexSpacer]}>
+                    <Text numberOfLines={1} style={styles.updateCaptionName}>
+                      {skin.label}
+                    </Text>
+                    {tag && <SkinTag label={tag} />}
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Try ${skin.label} full size`}
+                    onPress={() => setIsTrying(true)}
+                    style={styles.updateTry}
+                  >
+                    <Ionicons accessible={false} name="expand" size={17} style={styles.updateTextGlyph} />
+                    <Text style={styles.updateTryText}>Try it</Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+            <Text numberOfLines={2} style={styles.updateCaptionHint}>
+              {chosen === skin.id ? 'Change any time in Settings › Player' : skin.hint}
+            </Text>
+          </Animated.View>
+        </View>
+
+        <View
+          onLayout={(event) => {
+            listY.current = event.nativeEvent.layout.y;
+          }}
+          style={styles.updateList}
+        >
+          <ChangeList notes={notes} />
+        </View>
+      </ScrollView>
+
+      <View style={styles.updateFoot}>
+        {skin.id === current ? (
+          <Pressable accessibilityRole="button" onPress={onClose} style={styles.primaryButton}>
+            <Text style={styles.primaryButtonLabel}>{chosen ? 'Done' : `Keep ${skin.label}`}</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.confirmActions}>
+            <Pressable accessibilityRole="button" onPress={onClose} style={[styles.confirmButton, styles.confirmSecondary]}>
+              <Text style={styles.confirmSecondaryText}>Keep {skinLabel(current)}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => use(skin.id, null)} style={[styles.confirmButton, styles.primaryButton, styles.updateUse]}>
+              <Text style={styles.primaryButtonLabel}>Use {skin.label}</Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+
+      <Modal visible={isTrying} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setIsTrying(false)}>
+        <FittingRoom skin={skin} track={track} current={current} onBack={() => setIsTrying(false)} onUse={(bar) => use(skin.id, bar)} />
+      </Modal>
+    </>
+  );
+}
+
+/** Try it: the design near full size over everything, its seek bar to pick, then Use (or Save, or Keep) as the skin picker says it. */
+function FittingRoom({
+  skin,
+  track,
+  current,
+  onBack,
+  onUse,
+}: {
+  skin: { id: PlayerSkin; label: string };
+  track: MusicTrack;
+  current: PlayerSkin;
+  onBack: () => void;
+  onUse: (bar: SeekBar) => void;
+}) {
+  const styles = useAppStyles();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const savedBar = useSeekBar(skin.id);
+  const [bar, setBar] = useState(savedBar);
+  // The stage's height once laid out: the design fills it at the phone's shape.
+  const [room, setRoom] = useState(0);
+  return (
+    <View style={[styles.updateFit, { paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom, 20) }]}>
+      <View style={styles.updateFitStage} onLayout={(event) => setRoom(event.nativeEvent.layout.height)}>
+        {room > 0 && (
+          <Animated.View entering={GROW_IN}>
+            <SkinPreview skin={skin.id} track={track} tint={null} previewWidth={Math.round(room * (width / height))} seekBar={bar} />
+          </Animated.View>
+        )}
+      </View>
+      <Animated.View entering={RISE_IN} style={styles.updateFitControls}>
+        <Text style={styles.updateFitLabel}>Seek bar</Text>
+        <Segmented label={`Seek bar in ${skin.label}`} options={SEEK_BARS} value={bar} onChange={setBar} />
+        <View style={styles.confirmActions}>
+          <Pressable accessibilityRole="button" onPress={onBack} style={[styles.confirmButton, styles.confirmSecondary]}>
+            <Text style={styles.confirmSecondaryText}>Back</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => onUse(bar)} style={[styles.confirmButton, styles.primaryButton, styles.updateUse]}>
+            <Text style={styles.primaryButtonLabel}>{skin.id !== current ? `Use ${skin.label}` : bar !== savedBar ? 'Save' : `Keep ${skin.label}`}</Text>
+          </Pressable>
+        </View>
+      </Animated.View>
+    </View>
   );
 }
 
@@ -224,12 +515,14 @@ function Steps({ at }: { at: number }) {
 
 /**
  * The update sheet, for Check for updates, the daily check and What's new
- * after updating: an accent header with the version, size and date, the
- * changes in groups, then Update. Update downloads the APK inside Muse (the
- * button fills as it goes), checks it against GitHub's fingerprint and opens
- * Android's install prompt. From the daily check, Later opens "Remind me"
- * (tomorrow, a week, two weeks, a month or never). `demo` (Expo Go) plays a
- * pretend download and saves nothing; `installed` thanks and shows Done.
+ * after updating: an accent window with the version, size, date and the
+ * release's picture (when the notes carry one), the changes in groups, then
+ * Update. Update downloads the APK inside Muse (the button fills as it goes),
+ * checks it against GitHub's fingerprint and opens Android's install prompt.
+ * From the daily check, Later opens "Remind me" (tomorrow, a week, two weeks,
+ * a month or never). `demo` (Expo Go) plays a pretend download and saves
+ * nothing; `installed` thanks and shows Done, and when this version brings
+ * player designs the window holds them instead (only the new app has them).
  */
 export function UpdatePopup({
   update,
@@ -253,6 +546,8 @@ export function UpdatePopup({
   const [barWidth, setBarWidth] = useState(0);
   // When "Remind me" opened, for its "Until 19 Nov" dates.
   const [laterAt, setLaterAt] = useState(0);
+  // A picture that would not load leaves no empty box behind.
+  const [failedImage, setFailedImage] = useState<string | null>(null);
   // The last update stays drawn while the sheet fades away; each opening starts fresh.
   const [shown, setShown] = useState(update);
   const [lastProp, setLastProp] = useState<AvailableUpdate | null>(null);
@@ -306,6 +601,16 @@ export function UpdatePopup({
     stopDemo();
     onClose();
   };
+  const newSkins = installed ? (NEW_SKINS[version] ?? []) : [];
+  if (newSkins.length > 0) {
+    return (
+      // The window scrolls with the changes, so only the handle drags here.
+      <Sheet visible={update !== null} tall eyebrow="UPDATED" title={`Muse ${version}`} onClose={close} header={<View />}>
+        <Showroom version={version} notes={shown.notes} newSkins={newSkins} onClose={close} />
+      </Sheet>
+    );
+  }
+  const image = releaseImage(shown.notes);
   const turn = (next: 'main' | 'later') => {
     if (next === 'later') {
       setLaterAt(Date.now());
@@ -429,6 +734,16 @@ export function UpdatePopup({
             </View>
           ))}
         </View>
+        {image && image.uri !== failedImage && (
+          <Image
+            accessibilityRole="image"
+            accessibilityLabel={image.label}
+            source={{ uri: image.uri }}
+            resizeMode="cover"
+            onError={() => setFailedImage(image.uri)}
+            style={styles.updateImage}
+          />
+        )}
       </Animated.View>
     );
 
@@ -535,16 +850,18 @@ export function UpdatePopup({
       </Pressable>
     );
   } else {
+    // No APK in the release (or no installer here): start() opens the release page instead.
+    const inApp = demo || (canInstallUpdates && Boolean(shown.apkUrl));
     action = (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={shown.apkSize ? `Update, ${formatBytes(shown.apkSize)}` : 'Update'}
+        accessibilityLabel={inApp && shown.apkSize ? `Update, ${formatBytes(shown.apkSize)}` : undefined}
         onPress={() => void start()}
         style={[styles.primaryButton, styles.updateGo]}
       >
-        <Ionicons accessible={false} name="arrow-down" size={18} style={styles.updateGoGlyph} />
-        <Text style={styles.primaryButtonLabel}>Update</Text>
-        {shown.apkSize ? <Text style={[styles.primaryButtonLabel, styles.updateGoSize]}>· {formatBytes(shown.apkSize)}</Text> : null}
+        <Ionicons accessible={false} name={inApp ? 'arrow-down' : 'logo-github'} size={18} style={styles.updateGoGlyph} />
+        <Text style={styles.primaryButtonLabel}>{inApp ? 'Update' : 'Update on GitHub'}</Text>
+        {inApp && shown.apkSize ? <Text style={[styles.primaryButtonLabel, styles.updateGoSize]}>· {formatBytes(shown.apkSize)}</Text> : null}
       </Pressable>
     );
   }
@@ -598,7 +915,11 @@ export function UpdatePopup({
       header={header}
     >
       <Animated.View entering={hasTurned ? POP_IN : undefined} style={styles.updateBody}>
-        {shown.notes ? <ChangeList key={shown.version} notes={shown.notes} /> : null}
+        {shown.notes ? (
+          <ScrollView style={styles.updateList} nestedScrollEnabled>
+            <ChangeList key={shown.version} notes={shown.notes} />
+          </ScrollView>
+        ) : null}
         <View style={styles.updateFoot}>
           {stage.kind === 'failed' && (
             <View style={styles.updateError} accessibilityRole="alert">
