@@ -119,7 +119,8 @@ export async function fetchReleaseNotes(version: string): Promise<string | null>
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   try {
-    const response = await fetch(`${RELEASE_BY_TAG}v${version}`, {
+    // Releases are tagged short ("v1.7" for 1.7.0), as shortVersion shows them.
+    const response = await fetch(`${RELEASE_BY_TAG}v${shortVersion(version)}`, {
       headers: { Accept: 'application/vnd.github+json' },
       signal: controller.signal,
     });

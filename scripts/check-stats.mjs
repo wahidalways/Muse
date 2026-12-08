@@ -594,8 +594,15 @@ console.log('queue order checks passed');
       throw new TypeError('offline');
     };
     assert.equal(await fetchReleaseNotes('9.9.0'), null, 'offline: try again');
-    globalThis.fetch = async () => new Response(JSON.stringify({ body: '- Faster\n\n**Install:** get the APK' }), { status: 200 });
+    let asked = '';
+    globalThis.fetch = async (url) => {
+      asked = String(url);
+      return new Response(JSON.stringify({ body: '- Faster\n\n**Install:** get the APK' }), { status: 200 });
+    };
     assert.equal(await fetchReleaseNotes('9.9.0'), '• Faster', 'notes without the install line');
+    assert.ok(asked.endsWith('/releases/tags/v9.9'), 'releases are tagged short: v9.9 for 9.9.0');
+    await fetchReleaseNotes('1.0.1');
+    assert.ok(asked.endsWith('/releases/tags/v1.0.1'), 'a real patch number stays in the tag');
   } finally {
     globalThis.fetch = realFetch;
   }
