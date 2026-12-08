@@ -127,7 +127,8 @@ export function PlaceholderBody({
                   <ControlIcon name="repeat" size={18} tone={repeatMode !== 'none' ? 'accent' : 'muted'} showOne={repeatMode === 'single'} />
                 </Pressable>
               </View>
-              {showVolume && <VolumeSlider active={isOpen} />}
+              {/* A real skin passes useVolumeBar(its id). */}
+              {showVolume && <VolumeSlider active={isOpen} look="line" />}
             </Animated.View>
           </View>
         </GestureDetector>

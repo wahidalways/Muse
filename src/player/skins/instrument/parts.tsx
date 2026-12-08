@@ -7,7 +7,53 @@ import { usePlaybackProgress } from '../../../playback/usePlayback';
 import { useFillStyle, useSmoothProgress } from '../../progress';
 import { formatTrackDuration } from '../../../utils/format';
 import { hapticImpact } from '../../../utils/haptics';
+import type { VolumeBar } from '../../../settings/preferences';
+import { FaderRail, LampRow, Speaker, speakerLevel, WithVolume, type VolumeControl } from '../../volumeControl';
 import type { Kit } from './kit';
+
+/** Instrument's own volume looks: Bar is a fader, Lamps a lamp ladder (Line is the shared one, in its colours). */
+export const InstrumentVolume = memo(function InstrumentVolume({ kit, look, active, still }: { kit: Kit; look: Exclude<VolumeBar, 'line'>; active: boolean; still?: number }) {
+  return (
+    <WithVolume active={active} still={still}>
+      {(control) => (look === 'bar' ? <Fader kit={kit} control={control} /> : <LampLadder kit={kit} control={control} />)}
+    </WithVolume>
+  );
+});
+
+/**
+ * Bar: a fader. The slot is sunk like the key tray, the level a thin line lit in the accent, and a key cap rides
+ * it; under a finger the cap presses in and its index lights. A tick every 10%, the number in a small well.
+ */
+function Fader({ kit, control }: { kit: Kit; control: VolumeControl }) {
+  const { s } = kit;
+  return (
+    <View style={s.volume}>
+      <Text style={[s.volumeUnit, s.faderSide]}>VOL</Text>
+      <FaderRail
+        control={control}
+        look={{ slot: s.faderSlot, level: s.faderLevel, tick: s.faderTick, tickLong: s.faderTickLong, cap: s.faderCap, index: s.faderIndex, indexLit: s.faderIndexLit }}
+      />
+      <View style={s.faderCell}>
+        <Text style={s.wellNum}>{control.percent}</Text>
+      </View>
+    </View>
+  );
+}
+
+function LampLadder({ kit, control }: { kit: Kit; control: VolumeControl }) {
+  const { s } = kit;
+  const { percent } = control;
+  return (
+    <View style={[s.volume, s.volumeWell]}>
+      <Speaker level={speakerLevel(percent)} size={18} color={String(s.ladderUnit.color)} />
+      <LampRow control={control} lamp={s.ladderLamp} lit={s.ladderLampLit} />
+      <View style={s.volumeReadout}>
+        <Text style={s.ladderUnit}>VOL</Text>
+        <Text style={s.ladderNum}>{percent}</Text>
+      </View>
+    </View>
+  );
+}
 
 /** An indicator lamp: unlit, lit, or (in a well) the bright shade. */
 export function Lamp({ kit, style }: { kit: Kit; style?: StyleProp<ViewStyle> }) {

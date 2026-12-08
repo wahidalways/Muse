@@ -13,6 +13,12 @@ import { CloseIcon } from './icons';
 
 /** The sheet runs this far below the screen, so stretching it up never shows a gap under it. */
 const SKIRT = 48;
+/**
+ * All four corners are rounded alike, the bottom two hidden below the skirt: Android clips an all-equal shape on
+ * the GPU, but re-cut the top-only one on the CPU (and uploaded it again) every frame anything in the sheet moved.
+ */
+const CORNER = 26;
+const HIDDEN = SKIRT + CORNER;
 
 type SheetProps = {
   visible: boolean;
@@ -60,7 +66,7 @@ function SheetPanel({ visible, eyebrow, title, onClose, children, tall = false, 
   const bottomPadding = Math.max(insets.bottom, 20);
   // Modals do not resize for the keyboard, so a name field would sit under it.
   // The skirt is padding too, so the content still lands right on the keyboard.
-  const keyboardLift = useKeyboardLift(sheetRef, visible, bottomPadding + SKIRT);
+  const keyboardLift = useKeyboardLift(sheetRef, visible, bottomPadding + HIDDEN);
 
   const dragY = useSharedValue(0);
   const sheetHeight = useSharedValue(0);
@@ -125,8 +131,13 @@ function SheetPanel({ visible, eyebrow, title, onClose, children, tall = false, 
           onLayout={(event) => sheetHeight.set(event.nativeEvent.layout.height)}
           style={[
             styles.sleepTimerSheet,
-            { paddingBottom: bottomPadding + SKIRT, maxHeight: height * 0.88 + SKIRT, marginBottom: keyboardLift - SKIRT },
-            tall && { height: height * 0.88 + SKIRT },
+            {
+              borderRadius: CORNER,
+              paddingBottom: bottomPadding + HIDDEN,
+              maxHeight: height * 0.88 + HIDDEN,
+              marginBottom: keyboardLift - HIDDEN,
+            },
+            tall && { height: height * 0.88 + HIDDEN },
           ]}
         >
           <GestureDetector gesture={drag}>

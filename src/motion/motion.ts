@@ -96,12 +96,14 @@ export function clamp(value: number, min: number, max: number): number {
 export const PUSH_IN = FadeInRight.springify().duration(420).dampingRatio(0.86);
 /** The page underneath, coming back after a pop: in from the left, on the same spring. */
 export const POP_IN = FadeInLeft.springify().duration(420).dampingRatio(0.86);
+/** How long a sheet takes to rise. */
+export const SHEET_RISE_MS = 340;
 /**
  * A bottom sheet rising on the iOS sheet curve; its backdrop fades. It moves
  * by transform, not SlideInDown's layout position: an Android modal re-lays
  * out just after it opens, and a layout slide snaps when that happens.
  */
-export const SHEET_IN = FadeInDown.duration(340)
+export const SHEET_IN = FadeInDown.duration(SHEET_RISE_MS)
   .easing(EASE_SHEET)
   .withInitialValues({ opacity: 1, transform: [{ translateY: Dimensions.get('window').height }] });
 

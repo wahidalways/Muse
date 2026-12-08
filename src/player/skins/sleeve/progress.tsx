@@ -19,6 +19,7 @@ import { formatTrackDuration } from '../../../utils/format';
 import { useFirstLayout } from '../../../utils/useFirstLayout';
 import { PLAYER_SEEK, useRememberedSize } from '../../../utils/useRememberedSize';
 import { progressRatio } from '../../progress';
+import { VolumeTouch, WithVolume, type VolumeControl, type VolumeTone } from '../../volumeControl';
 import { withAlpha } from './edition';
 import { TYPE } from './fonts';
 
@@ -346,6 +347,52 @@ function Times({ fallbackDuration, scrubSeconds, live, ink }: { fallbackDuration
   );
 }
 
+/** Every 10%, with the ends and the middle drawn longer. */
+const VOLUME_TICKS = Array.from({ length: 11 }, (_, index) => index % 5 === 0);
+const MARK = 11;
+
+/**
+ * Volume as a printed rule, the seek ruler's sibling: a hairline with a tick every 10%, the ink drawn up to a
+ * square marker (the play key's shape), and "VOL 62" in the stamp type. Grows a little under a finger.
+ */
+export const SleeveVolume = memo(function SleeveVolume({ active, ink, still }: { active: boolean; ink: string; still?: number }) {
+  return (
+    <WithVolume active={active} still={still}>
+      {(control) => <SleeveRule control={control} ink={ink} />}
+    </WithVolume>
+  );
+});
+
+/** Bar (and Line's number) in the sleeve's print: the ink on its board. */
+export const sleeveVolumeTone = (ink: string, board: string): VolumeTone => ({ fill: ink, track: withAlpha(ink, 0.18), muted: withAlpha(ink, 0.72), onFill: board });
+
+function SleeveRule({ control, ink }: { control: VolumeControl; ink: string }) {
+  const { volume, held, width, percent } = control;
+  const inkStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (volume.get() - 1) * width.get() }] }));
+  const markStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: volume.get() * width.get() - MARK / 2 }, { scale: 1 + 0.35 * held.get() }],
+  }));
+  const faint = withAlpha(ink, 0.4);
+  return (
+    <View style={styles.volume}>
+      <Text style={[styles.volumeKey, { color: ink }]}>VOL</Text>
+      <VolumeTouch control={control} style={styles.volumeRule}>
+        <View style={[styles.volumeHairline, { backgroundColor: withAlpha(ink, 0.55) }]} />
+        <View style={styles.volumeTicks}>
+          {VOLUME_TICKS.map((long, index) => (
+            <View key={index} style={[styles.volumeTick, long && styles.volumeTickLong, { backgroundColor: faint }]} />
+          ))}
+        </View>
+        <View style={styles.volumeInk}>
+          <Animated.View style={[styles.fill, { backgroundColor: ink }, inkStyle]} />
+        </View>
+        <Animated.View pointerEvents="none" style={[styles.volumeMark, { backgroundColor: ink }, markStyle]} />
+      </VolumeTouch>
+      <Text style={[styles.volumeValue, { color: ink }]}>{percent}</Text>
+    </View>
+  );
+}
+
 const KNOB = 3;
 
 const styles = StyleSheet.create({
@@ -405,6 +452,68 @@ const styles = StyleSheet.create({
     fontFamily: TYPE.sans,
     fontSize: 12.5,
     lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  // 40 tall with its margin: the room FullPlayer keeps for it.
+  volume: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    height: 24,
+    marginTop: 16,
+  },
+  volumeKey: {
+    fontFamily: TYPE.stamp,
+    fontSize: 11,
+    letterSpacing: 1.4,
+  },
+  volumeRule: {
+    flex: 1,
+    height: 24,
+  },
+  volumeHairline: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 10,
+    height: 1,
+  },
+  volumeTicks: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 13,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  volumeTick: {
+    width: 1,
+    height: 4,
+  },
+  volumeTickLong: {
+    height: 7,
+  },
+  volumeInk: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 9,
+    height: 3,
+    overflow: 'hidden',
+  },
+  volumeMark: {
+    position: 'absolute',
+    left: 0,
+    top: 5,
+    width: MARK,
+    height: MARK,
+    borderRadius: 2.5,
+  },
+  volumeValue: {
+    fontFamily: TYPE.stamp,
+    fontSize: 15,
+    minWidth: 30,
+    textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
 });

@@ -4,7 +4,7 @@ import { formatPlayCount } from '../../../utils/format';
 import type { AudioSummary } from '../types';
 import { readoutFields } from './fields';
 import type { Kit } from './kit';
-import { Lamp, Roll } from './parts';
+import { Roll } from './parts';
 
 /** Shown, unlit, for a value the file has but that was not read. */
 const NO_READING = '–';
@@ -12,9 +12,10 @@ const NO_READING = '–';
 const MONO_ADVANCE = 0.65;
 
 /**
- * The smoked-glass column beside the cover, like a DAC's front panel: format
- * with its Lossless / Hi-Res lamp, then rate, bit depth and plays. Each value
- * ticks over (top to bottom, 60 ms apart) when the song changes. Tap: Song info.
+ * The smoked-glass column beside the cover, like a DAC's front panel: the
+ * format (in the red seal on a Lossless or Hi-Res file), then rate, bit depth
+ * and plays. Each value ticks over (top to bottom, 60 ms apart) when the song
+ * changes. Tap: Song info. With nothing to show it stays, unlit.
  */
 export function Readout({
   kit,
@@ -50,6 +51,9 @@ export function Readout({
     .filter(Boolean)
     .join('. ');
   const cell = (index: number) => [s.cell, index > 0 && s.cellRule];
+  if (!audio && playCount === null) {
+    return <View style={s.readout} />;
+  }
   return (
     <Pressable
       accessibilityRole="button"
@@ -62,22 +66,21 @@ export function Readout({
       {audio && fields && (
         <>
           <View style={cell(0)}>
-            <Roll
-              text={format}
-              height={18}
-              animate={animate}
-              style={[s.fmt, format.length > 5 ? { fontSize: 11 } : format.length > 4 && { fontSize: 13 }]}
-            />
-            <View style={s.quality}>
-              <Lamp kit={kit} style={audio.quality ? s.lampWell : s.hidden} />
+            {audio.quality ? (
+              <View style={s.seal}>
+                <Roll text={format} height={17} animate={animate} style={[s.sealFormat, format.length > 5 ? { fontSize: 10 } : format.length > 4 && { fontSize: 12 }]} />
+                <View style={s.sealFill}>
+                  <Roll text={audio.quality.toUpperCase()} height={14} delay={60} animate={animate} style={s.sealQuality} />
+                </View>
+              </View>
+            ) : (
               <Roll
-                text={audio.quality ?? ''}
-                height={14}
-                delay={60}
+                text={format}
+                height={18}
                 animate={animate}
-                style={[s.qualityText, audio.quality === 'Hi-Res' && { color: kit.p.litWell }]}
+                style={[s.fmt, format.length > 5 ? { fontSize: 11 } : format.length > 4 && { fontSize: 13 }]}
               />
-            </View>
+            )}
           </View>
           <View style={cell(1)}>
             <Roll text={rate} height={22} delay={120} animate={animate} style={reading(rate)} />

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { AlbumArtwork } from '../../../components/AlbumArtwork';
-import type { SeekBar } from '../../../settings/preferences';
+import type { SeekBar, VolumeBar } from '../../../settings/preferences';
 import type { MusicTrack } from '../../../types';
 import type { SongMotion } from '../../SongStage';
 import { formatTrackDuration, summarizeAudio } from '../../../utils/format';
@@ -8,6 +8,7 @@ import { usePlayerPlayButton } from '../../../components/icons';
 import { usePreferences } from '../../../settings/preferences';
 import { PREVIEW_AT } from '../../playerFrame';
 import { StillSlider } from '../../progress';
+import { STILL_VOLUME, VOLUME_ROOM, VolumeSlider, canShowVolumeSlider } from '../../VolumeSlider';
 import { StillSeek, useStillBars } from '../lens/LensSeek';
 import { lensColors } from '../lens/look';
 import type { PlayerBodyProps, SkinModule } from '../types';
@@ -16,6 +17,7 @@ import { COVER_RADIUS, Obi, SleeveBody, coverSize, obiWidth, titleSize } from '.
 import { editionFor, withAlpha } from './edition';
 import { TYPE } from './fonts';
 import { Board, Glyph, useEdition } from './look';
+import { SleeveVolume, sleeveVolumeTone } from './progress';
 
 /** The board behind the whole player: the edition's colour, pulled in afresh with each song. */
 function SleeveBackdrop({
@@ -43,6 +45,7 @@ function SleevePreview({
   width,
   height,
   seekBar,
+  volume,
 }: {
   track: MusicTrack;
   theme: 'light' | 'dark';
@@ -50,6 +53,7 @@ function SleevePreview({
   width: number;
   height: number;
   seekBar: SeekBar;
+  volume: VolumeBar | null;
 }) {
   const bars = useStillBars(track, seekBar === 'waveform');
   const accentPlay = usePlayerPlayButton();
@@ -58,7 +62,7 @@ function SleevePreview({
   const { ink, board } = edition;
   const soft = withAlpha(ink, 0.72);
   const contentWidth = width - 48;
-  const size = coverSize(contentWidth, height - 520);
+  const size = coverSize(contentWidth, height - 520 - (canShowVolumeSlider() ? VOLUME_ROOM : 0));
   const fontSize = titleSize(track.title, contentWidth);
   // The format from the file's extension: all a still picture knows without reading the file.
   const audio = summarizeAudio(null, track.filename);
@@ -90,52 +94,63 @@ function SleevePreview({
         {track.artist || track.folderTitle || 'Unknown artist'}
         {track.album ? <Text style={[styles.album, { color: soft }]}>{`   ${track.album}`}</Text> : null}
       </Text>
-      {seekBar === 'straight' ? (
-        <>
-          <View style={[styles.rule, { backgroundColor: withAlpha(ink, 0.3) }]}>
-            <View style={[styles.played, { backgroundColor: ink }]} />
+      <View style={styles.seekBox}>
+        {seekBar === 'straight' ? (
+          <>
+            <View style={[styles.rule, { backgroundColor: withAlpha(ink, 0.3) }]}>
+              <View style={[styles.played, { backgroundColor: ink }]} />
+            </View>
+            <View style={styles.times}>
+              <Text style={[styles.time, { color: soft }]}>{formatTrackDuration(track.duration * PREVIEW_AT)}</Text>
+              <Text style={[styles.time, { color: soft }]}>{formatTrackDuration(track.duration)}</Text>
+            </View>
+          </>
+        ) : seekBar === 'wave' ? (
+          <View style={styles.seek}>
+            <StillSlider
+              look="wave"
+              ratio={PREVIEW_AT}
+              width={contentWidth}
+              times={[formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)]}
+              tint={{ active: ink, inactive: withAlpha(ink, 0.22), time: soft }}
+              timeStyle={styles.time}
+            />
           </View>
-          <View style={styles.times}>
-            <Text style={[styles.time, { color: soft }]}>{formatTrackDuration(track.duration * PREVIEW_AT)}</Text>
-            <Text style={[styles.time, { color: soft }]}>{formatTrackDuration(track.duration)}</Text>
+        ) : (
+          <View style={styles.seek}>
+            <StillSeek
+              c={{ ...lensColors(theme, ink), text: ink, waveOff: withAlpha(ink, 0.22), muted: soft, lens: board }}
+              ratio={PREVIEW_AT}
+              width={contentWidth}
+              bars={bars}
+              times={[formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)]}
+              timeStyle={[styles.time, { color: soft }]}
+              style={{ marginTop: 0 }}
+            />
           </View>
-        </>
-      ) : seekBar === 'wave' ? (
-        <View style={styles.seek}>
-          <StillSlider
-            look="wave"
-            ratio={PREVIEW_AT}
-            width={contentWidth}
-            times={[formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)]}
-            tint={{ active: ink, inactive: withAlpha(ink, 0.22), time: soft }}
-            timeStyle={styles.time}
-          />
+        )}
+      </View>
+      <View style={styles.middle}>
+        <View style={styles.transport}>
+          <View style={styles.dim}>
+            <Glyph name="shuffle" size={25} color={ink} />
+          </View>
+          <Glyph name="previous" size={31} color={ink} />
+          <View style={[styles.play, { backgroundColor: inAccent ? accentPlay.background : ink }]}>
+            <Glyph name="play" size={30} color={inAccent ? accentPlay.glyph : board} />
+          </View>
+          <Glyph name="next" size={31} color={ink} />
+          <View style={styles.dim}>
+            <Glyph name="repeat" size={25} color={ink} />
+          </View>
         </View>
-      ) : (
-        <View style={styles.seek}>
-          <StillSeek
-            c={{ ...lensColors(theme, ink), text: ink, waveOff: withAlpha(ink, 0.22), muted: soft, lens: board }}
-            ratio={PREVIEW_AT}
-            width={contentWidth}
-            bars={bars}
-            times={[formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)]}
-            timeStyle={[styles.time, { color: soft }]}
-            style={{ marginTop: 0 }}
-          />
-        </View>
-      )}
-      <View style={styles.transport}>
-        <View style={styles.dim}>
-          <Glyph name="shuffle" size={25} color={ink} />
-        </View>
-        <Glyph name="previous" size={31} color={ink} />
-        <View style={[styles.play, { backgroundColor: inAccent ? accentPlay.background : ink }]}>
-          <Glyph name="play" size={30} color={inAccent ? accentPlay.glyph : board} />
-        </View>
-        <Glyph name="next" size={31} color={ink} />
-        <View style={styles.dim}>
-          <Glyph name="repeat" size={25} color={ink} />
-        </View>
+        {volume === 'line' ? (
+          <SleeveVolume active={false} still={STILL_VOLUME} ink={ink} />
+        ) : volume ? (
+          <VolumeSlider active={false} still={STILL_VOLUME} look={volume} tone={sleeveVolumeTone(ink, board)} />
+        ) : canShowVolumeSlider() ? (
+          <View style={{ height: VOLUME_ROOM }} />
+        ) : null}
       </View>
       <View style={styles.bar}>
         {pill('lyrics', 'Lyrics')}
@@ -214,6 +229,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 10,
   },
+  // As the player's: every seek bar in Waveform's height.
+  seekBox: {
+    height: 75,
+  },
   // Wave and Waveform: their line (22 down) on the ruler's (30 down).
   seek: {
     marginTop: 8,
@@ -222,11 +241,14 @@ const styles = StyleSheet.create({
     fontFamily: TYPE.sans,
     fontSize: 12.5,
   },
+  // The buttons and the volume slider below them, centred in the room left.
+  middle: {
+    marginVertical: 'auto',
+  },
   transport: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginVertical: 'auto',
     paddingHorizontal: 12,
   },
   dim: {

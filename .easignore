@@ -74,9 +74,6 @@ coverage/
 # Local design reviews, never committed
 artifacts/
 
-# Nested local repositories
-/Muse Music/
-
 # Installed agent tooling: reinstall from skills-lock.json. Its design mocks stay local.
 /.agents/
 /.github/agents/
@@ -84,6 +81,13 @@ artifacts/
 /.github/prompts/
 /.github/skills/
 /.impeccable/
+
+# Local build and test leftovers: Gradle cache and output from opening a module, phone test results.
+/modules/*/android/.gradle/
+/modules/*/android/build/
+/modules/*/android/local.properties
+__pycache__/
+/scripts/perf/results.jsonl
 
 # ---- EAS upload only (this file replaces .gitignore for `eas build`; keep the lines above in sync) ----
 # Expo Go test songs: release bundles never require them (__DEV__ in MuseApp.tsx).

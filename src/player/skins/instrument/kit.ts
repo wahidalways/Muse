@@ -21,8 +21,9 @@ export const READOUT_WIDTH = 84;
 export const DECK_GAP = 10;
 /** The tape scale: points per second of song. */
 export const PPS = 4;
-/** Lamps inside the smoked-glass wells: always on dark glass, so always the bright fault red. */
-const WELL_FAULT = '#FF7262';
+/** The seal of every skin, in the readout: Muse's Red in its bright shade (the wells are dark glass in both themes). */
+const SEAL_RED = '#FF4D4D';
+const SEAL_INK = '#11130F';
 
 /** Dark: graphite anodised. Light: bead-blasted aluminium. The wells are smoked glass in both. */
 const DARK = {
@@ -98,24 +99,24 @@ function makeKit(theme: Theme, accent: string, litWell: string, play: { backgrou
 
     // The deck: cover window and readout
     deck: { flexDirection: 'row', gap: DECK_GAP, marginTop: 6 },
-    deckAlone: { justifyContent: 'center' },
     cover: { borderRadius: ART_RADIUS, boxShadow: '0px 16px 30px -20px rgba(0, 0, 0, 0.8)' },
     coverWindow: { borderRadius: ART_RADIUS, overflow: 'hidden', backgroundColor: p.well },
     readout: { flex: 1, borderRadius: 8, backgroundColor: p.well, boxShadow: wellShadow, overflow: 'hidden' },
     cell: { flex: 1, minHeight: 0, justifyContent: 'center', gap: 4, paddingHorizontal: 9 },
     cellRule: { borderTopWidth: 1, borderTopColor: p.wellRule },
     fmt: { fontFamily: FONT.format, fontSize: 15, lineHeight: 18, letterSpacing: 0.3, color: p.wellInk },
-    quality: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 14 },
-    qualityText: { fontFamily: FONT.body, fontSize: 11, lineHeight: 14, color: p.wellMuted },
     num: { fontFamily: FONT.mono, fontSize: 21, lineHeight: 22, color: p.wellInk },
     unit: { fontFamily: FONT.legend, fontSize: 10, lineHeight: 12, color: p.wellMuted },
     unitOff: { opacity: 0.35 },
+    // Lossless or Hi-Res: the format in a red outline, the quality on red under it, the column's full width.
+    seal: { borderWidth: 1.5, borderColor: SEAL_RED, borderRadius: 4, overflow: 'hidden' },
+    sealFormat: { fontFamily: FONT.format, fontSize: 14, lineHeight: 17, letterSpacing: 0.3, textAlign: 'center', color: SEAL_RED },
+    sealFill: { backgroundColor: SEAL_RED },
+    sealQuality: { fontFamily: FONT.legend, fontSize: 8.5, lineHeight: 14, letterSpacing: 0.6, textAlign: 'center', color: SEAL_INK },
 
     // Lamps
     lamp: { width: 6, height: 6, borderRadius: 3, backgroundColor: p.faint },
-    lampWell: { backgroundColor: p.litWell },
-    lampFault: { backgroundColor: WELL_FAULT },
-    hidden: { opacity: 0 },
+    lampFault: { backgroundColor: p.fault },
 
     // Title and links
     titles: { marginTop: 20 },
@@ -124,12 +125,19 @@ function makeKit(theme: Theme, accent: string, litWell: string, play: { backgrou
     title: { fontFamily: FONT.title, fontSize: 30, lineHeight: 36, letterSpacing: -0.4, color: p.ink },
     heart: { marginTop: -4, marginRight: HEART_PULL },
     byline: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
+    // A song that won't play: the message in the artist's place, a small key no taller than the line.
+    bylineError: { flex: 1, minWidth: 0, fontFamily: FONT.body, fontSize: 15, lineHeight: 20, color: p.fault },
+    errorSkip: { height: 24, paddingHorizontal: 12, borderRadius: 7, justifyContent: 'center', backgroundColor: p.key, boxShadow: keyShadow },
+    errorSkipText: { fontFamily: FONT.legend, fontSize: 12, lineHeight: 14, color: p.ink },
     artistLink: { flexShrink: 1, maxWidth: '65%', paddingVertical: 2 },
     albumLink: { flex: 1, minWidth: 0, paddingVertical: 2 },
     artist: { fontFamily: FONT.body, fontSize: 15, lineHeight: 20, color: p.ink2 },
     album: { fontFamily: FONT.body, fontSize: 15, lineHeight: 20, color: p.muted },
     bylineRule: { width: 1, height: 13, backgroundColor: p.rule },
 
+    // Every seek bar in the tape scale's height (elapsed 28, tape 52, rail 24, times 14), Wave and Waveform centred
+    // in it, so changing the seek bar never moves the keys.
+    seekBox: { height: 118, justifyContent: 'center' },
     // The scale: elapsed, tape, rail, times
     elapsedRow: { alignItems: 'center', marginBottom: 6 },
     elapsed: { fontFamily: FONT.mono, fontSize: 18, lineHeight: 22, color: p.ink },
@@ -151,12 +159,6 @@ function makeKit(theme: Theme, accent: string, litWell: string, play: { backgrou
     times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -1 },
     time: { fontFamily: FONT.mono, fontSize: 12, lineHeight: 15, color: p.muted },
 
-    // The error row: a well with a fault lamp and a Skip key
-    error: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 14, paddingRight: 5, marginBottom: 12, borderRadius: 12, backgroundColor: p.well, boxShadow: wellShadow },
-    errorText: { flex: 1, paddingVertical: 6, fontFamily: FONT.body, fontSize: 14, lineHeight: 18, color: p.wellInk },
-    wellKey: { height: 36, paddingHorizontal: 16, borderRadius: 9, justifyContent: 'center', backgroundColor: p.wellKey, boxShadow: 'inset 0px 1px 0px rgba(255, 255, 255, 0.08), 0px 1px 0px rgba(0, 0, 0, 0.6)' },
-    wellKeyText: { fontFamily: FONT.title, fontSize: 13, color: p.wellInk },
-
     // Keys in a recessed tray
     tray: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 16, backgroundColor: p.tray, boxShadow: `inset 0px 1px 0px rgba(0, 0, 0, 0.38), inset 0px 2px 0px rgba(0, 0, 0, 0.14), 0px 1px 0px ${p.edge}` },
     key: { alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: p.key, boxShadow: keyShadow },
@@ -169,7 +171,33 @@ function makeKit(theme: Theme, accent: string, litWell: string, play: { backgrou
     keyLamp: { position: 'absolute', top: 8, right: 8, width: 5, height: 5, borderRadius: 2.5, backgroundColor: p.faint },
     keyLampOn: { backgroundColor: p.lit },
     keyOne: { position: 'absolute', right: 8, bottom: 6, fontFamily: FONT.mono, fontSize: 9, lineHeight: 11, color: p.lit },
-    volume: { marginTop: -4 },
+    // Volume (Lamps): a lamp ladder in a well, lit in the accent. 40 tall with its margin (VOLUME_ROOM).
+    volume: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 30, marginTop: 10 },
+    // One well the width of the key tray above, holding the speaker, the lamps and the readout: lined up with the keys.
+    // Dark: smoked glass like the readouts. Light: a shallow dip like the fader's slot, see-through so it sits on any skin's page.
+    volumeWell: { paddingHorizontal: 12, borderRadius: 8, ...(theme === 'light' ? { backgroundColor: 'rgba(28, 34, 38, 0.07)', boxShadow: `inset 0px 1px 0px rgba(0, 0, 0, 0.14), 0px 1px 0px ${p.edge}` } : { backgroundColor: p.well, boxShadow: wellShadow }) },
+    ladderLamp: { borderRadius: 1.5, backgroundColor: theme === 'light' ? 'rgba(28, 34, 38, 0.14)' : p.wellKey },
+    // In the dark well the accent's bright shade; on the light one its deep shade, as text in the accent is.
+    ladderLampLit: { backgroundColor: theme === 'light' ? p.lit : p.litWell },
+    ladderUnit: { fontFamily: FONT.legend, fontSize: 10, lineHeight: 12, color: theme === 'light' ? p.muted : p.wellMuted },
+    ladderNum: { fontFamily: FONT.mono, fontSize: 12, lineHeight: 14, color: theme === 'light' ? p.ink : p.wellInk },
+    // Wide enough for "VOL 100", so the lamps keep their width as the number changes.
+    volumeReadout: { flexDirection: 'row', alignItems: 'baseline', gap: 5, minWidth: 58, justifyContent: 'flex-end' },
+    volumeUnit: { fontFamily: FONT.legend, fontSize: 10, lineHeight: 12, color: p.muted },
+    wellNum: { fontFamily: FONT.mono, fontSize: 12, lineHeight: 14, color: p.wellInk },
+    // Volume (Bar): a fader. A slot sunk like the key tray, a thin accent line for the level, a key cap riding it,
+    // a tick every 10% and the number in a small well like the readouts'.
+    // The fader's colours (its shape is volumeControl's FaderRail).
+    faderSlot: { backgroundColor: p.tray, boxShadow: `inset 0px 1px 0px rgba(0, 0, 0, 0.38), inset 0px 2px 0px rgba(0, 0, 0, 0.14), 0px 1px 0px ${p.edge}` },
+    faderLevel: { backgroundColor: p.lit },
+    faderTick: { backgroundColor: p.faint },
+    faderTickLong: { backgroundColor: p.muted },
+    faderCap: { backgroundColor: p.key, boxShadow: keyShadow },
+    faderIndex: { backgroundColor: p.ink },
+    faderIndexLit: { backgroundColor: p.lit },
+    // The legend and the number take the same width either side, so the slot sits centred under the keys.
+    faderSide: { width: 44 },
+    faderCell: { width: 44, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: p.well, boxShadow: wellShadow },
 
     // Function keys along the bottom
     fkeys: { height: 62, flexDirection: 'row', borderTopWidth: 1, borderTopColor: p.rule },
@@ -231,7 +259,9 @@ function makeKit(theme: Theme, accent: string, litWell: string, play: { backgrou
     queueModeColor: p.muted,
     queueModeOnColor: p.lit,
   };
-  return { p, s, look };
+  // Line on the face, in its ink.
+  const volumeTone = { fill: p.ink, track: p.rule, muted: p.muted, onFill: p.face };
+  return { p, s, look, volumeTone };
 }
 
 export type Kit = ReturnType<typeof makeKit>;

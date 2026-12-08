@@ -1,15 +1,17 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { AlbumArtwork } from '../../../components/AlbumArtwork';
 import { ControlIcon } from '../../../components/icons';
-import type { SeekBar } from '../../../settings/preferences';
+import type { SeekBar, VolumeBar } from '../../../settings/preferences';
 import type { Theme } from '../../../theme/theme';
 import type { MusicTrack } from '../../../types';
 import { formatTrackDuration, summarizeAudio } from '../../../utils/format';
 import { StillSlider } from '../../progress';
+import { STILL_VOLUME, VOLUME_ROOM, VolumeSlider, canShowVolumeSlider } from '../../VolumeSlider';
 import { StillSeek, useStillBars } from '../lens/LensSeek';
 import { lensColors } from '../lens/look';
 import { FunctionKeys, Transport } from './Body';
 import { DECK_GAP, PPS, READOUT_WIDTH, faceColor, useKit } from './kit';
+import { InstrumentVolume } from './parts';
 import { Readout } from './Readout';
 import { TapeTicks } from './Scale';
 
@@ -32,6 +34,7 @@ export function InstrumentPreview({
   width,
   height,
   seekBar,
+  volume,
 }: {
   track: MusicTrack;
   theme: Theme;
@@ -39,12 +42,13 @@ export function InstrumentPreview({
   width: number;
   height: number;
   seekBar: SeekBar;
+  volume: VolumeBar | null;
 }) {
   const kit = useKit(theme, accent);
   const bars = useStillBars(track, seekBar === 'waveform');
   const { s, p } = kit;
   const contentWidth = width - 48;
-  const size = Math.round(Math.max(140, Math.min(contentWidth - READOUT_WIDTH - DECK_GAP, height - 540)));
+  const size = Math.round(Math.max(140, Math.min(contentWidth - READOUT_WIDTH - DECK_GAP, height - 540 - (canShowVolumeSlider() ? VOLUME_ROOM : 0))));
   const length = Math.floor(track.duration);
   const at = Math.floor(length / 3);
   const center = contentWidth / 2;
@@ -96,56 +100,59 @@ export function InstrumentPreview({
           </View>
         </View>
         <View style={s.spacer} />
-        {seekBar === 'straight' ? (
-          <>
-            <View style={s.elapsedRow}>
-              <Text style={s.elapsed}>{formatTrackDuration(at)}</Text>
-            </View>
-            <View style={s.tape}>
-              <View style={[s.half, s.halfPlayed]}>
-                <View style={[s.strip, { transform: [{ translateX: center - at * PPS }] }]}>
-                  <TapeTicks kit={kit} lo={Math.max(0, at - 64)} hi={at + 64} length={length} played />
-                </View>
+        {/* As the player's: every seek bar in the tape scale's height. */}
+        <View style={s.seekBox}>
+          {seekBar === 'straight' ? (
+            <>
+              <View style={s.elapsedRow}>
+                <Text style={s.elapsed}>{formatTrackDuration(at)}</Text>
               </View>
-              <View style={[s.half, s.halfAhead]}>
-                <View style={[s.strip, { transform: [{ translateX: -at * PPS }] }]}>
-                  <TapeTicks kit={kit} lo={Math.max(0, at - 64)} hi={at + 64} length={length} played={false} />
+              <View style={s.tape}>
+                <View style={[s.half, s.halfPlayed]}>
+                  <View style={[s.strip, { transform: [{ translateX: center - at * PPS }] }]}>
+                    <TapeTicks kit={kit} lo={Math.max(0, at - 64)} hi={at + 64} length={length} played />
+                  </View>
                 </View>
+                <View style={[s.half, s.halfAhead]}>
+                  <View style={[s.strip, { transform: [{ translateX: -at * PPS }] }]}>
+                    <TapeTicks kit={kit} lo={Math.max(0, at - 64)} hi={at + 64} length={length} played={false} />
+                  </View>
+                </View>
+                <View style={s.fadeStart} />
+                <View style={s.fadeEnd} />
+                <View style={[s.index, { backgroundColor: p.lit }]} />
               </View>
-              <View style={s.fadeStart} />
-              <View style={s.fadeEnd} />
-              <View style={[s.index, { backgroundColor: p.lit }]} />
-            </View>
-            <View style={s.rail}>
-              <View style={s.railTrack} />
-              <View style={[s.railFill, { transform: [{ scaleX: 1 / 3 }] }]} />
-              <View style={[s.railMark, { transform: [{ translateX: contentWidth / 3 }] }]} />
-            </View>
-            <View style={s.times}>
-              <Text style={s.time}>0:00</Text>
-              <Text style={s.time}>{formatTrackDuration(length)}</Text>
-            </View>
-          </>
-        ) : seekBar === 'wave' ? (
-          <StillSlider
-            look="wave"
-            ratio={at / Math.max(1, length)}
-            width={contentWidth}
-            times={[formatTrackDuration(at), formatTrackDuration(length)]}
-            tint={{ active: p.lit, inactive: p.rule, time: p.muted }}
-            timeStyle={s.time}
-          />
-        ) : (
-          <StillSeek
-            c={{ ...lensColors(theme, p.lit), text: p.ink, waveOff: p.faint, muted: p.muted, lens: p.key }}
-            ratio={at / Math.max(1, length)}
-            width={contentWidth}
-            bars={bars}
-            times={[formatTrackDuration(at), formatTrackDuration(length)]}
-            timeStyle={s.time}
-            style={{ marginTop: 0 }}
-          />
-        )}
+              <View style={s.rail}>
+                <View style={s.railTrack} />
+                <View style={[s.railFill, { transform: [{ scaleX: 1 / 3 }] }]} />
+                <View style={[s.railMark, { transform: [{ translateX: contentWidth / 3 }] }]} />
+              </View>
+              <View style={s.times}>
+                <Text style={s.time}>0:00</Text>
+                <Text style={s.time}>{formatTrackDuration(length)}</Text>
+              </View>
+            </>
+          ) : seekBar === 'wave' ? (
+            <StillSlider
+              look="wave"
+              ratio={at / Math.max(1, length)}
+              width={contentWidth}
+              times={[formatTrackDuration(at), formatTrackDuration(length)]}
+              tint={{ active: p.lit, inactive: p.rule, time: p.muted }}
+              timeStyle={s.time}
+            />
+          ) : (
+            <StillSeek
+              c={{ ...lensColors(theme, p.lit), text: p.ink, waveOff: p.faint, muted: p.muted, lens: p.key }}
+              ratio={at / Math.max(1, length)}
+              width={contentWidth}
+              bars={bars}
+              times={[formatTrackDuration(at), formatTrackDuration(length)]}
+              timeStyle={s.time}
+              style={{ marginTop: 0 }}
+            />
+          )}
+        </View>
         <View style={s.spacer} />
         <Transport
           kit={kit}
@@ -158,6 +165,13 @@ export function InstrumentPreview({
           onToggleShuffle={noop}
           onCycleRepeat={noop}
         />
+        {volume === 'line' ? (
+          <VolumeSlider active={false} still={STILL_VOLUME} look="line" tone={kit.volumeTone} />
+        ) : volume ? (
+          <InstrumentVolume kit={kit} look={volume} active={false} still={STILL_VOLUME} />
+        ) : canShowVolumeSlider() ? (
+          <View style={{ height: VOLUME_ROOM }} />
+        ) : null}
         <View style={s.spacerEnd} />
       </View>
       <FunctionKeys

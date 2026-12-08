@@ -29,7 +29,7 @@ import {
 import { formatAudioDetails, formatBytes, formatPlayCount, formatSleepTimer } from '../src/utils/format.ts';
 import { accentForCover, tintTones } from '../src/theme/dynamicAccent.ts';
 import { savedSpot, withQueued } from '../src/playback/queueOrder.ts';
-import { minimalLabels, minimalTitleSize } from '../src/player/minimalType.ts';
+import { minimalTitleSize } from '../src/player/minimalType.ts';
 import { cleanWords, coverQuery, mergeCovers, parseApple, parseDeezer, rankCovers, scoreCover, splitArtistTitle } from '../src/library/coverSearch.ts';
 import { ringPath } from '../src/components/ringPath.ts';
 import { indexLetter, letterPositions } from '../src/library/alphabet.ts';
@@ -502,16 +502,16 @@ assert.ok(Math.abs(ringPath(100, 50, 0, 3).length - Math.PI * 100) < 1e-9, 'roun
 assert.equal(ringPath(100, 10, 5, 3).box, 116, 'room for the ring outside the cover');
 assert.equal(ringPath(100, 0, -10, 3).extent, 3, 'inside ring: no room needed outside');
 
-// Minimal type: as big as fits (each word on one line, three lines at most), on a 360 dp phone (312 wide).
-assert.equal(minimalTitleSize('Hello', 312), 72, 'a short title is a poster');
-assert.equal(minimalTitleSize('Blinding Lights', 312), 56, '"Blinding" is too wide at 72');
-assert.equal(minimalTitleSize('Blinding Lights', 312, 40), 40, 'short phones cap the size');
-assert.equal(minimalTitleSize('The Less I Know The Better Than You Ever Will', 312), 32, 'a long title steps down');
-assert.equal(minimalTitleSize('Supercalifragilisticexpialidocious', 312), 32, 'nothing fits: smallest size');
-assert.equal(minimalTitleSize('Lights', 312), 72);
-assert.equal(minimalTitleSize('Lights', 312 / 1.3), 56, 'big system text means a smaller step');
-assert.deepEqual(minimalLabels({ genre: 'Pop', year: 2020 }, 3, 28), ['SONG 4 OF 28', 'POP · 2020']);
-assert.deepEqual(minimalLabels({ genre: null, year: null }, 0, 1), ['', '']);
+// Minimal type: the title alone, as big as its room allows: every word on one line, eight lines at most, all of
+// them inside the room's height (0: not measured, width only). A 360 dp phone's title box is 312 wide.
+assert.equal(minimalTitleSize('Hello', 312), 88, 'a short title is a poster');
+assert.equal(minimalTitleSize('Lights', 312 / 1.3), 72, 'big system text means a smaller step');
+assert.equal(minimalTitleSize('Blinding Lights', 312, 100), 40, 'the room caps the size');
+assert.equal(minimalTitleSize('Blinding Lights', 312, 40), 32, 'too short a room: the smallest size');
+assert.equal(minimalTitleSize('Supercalifragilisticexpialidocious', 312), 32, 'a word too wide at every size: the smallest');
+// Seen on a OnePlus 9RT (376 wide): 56 in seven lines when the room is 432 tall.
+const longTitle = 'Chrome Reflections on the Endless Coastal Highway (Extended Night Mix)';
+assert.deepEqual([432, 300, 140].map((room) => minimalTitleSize(longTitle, 375.5, room)), [56, 40, 32], 'a long title fills its room');
 
 // Sleep timer: one width all the way down, so the player bar never shifts.
 assert.deepEqual([3600, 600, 599, 61, 0].map(formatSleepTimer), ['60:00', '10:00', '09:59', '01:01', '00:00']);

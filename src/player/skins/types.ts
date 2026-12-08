@@ -2,7 +2,7 @@ import type { ComponentRef, ComponentType, ReactNode, RefObject } from 'react';
 import type { LayoutChangeEvent, TextStyle, View, ViewStyle } from 'react-native';
 import type { usePanGesture } from 'react-native-gesture-handler';
 import type { SharedValue, useAnimatedStyle } from 'react-native-reanimated';
-import type { SeekBar } from '../../settings/preferences';
+import type { SeekBar, VolumeBar } from '../../settings/preferences';
 import type { MusicTrack, RepeatMode } from '../../types';
 import type { summarizeAudio } from '../../utils/format';
 import type { CoverColor } from '../../theme/dynamicAccent';
@@ -196,6 +196,6 @@ export type SkinModule = {
   }>;
   /** The full player's body: header, cover view, panes and bottom bar. */
   Body: ComponentType<PlayerBodyProps>;
-  /** A still, scaled-down picture of the player for the skin picker (no motion), with the seek bar chosen for it. */
-  Preview: ComponentType<{ track: MusicTrack; theme: Theme; accent: string; width: number; height: number; seekBar: SeekBar }>;
+  /** A still, scaled-down picture of the player for the skin picker (no motion), with the seek bar and volume slider chosen for it (none: hidden). */
+  Preview: ComponentType<{ track: MusicTrack; theme: Theme; accent: string; width: number; height: number; seekBar: SeekBar; volume: VolumeBar | null }>;
 };

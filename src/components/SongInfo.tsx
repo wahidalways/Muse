@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import type { MusicTrack } from '../types';
-import { getAudioDetails, type AudioDetails } from '../../modules/muse-audio-metadata';
+import type { AudioDetails } from '../../modules/muse-audio-metadata';
+import { readAudioDetails } from '../player/readAhead';
 import { formatShortDate } from '../library/sortTracks';
 import { formatAudioDetails, formatBytes, formatPlayCount, formatTrackDuration } from '../utils/format';
 import { useAppStyles } from '../theme/styles';
@@ -18,12 +19,12 @@ type Row = { label: string; value: string };
  */
 export function SongInfo({ track, playCount }: { track: MusicTrack; playCount: number }) {
   const styles = useAppStyles();
-  // Read from the file when opened. In Expo Go it stays null, so the format
-  // falls back to the file extension.
+  // Read from the file when opened (once per song, shared with the player). In Expo Go only the demo songs have
+  // details, so other formats fall back to the file extension.
   const [details, setDetails] = useState<{ trackId: string; value: AudioDetails | null } | null>(null);
   useEffect(() => {
     let isActive = true;
-    void getAudioDetails(track.id).then((value) => {
+    void readAudioDetails(track.id).then((value) => {
       if (isActive) {
         setDetails({ trackId: track.id, value });
       }

@@ -9,19 +9,19 @@ import { ControlIcon } from '../../../components/icons';
 import { MarqueeText } from '../../../components/MarqueeText';
 import { Pressable } from '../../../components/Pressable';
 import { useTrackSpeed } from '../../../library/trackSpeeds';
-import { usePreferences, useSeekBar } from '../../../settings/preferences';
+import { usePreferences, useSeekBar, useVolumeBar } from '../../../settings/preferences';
 import { formatSleepTimer } from '../../../utils/format';
 import { hapticSelection } from '../../../utils/haptics';
 import { ProgressSlider } from '../../progress';
 import { SongStage } from '../../SongStage';
 import { useSecondsLeft } from '../../useSecondsLeft';
-import { VolumeSlider } from '../../VolumeSlider';
 import { LensSeek } from '../lens/LensSeek';
 import { lensColors } from '../lens/look';
 import { PaneLookProvider } from '../PaneLook';
 import type { PlayerBodyProps } from '../types';
 import { ART_RADIUS, DECK_GAP, useKit, type Kit } from './kit';
-import { Clock, Glyph, Key, Lamp, PlayGlyph, ProgressLine } from './parts';
+import { Clock, Glyph, InstrumentVolume, Key, Lamp, PlayGlyph, ProgressLine } from './parts';
+import { VOLUME_ROOM, VolumeSlider, canShowVolumeSlider } from '../../VolumeSlider';
 import { Readout } from './Readout';
 import { Scale } from './Scale';
 
@@ -88,6 +88,7 @@ export function InstrumentBody({
   const kit = useKit(theme, accent);
   const { s, p } = kit;
   const seekBar = useSeekBar('instrument');
+  const volumeBar = useVolumeBar('instrument');
   const { width } = useWindowDimensions();
   const size = heroArtSize;
   const isCover = mode === 'cover';
@@ -98,7 +99,6 @@ export function InstrumentBody({
     setKeptAudio(audio);
   }
   const details = showAudioDetails ? (audio ?? keptAudio) : null;
-  const hasReadout = details !== null || playCount !== null;
   const titleResting = !isOpen || !isPlaying || !isCover;
   const thumbRadius = (ART_RADIUS * THUMB) / size;
 
@@ -129,7 +129,7 @@ export function InstrumentBody({
             <View
               pointerEvents={isCover ? 'box-none' : 'none'}
               importantForAccessibility={isCover ? 'auto' : 'no-hide-descendants'}
-              style={[s.deck, { height: size }, !hasReadout && s.deckAlone]}
+              style={[s.deck, { height: size }]}
             >
               <View ref={heroArtRef} onLayout={onHeroArtLayout} collapsable={false}>
                 <Animated.View style={[s.cover, { width: size, height: size }, heroArtStyle]}>
@@ -147,18 +147,17 @@ export function InstrumentBody({
                   </View>
                 </Animated.View>
               </View>
-              {hasReadout && (
-                <Animated.View style={[s.fill, restStyle]}>
-                  <Readout
-                    kit={kit}
-                    audio={details}
-                    playCount={playCount}
-                    width={width - 2 * SHEET_PADDING - size - DECK_GAP}
-                    animate={isOpen && !reduceMotion}
-                    onOpenInfo={onOpenInfo}
-                  />
-                </Animated.View>
-              )}
+              {/* With details and plays both off it stays, unlit, so the cover never moves. */}
+              <Animated.View style={[s.fill, restStyle]}>
+                <Readout
+                  kit={kit}
+                  audio={details}
+                  playCount={playCount}
+                  width={width - 2 * SHEET_PADDING - size - DECK_GAP}
+                  animate={isOpen && !reduceMotion}
+                  onOpenInfo={onOpenInfo}
+                />
+              </Animated.View>
             </View>
 
             <Animated.View
@@ -177,77 +176,82 @@ export function InstrumentBody({
                   </View>
                 </View>
                 <View style={s.byline}>
-                  <Pressable
-                    accessibilityRole={track.artist ? 'link' : 'text'}
-                    disabled={!track.artist}
-                    hitSlop={{ top: 8, bottom: 8 }}
-                    onPress={() => onOpenGroup('artist')}
-                    style={s.artistLink}
-                  >
-                    <Text numberOfLines={1} style={s.artist}>
-                      {track.artist ?? 'Unknown artist'}
-                    </Text>
-                  </Pressable>
-                  {track.album ? (
+                  {error.length > 0 ? (
+                    // Why it won't play, where the artist was (as in every skin): nothing moves, and Skip moves on.
                     <>
-                      <View style={s.bylineRule} />
-                      <Pressable accessibilityRole="link" hitSlop={{ top: 8, bottom: 8 }} onPress={() => onOpenGroup('album')} style={s.albumLink}>
-                        <Text numberOfLines={1} style={s.album}>
-                          {track.album}
+                      <Lamp kit={kit} style={s.lampFault} />
+                      <Text accessibilityLiveRegion="polite" numberOfLines={1} style={s.bylineError}>
+                        {error}
+                      </Text>
+                      {trackAfterSkip(1) && (
+                        <Pressable accessibilityRole="button" accessibilityLabel="Skip to the next song" hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }} onPress={() => onSkip(1)} style={s.errorSkip}>
+                          <Text style={s.errorSkipText}>Skip</Text>
+                        </Pressable>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Pressable
+                        accessibilityRole={track.artist ? 'link' : 'text'}
+                        disabled={!track.artist}
+                        hitSlop={{ top: 8, bottom: 8 }}
+                        onPress={() => onOpenGroup('artist')}
+                        style={s.artistLink}
+                      >
+                        <Text numberOfLines={1} style={s.artist}>
+                          {track.artist ?? 'Unknown artist'}
                         </Text>
                       </Pressable>
+                      {track.album ? (
+                        <>
+                          <View style={s.bylineRule} />
+                          <Pressable accessibilityRole="link" hitSlop={{ top: 8, bottom: 8 }} onPress={() => onOpenGroup('album')} style={s.albumLink}>
+                            <Text numberOfLines={1} style={s.album}>
+                              {track.album}
+                            </Text>
+                          </Pressable>
+                        </>
+                      ) : null}
                     </>
-                  ) : null}
+                  )}
                 </View>
               </SongStage>
               <View style={s.spacer} />
               {/* Settings › Player › Seek bar: Straight is the tape scale; the others in the panel's colours. */}
-              {seekBar === 'straight' ? (
-                <Scale
-                  kit={kit}
-                  fallbackDuration={track.duration}
-                  isPlaying={isPlaying}
-                  live={isOpen && isCover}
-                  animate={isOpen && isCover && !reduceMotion}
-                  onSeek={onSeek}
-                />
-              ) : seekBar === 'wave' ? (
-                <ProgressSlider
-                  fallbackDuration={track.duration}
-                  onSeek={onSeek}
-                  variant="full"
-                  animate={isOpen && isCover}
-                  look="wave"
-                  tint={{ active: p.lit, inactive: p.rule, time: p.muted }}
-                  timeStyle={s.time}
-                />
-              ) : (
-                <LensSeek
-                  track={track}
-                  c={{ ...lensColors(theme, p.lit), text: p.ink, waveOff: p.faint, muted: p.muted, lens: p.key }}
-                  isOpen={isOpen}
-                  live={isOpen && isCover}
-                  decorate={isOpen && isCover && !reduceMotion}
-                  onSeek={onSeek}
-                  timeStyle={s.time}
-                  style={{ marginTop: 0 }}
-                  sizeKey="instrument"
-                />
-              )}
+              <View style={s.seekBox}>
+                {seekBar === 'straight' ? (
+                  <Scale
+                    kit={kit}
+                    fallbackDuration={track.duration}
+                    isPlaying={isPlaying}
+                    live={isOpen && isCover}
+                    animate={isOpen && isCover && !reduceMotion}
+                    onSeek={onSeek}
+                  />
+                ) : seekBar === 'wave' ? (
+                  <ProgressSlider
+                    fallbackDuration={track.duration}
+                    onSeek={onSeek}
+                    variant="full"
+                    animate={isOpen && isCover}
+                    look="wave"
+                    tint={{ active: p.lit, inactive: p.rule, time: p.muted }}
+                    timeStyle={s.time}
+                  />
+                ) : (
+                  <LensSeek
+                    track={track}
+                    c={{ ...lensColors(theme, p.lit), text: p.ink, waveOff: p.faint, muted: p.muted, lens: p.key }}
+                    live={isOpen && isCover}
+                    decorate={isOpen && isCover && !reduceMotion}
+                    onSeek={onSeek}
+                    timeStyle={s.time}
+                    style={{ marginTop: 0 }}
+                    sizeKey="instrument"
+                  />
+                )}
+              </View>
               <View style={s.spacer} />
-              {error.length > 0 && (
-                <View style={s.error}>
-                  <Lamp kit={kit} style={s.lampFault} />
-                  <Text accessibilityLiveRegion="polite" numberOfLines={2} style={s.errorText}>
-                    {error}
-                  </Text>
-                  {trackAfterSkip(1) && (
-                    <Pressable accessibilityRole="button" accessibilityLabel="Skip to the next song" onPress={() => onSkip(1)} style={s.wellKey}>
-                      <Text style={s.wellKeyText}>Skip</Text>
-                    </Pressable>
-                  )}
-                </View>
-              )}
               <Transport
                 kit={kit}
                 isPlaying={isPlaying}
@@ -259,10 +263,15 @@ export function InstrumentBody({
                 onToggleShuffle={onToggleShuffle}
                 onCycleRepeat={onCycleRepeat}
               />
-              {showVolume && (
-                <View style={s.volume}>
-                  <VolumeSlider active={isOpen} />
-                </View>
+              {/* Off, its room stays (FullPlayer sized the cover for it), so turning it on or off moves nothing. */}
+              {showVolume ? (
+                volumeBar === 'line' ? (
+                  <VolumeSlider active={isOpen} look="line" tone={kit.volumeTone} />
+                ) : (
+                  <InstrumentVolume kit={kit} look={volumeBar} active={isOpen} />
+                )
+              ) : (
+                canShowVolumeSlider() && <View style={{ height: VOLUME_ROOM }} />
               )}
               <View style={s.spacerEnd} />
             </Animated.View>
