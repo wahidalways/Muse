@@ -22,8 +22,10 @@ const mp3 = summarizeAudio(file('audio/mpeg', 44100, 16, 320_000), 'a.mp3');
 assert.equal(mp3.quality, null);
 assert.deepEqual(mp3.specs, ['44.1 kHz', '320 kbps']);
 
-// Specs: bit depth, sample rate, bitrate; Stereo left out, Mono shown.
-assert.deepEqual(summarizeAudio(file('audio/flac', 96000, 24, 4_608_000), 'a.flac').specs, ['24-bit', '96 kHz', '4,608 kbps']);
+// Specs: bit depth, sample rate, bitrate (lossy only: a lossless file's adds nothing); Stereo left out, Mono shown.
+assert.deepEqual(summarizeAudio(file('audio/flac', 96000, 24, 4_608_000), 'a.flac').specs, ['24-bit', '96 kHz']);
+assert.deepEqual(summarizeAudio(file('audio/flac', 96000, 24, 4_608_000), 'a.flac', true).specs, ['24-bit', '96 kHz', '4,608 kbps']);
+assert.deepEqual(summarizeAudio(file('audio/wav', 22050, 16, 353_000, 1), 'a.wav').specs, ['16-bit', '22.1 kHz', 'Mono']);
 assert.deepEqual(summarizeAudio(file('audio/mpeg', 44100, null, 128_000, 1), 'a.mp3').specs, ['44.1 kHz', '128 kbps', 'Mono']);
 
 // No details: the format falls back to the extension.

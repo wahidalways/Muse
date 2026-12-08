@@ -13,7 +13,7 @@ const ART_SET_IDS: ArtSet[] = ['shapes', 'bauhaus', 'stripes', 'orbit', 'letter'
 /** How the full player is laid out (Settings › Appearance › Player skin). */
 export type PlayerSkin = 'classic' | 'bleed' | 'vinyl' | 'minimal' | 'sleeve' | 'instrument' | 'lens';
 const PLAYER_SKIN_IDS: PlayerSkin[] = ['classic', 'bleed', 'vinyl', 'minimal', 'sleeve', 'instrument', 'lens'];
-/** The seek bar (Settings › Player › Seek bar), chosen per skin. Waveform is the Lens seek bar: the song's bars and the lens. */
+/** The seek bar (Settings › Player › Seek bar), chosen per skin. Waveform is the song's own shape (LensSeek). */
 export type SeekBar = 'wave' | 'straight' | 'waveform';
 const SEEK_BAR_IDS: SeekBar[] = ['wave', 'straight', 'waveform'];
 /** Each skin's seek bar until one is picked for it: the one it was designed with (Sleeve's ruler and Instrument's tape are their Straight). */
@@ -25,6 +25,20 @@ export const SKIN_SEEK_BAR: Record<PlayerSkin, SeekBar> = {
   sleeve: 'straight',
   instrument: 'straight',
   lens: 'waveform',
+};
+/** The volume slider (Settings › Player › Volume slider), chosen per skin like the seek bar. Line is Sleeve's printed rule, Bar Instrument's fader. */
+export type VolumeBar = 'line' | 'bar' | 'lamps';
+// A saved 'capsule' (a style that was dropped) is not listed, so it reads as the skin's own.
+const VOLUME_BAR_IDS: VolumeBar[] = ['line', 'bar', 'lamps'];
+/** Each skin's volume slider until one is picked for it: Instrument its lamps, the rest the line. */
+export const SKIN_VOLUME_BAR: Record<PlayerSkin, VolumeBar> = {
+  classic: 'line',
+  bleed: 'line',
+  vinyl: 'line',
+  minimal: 'line',
+  sleeve: 'line',
+  instrument: 'lamps',
+  lens: 'line',
 };
 /** The player's play button (Settings › Player): in the accent, or neutral, off-white in dark mode and near-black in light (in Sleeve, the sleeve's ink). */
 export type PlayButtonColor = 'accent' | 'neutral';
@@ -78,6 +92,8 @@ export type Preferences = {
   playerSkin: PlayerSkin;
   /** Only the skins someone picked a seek bar for; the rest use SKIN_SEEK_BAR. */
   seekBars: Partial<Record<PlayerSkin, SeekBar>>;
+  /** Only the skins someone picked a volume slider for; the rest use SKIN_VOLUME_BAR. */
+  volumeBars: Partial<Record<PlayerSkin, VolumeBar>>;
   playButton: PlayButtonColor;
   miniDock: MiniDock;
   libraryTabs: LibraryTabs;
@@ -122,6 +138,7 @@ const DEFAULTS: Preferences = {
   artSet: 'shapes',
   playerSkin: 'classic',
   seekBars: {},
+  volumeBars: {},
   playButton: 'accent',
   // Floating for people who set up Muse before Joined existed; setup saves Joined for new installs.
   miniDock: 'floating',
@@ -165,14 +182,8 @@ function parsePreferences(value: unknown): Preferences | null {
     playerSkin: PLAYER_SKIN_IDS.includes(saved.playerSkin as PlayerSkin)
       ? (saved.playerSkin as PlayerSkin)
       : DEFAULTS.playerSkin,
-    seekBars:
-      typeof saved.seekBars === 'object' && saved.seekBars !== null
-        ? Object.fromEntries(
-            Object.entries(saved.seekBars).filter(
-              ([skin, bar]) => PLAYER_SKIN_IDS.includes(skin as PlayerSkin) && SEEK_BAR_IDS.includes(bar as SeekBar),
-            ),
-          )
-        : DEFAULTS.seekBars,
+    seekBars: perSkin(saved.seekBars, SEEK_BAR_IDS),
+    volumeBars: perSkin(saved.volumeBars, VOLUME_BAR_IDS),
     playButton: saved.playButton === 'neutral' ? 'neutral' : 'accent',
     miniDock: saved.miniDock === 'joined' ? 'joined' : 'floating',
     libraryTabs: LIBRARY_TAB_CHOICES.some((choice) => choice.id === saved.libraryTabs)
@@ -201,6 +212,16 @@ function parsePreferences(value: unknown): Preferences | null {
   };
 }
 
+/** A saved per-skin choice, keeping only known skins and choices. */
+function perSkin<T extends string>(saved: unknown, ids: T[]): Partial<Record<PlayerSkin, T>> {
+  if (typeof saved !== 'object' || saved === null) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(saved).filter(([skin, choice]) => PLAYER_SKIN_IDS.includes(skin as PlayerSkin) && ids.includes(choice as T)),
+  );
+}
+
 const store = createSavedStore<Preferences>(
   AsyncStorage,
   '@muse/preferences/v1',
@@ -223,6 +244,11 @@ export const preferencesReady = store.ready;
 /** The seek bar `skin` shows. */
 export function useSeekBar(skin: PlayerSkin): SeekBar {
   return usePreferences().seekBars[skin] ?? SKIN_SEEK_BAR[skin];
+}
+
+/** The volume slider `skin` shows. */
+export function useVolumeBar(skin: PlayerSkin): VolumeBar {
+  return usePreferences().volumeBars[skin] ?? SKIN_VOLUME_BAR[skin];
 }
 
 /** Calls `listener` whenever any preference changes (or the saved copy loads). */

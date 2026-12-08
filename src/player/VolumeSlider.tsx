@@ -1,120 +1,143 @@
-import { memo, useEffect, useState } from 'react';
-import { View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
-import { addMediaVolumeListener, getMediaVolume, setMediaVolume } from '../../modules/muse-audio-metadata';
+import { memo, useContext } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import type { PlayerSkin, VolumeBar } from '../settings/preferences';
 import { useAppStyles } from '../theme/styles';
-import { opticalSize } from '../components/icons';
+import { ThemeContext } from '../theme/theme';
+import { FaderRail, LampRow, Speaker, speakerLevel, VolumeTouch, WithVolume, type VolumeControl, type VolumeTone } from './volumeControl';
 
-/** The phone sets volume in steps (often 15); sending more often than this is wasted. */
-const SEND_STEP = 0.02;
+export { STILL_VOLUME, VOLUME_DEMO, VOLUME_ROOM, canShowVolumeSlider, type VolumeTone } from './volumeControl';
 
-/**
- * Whether this build can read the phone's volume at all. Expo Go cannot load
- * Muse's native module, so there the slider (and its setting) cannot work.
- */
-export function canShowVolumeSlider(): boolean {
-  return getMediaVolume() !== null;
+/** Settings › Player › Volume slider: the same three in every skin. */
+export const VOLUME_BARS: { id: VolumeBar; label: string }[] = [
+  { id: 'line', label: 'Line' },
+  { id: 'bar', label: 'Bar' },
+  { id: 'lamps', label: 'Lamps' },
+];
+
+/** What `bar` looks like in `skin`: Line is Sleeve's printed ruler, Bar and Lamps are Instrument's own there. */
+export function volumeBarHint(bar: VolumeBar, skin: PlayerSkin): string {
+  if (bar === 'lamps') {
+    return skin === 'instrument' ? "Instrument's row of lamps in a sunk well, lit in your accent" : 'A row of lamps in a soft well, lit in your accent';
+  }
+  if (bar === 'bar') {
+    return skin === 'instrument' ? 'A fader with a key cap, the level lit in your accent' : 'A desk fader: a slim groove lit in your accent, a dark cap that clicks every 10%';
+  }
+  return skin === 'sleeve' ? "The sleeve's printed ruler, a tick every 10%" : 'A thin line; the number shows while you drag';
 }
 
+const THUMB = 18;
+/** The number's box above the handle: wide enough for "100", centred on the handle. */
+const BUBBLE_ROOM = 64;
+
 /**
- * The phone's media volume: the same one the volume buttons move, so each
- * follows the other. Hidden where it cannot be read (Expo Go).
+ * The volume slider in the look picked for the skin (Settings › Player › Volume slider). Sleeve draws its own
+ * Line and Instrument its own Bar and Lamps, so they show this only for the others.
  */
-function VolumeSliderBase({ active = true }: { active?: boolean }) {
-  const styles = useAppStyles();
-  const [initial] = useState(getMediaVolume);
-  const [percent, setPercent] = useState(Math.round((initial ?? 0) * 100));
-  const volume = useSharedValue(initial ?? 0);
-  const width = useSharedValue(0);
-  const isDragging = useSharedValue(false);
-  const lastSent = useSharedValue(-1);
-
-  // Follows the system volume only while shown: the observer wakes on every system setting change.
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    // Catches up on changes made while hidden (the volume buttons with the player closed).
-    const now = getMediaVolume();
-    if (now !== null) {
-      volume.set(now);
-    }
-    const frame = requestAnimationFrame(() => now !== null && setPercent(Math.round(now * 100)));
-    const subscription = addMediaVolumeListener((next) => {
-      setPercent(Math.round(next * 100));
-      // The buttons move the slider, except under a finger.
-      if (!isDragging.get()) {
-        volume.set(withTiming(next, { duration: 120 }));
-      }
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      subscription.remove();
-    };
-  }, [active, isDragging, volume]);
-
-  const setFromTouch = (x: number) => {
-    'worklet';
-    const total = width.get();
-    if (total <= 0) {
-      return;
-    }
-    const ratio = Math.min(1, Math.max(0, x / total));
-    volume.set(ratio);
-    if (Math.abs(ratio - lastSent.get()) >= SEND_STEP || ratio === 0 || ratio === 1) {
-      lastSent.set(ratio);
-      scheduleOnRN(setMediaVolume, ratio);
-    }
-  };
-  const drag = usePanGesture({
-    minDistance: 0,
-    hitSlop: { top: 14, bottom: 14 },
-    onBegin: (event) => {
-      'worklet';
-      isDragging.set(true);
-      setFromTouch(event.x);
-    },
-    onUpdate: (event) => {
-      'worklet';
-      setFromTouch(event.x);
-    },
-    onFinalize: () => {
-      'worklet';
-      isDragging.set(false);
-    },
-  });
-  const fillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: (volume.get() - 1) * width.get() }],
-  }));
-
-  if (initial === null) {
-    return null;
-  }
-  const step = (delta: number) => setMediaVolume(Math.min(1, Math.max(0, percent / 100 + delta)));
+function VolumeSliderBase({ active = true, look, tone, still }: { active?: boolean; look: VolumeBar; tone?: VolumeTone; still?: number }) {
   return (
-    <View style={styles.volumeRow}>
-      <Ionicons accessible={false} name="volume-low" size={opticalSize('volume-low', 18)} style={styles.volumeIcon} />
-      <GestureDetector gesture={drag}>
-        <View
-          accessible
-          accessibilityRole="adjustable"
-          accessibilityLabel="Volume"
-          accessibilityValue={{ min: 0, max: 100, now: percent, text: `${percent} percent` }}
-          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-          onAccessibilityAction={(event) => step(event.nativeEvent.actionName === 'increment' ? 0.1 : -0.1)}
-          onLayout={(event) => width.set(event.nativeEvent.layout.width)}
-          style={styles.volumeTrack}
-        >
-          <Animated.View style={[styles.volumeFill, fillStyle]} />
-        </View>
-      </GestureDetector>
-      <Ionicons accessible={false} name="volume-high" size={opticalSize('volume-high', 18)} style={styles.volumeIcon} />
-    </View>
+    <WithVolume active={active} still={still}>
+      {(control) =>
+        look === 'lamps' ? <Lamps control={control} tone={tone} /> : look === 'bar' ? <Fader control={control} tone={tone} /> : <QuietLine control={control} tone={tone} />
+      }
+    </WithVolume>
   );
 }
 
 // Skips the full player's renders (song details, lyrics, tint) when its own props did not change.
 export const VolumeSlider = memo(VolumeSliderBase);
+
+type LookProps = { control: VolumeControl; tone?: VolumeTone };
+
+/** Line: the seek bar's quiet twin. Under a finger the line thickens, a handle grows from its end and the number rides above it. */
+function QuietLine({ control, tone }: LookProps) {
+  const styles = useAppStyles();
+  const { volume, held, width, percent } = control;
+  const lineStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: 1 + held.get() }] }));
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (volume.get() - 1) * width.get() }] }));
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: volume.get() * width.get() - THUMB / 2 }, { scale: held.get() }],
+  }));
+  const bubbleStyle = useAnimatedStyle(() => ({
+    opacity: held.get(),
+    transform: [{ translateX: volume.get() * width.get() - BUBBLE_ROOM / 2 }, { translateY: (1 - held.get()) * 6 }],
+  }));
+  const fill = tone && { backgroundColor: tone.fill };
+  return (
+    <View style={styles.volumeRow}>
+      <Speaker level={speakerLevel(percent)} size={22} color={tone?.muted ?? (styles.volumeIcon.color as string)} />
+      <VolumeTouch control={control} style={styles.volumeTouch}>
+        <Animated.View style={[styles.volumeLine, tone && { backgroundColor: tone.track }, lineStyle]}>
+          <Animated.View style={[styles.volumeFill, fill, fillStyle]} />
+        </Animated.View>
+        <Animated.View pointerEvents="none" style={[styles.volumeThumb, fill, thumbStyle]} />
+        <Animated.View pointerEvents="none" style={[styles.volumeBubbleRoom, bubbleStyle]}>
+          <View style={[styles.volumeBubble, fill]}>
+            <Text style={[styles.volumeBubbleText, tone && { color: tone.onFill }]}>{percent}</Text>
+          </View>
+        </Animated.View>
+      </VolumeTouch>
+    </View>
+  );
+}
+
+/**
+ * Lamps: Instrument's row of lamps in the skin's own dress. Line and Bar's row box (so changing look moves nothing),
+ * a faint well and unlit lamps in its track colour, lit in the accent, the number in its time text.
+ */
+function Lamps({ control, tone }: LookProps) {
+  const styles = useAppStyles();
+  const track = tone?.track ?? String(styles.volumeLine.backgroundColor);
+  const corner = { borderRadius: tone?.round ? 12 : 8 };
+  return (
+    <View style={[styles.volumeRow, styles.volumeLampsWell, corner]}>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.volumeLampsTint, corner, { backgroundColor: track }]} />
+      <Speaker level={speakerLevel(control.percent)} size={18} color={tone?.muted ?? (styles.volumeIcon.color as string)} />
+      <LampRow
+        control={control}
+        lamp={{ borderRadius: tone?.round ? 3 : 1.5, backgroundColor: track }}
+        lit={{ backgroundColor: styles.libraryTrackTitleCurrent.color as string }}
+      />
+      <Text style={[styles.playerTimeText, styles.volumeLampsNumber, tone && { color: tone.muted }, tone?.number]}>{control.percent}</Text>
+    </View>
+  );
+}
+
+/**
+ * Bar: Instrument's fader in the skin's own dress, in Line and Lamps' row box (so changing look moves nothing). The
+ * slot in its track colour, the level and the lit index in the accent, the cap in its page colour; the number in a
+ * cell matching the cap (light mode: the skin's text colour; dark: the cap's grey key).
+ */
+function Fader({ control, tone }: LookProps) {
+  const styles = useAppStyles();
+  const light = useContext(ThemeContext).theme === 'light';
+  const track = tone?.track ?? String(styles.volumeLine.backgroundColor);
+  const fill = tone?.fill ?? String(styles.volumeFill.backgroundColor);
+  const page = tone?.onFill ?? String(styles.volumeBubbleText.color);
+  const lit = { backgroundColor: styles.libraryTrackTitleCurrent.color as string };
+  const muted = tone?.muted ?? (styles.volumeIcon.color as string);
+  const corner = { borderRadius: tone?.round ? 12 : 6 };
+  return (
+    <View style={styles.volumeRow}>
+      <Speaker level={speakerLevel(control.percent)} size={18} color={muted} />
+      {/* Console: the cap as dark as the number cell, the pair of them. */}
+      <FaderRail
+        control={control}
+        shape="console"
+        look={{
+          slot: { backgroundColor: track },
+          level: lit,
+          tick: { backgroundColor: track },
+          tickLong: { backgroundColor: muted },
+          cap: [{ borderRadius: tone?.round ? 7 : 4 }, light ? { backgroundColor: fill, boxShadow: '0px 2px 4px rgba(0, 0, 0, 0.28)' } : styles.volumeFaderCapDark],
+          index: lit,
+          indexLit: lit,
+        }}
+      />
+      {/* Dark: the cap's key, since a well sunk below a black page doesn't show. */}
+      <View style={[styles.volumeFaderCell, corner, light ? { backgroundColor: fill } : styles.volumeFaderCapDark]}>
+        <Text style={[styles.playerTimeText, tone?.number, { color: light ? page : fill }]}>{control.percent}</Text>
+      </View>
+    </View>
+  );
+}

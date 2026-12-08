@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { PixelRatio, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   Easing,
-  FadeIn,
-  FadeOut,
+  Keyframe,
   useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Pressable } from '../../../components/Pressable';
 import { clamp } from '../../../motion/motion';
@@ -26,42 +25,87 @@ import { useFirstLayout } from '../../../utils/useFirstLayout';
 import { PLAYER_SEEK, useRememberedSize } from '../../../utils/useRememberedSize';
 import { useSmoothProgress } from '../../progress';
 import { WAVEFORM_BARS, useWaveform } from '../../waveform';
-import { WAVE_H, wavePath, type LensColors } from './look';
+import { LENS_TIME_TEXT, REFLECTION_TOP, WAVE_BASE, WAVE_DROP, WAVE_H, wavePath, type LensColors } from './look';
 
-/** The lens riding the wave's strip (taller than the strip, as in the mock). */
-const LENS_W = 30;
-const LENS_H = 54;
-/** The lens magnifies the moment under it this much, the same both ways: the bars keep their shape and the loud ones run past its edge, like a loupe. */
-const MAGNIFY = 1.6;
-const BIG_H = WAVE_H * MAGNIFY;
+/** The loupe that rises above the finger while scrubbing, and how much it magnifies the moment under it. */
+const LOUPE_W = 84;
+const LOUPE_H = 52;
+const LOUPE_RADIUS = 16;
+const MAGNIFY = 2.6;
+/** The magnified bars are a little shorter, so the loudest still fit the loupe. */
+const BIG_H = WAVE_H * 0.85;
+/** How far the loupe may run past either end, so it can follow the finger to 0:00 and the last second. */
+const LOUPE_OVERHANG = 8;
+const PLAYHEAD_W = 2;
+/** The played bars, and their reflection, in the accent; the rest quiet. */
+const PLAYED_REFLECTION = 0.3;
+const REST_REFLECTION = 0.45;
 const SCRUB_FEEDBACK = { duration: 220, easing: Easing.bezier(0.32, 0.72, 0, 1) };
-/** Back to 0:00 on a new song (or a restart): the lens glides home instead of jumping, landing with the new cover. */
+/** Back to 0:00 on a new song (or a restart): the playhead glides home instead of jumping, landing with the new cover. */
 const REWIND = { duration: 300, easing: Easing.bezier(0.32, 0.72, 0, 1) };
-/** A new song's waveform cross-fades with the last one's, in the cover's time. */
-const SHAPE_IN = FadeIn.duration(300);
-const SHAPE_OUT = FadeOut.duration(300);
-/** A new waveform swells out of the hairline. */
-const SWELL = { duration: 620, easing: Easing.bezier(0.22, 1, 0.36, 1) };
+/** A tap moves the playhead there, not in one jump. */
+const TAP_GLIDE = { duration: 260, easing: Easing.bezier(0.22, 1, 0.36, 1) };
+/** Opening the player: the waveform rises out of its line, a touch past, then settles. */
+const RISE = { duration: 420, easing: Easing.bezier(0.34, 1.36, 0.64, 1) };
+/**
+ * A song change breathes: the last shape sinks into the line (140 ms), then the new one rises from it (420 ms).
+ * The new one's keyframes cover both, hidden on the line for the first quarter, so neither waits on the other.
+ */
+const FLAT = 0.06;
+const SINK = new Keyframe({
+  0: { opacity: 1, transform: [{ scaleY: 1 }] },
+  100: { opacity: 0, transform: [{ scaleY: FLAT }], easing: Easing.in(Easing.cubic) },
+}).duration(140);
+const BREATHE_IN = new Keyframe({
+  0: { opacity: 0, transform: [{ scaleY: FLAT }] },
+  25: { opacity: 1, transform: [{ scaleY: FLAT }] },
+  100: { opacity: 1, transform: [{ scaleY: 1 }], easing: Easing.bezier(0.34, 1.36, 0.64, 1) },
+}).duration(560);
+/** Swells and breaths grow from the line the bars stand on. */
+const FROM_BASE = { transformOrigin: ['50%', WAVE_BASE, 0] as (string | number)[] };
 
-function Wave({ d, stroke, width, viewWidth, height, color }: { d: string; stroke: number; width: number; viewWidth: number; height: number; color: string }) {
+type WaveShape = ReturnType<typeof wavePath>;
+
+/** A colour's rgb and its own alpha apart: an SVG gradient stop drops an rgba's alpha, so it goes in stopOpacity. */
+function splitAlpha(color: string): { rgb: string; alpha: number } {
+  const rgba = /^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/i.exec(color);
+  return rgba ? { rgb: `rgb(${rgba[1]}, ${rgba[2]}, ${rgba[3]})`, alpha: Number(rgba[4]) } : { rgb: color, alpha: 1 };
+}
+
+function Wave({ shape, width, viewWidth, height, color, reflect }: { shape: WaveShape; width: number; viewWidth: number; height: number; color: string; reflect: number }) {
+  const fade = useId();
+  const stop = splitAlpha(color);
   return (
     <Svg width={width} height={height} viewBox={`0 0 ${viewWidth} ${WAVE_H}`} preserveAspectRatio="none">
-      <Path d={d} stroke={color} strokeWidth={stroke} strokeLinecap="round" fill="none" />
+      {shape.reflection !== '' && (
+        <>
+          {/* The reflection fades out as it drops, like one on glass, rather than a second row of bars. */}
+          <Defs>
+            <LinearGradient id={fade} x1="0" y1={REFLECTION_TOP} x2="0" y2={REFLECTION_TOP + WAVE_DROP} gradientUnits="userSpaceOnUse">
+              <Stop offset="0" stopColor={stop.rgb} stopOpacity={stop.alpha * reflect} />
+              <Stop offset="1" stopColor={stop.rgb} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Path d={shape.reflection} stroke={`url(#${fade})`} strokeWidth={shape.stroke} strokeLinecap="butt" fill="none" />
+        </>
+      )}
+      <Path d={shape.bars} stroke={color} strokeWidth={shape.stroke} strokeLinecap="round" fill="none" />
     </Svg>
   );
 }
 
 /**
- * The seek: the song's waveform (played part in ink), and the Lens, a clear
- * capsule that is the playhead and magnifies the moment you are on. Drag it
- * (or anywhere along the wave) to scrub; tap to jump. Everything moves by
- * transform on the UI thread in quarter-pixel steps: fine enough to read as a
- * glide, and a playing song still redraws only some 16 times a second.
+ * The seek: the song's waveform, hairline bars standing on a line with a soft
+ * reflection under it, played in the accent up to a slim playhead. Drag it (or
+ * anywhere along the wave) to scrub, and a loupe rises above the finger with the
+ * moment under it magnified; tap to glide there. Everything moves by transform
+ * on the UI thread in quarter-pixel steps: fine enough to read as a glide, and a
+ * playing song still redraws only some 16 times a second. The shape itself is
+ * drawn once per song.
  */
 export function LensSeek({
   track,
   c,
-  isOpen,
   live,
   decorate,
   onSeek,
@@ -76,16 +120,16 @@ export function LensSeek({
   /** Another skin's time text; Lens's own type otherwise. */
   timeStyle?: StyleProp<TextStyle>;
   style?: StyleProp<ViewStyle>;
-  isOpen: boolean;
-  /** Shown: the lens glides every frame; otherwise it steps once a report. */
+  /** Shown: the playhead glides every frame; otherwise it steps once a report. */
   live: boolean;
-  /** The swell and glide home (off while hidden and with reduced motion). */
+  /** The rise, breaths and glides (off while hidden and with reduced motion). */
   decorate: boolean;
   onSeek: (ratio: number) => void;
 }) {
-  const measured = useWaveform(track, isOpen);
+  // Measured even while the player is closed, so it opens on the song's shape, never a line.
+  const measured = useWaveform(track, true);
   // What is drawn. While shown, a new song keeps the last song's shape until its own is measured (never a
-  // flat line in between); each new shape is a new layer (key), which cross-fades with the old one.
+  // flat line in between); each new shape is a new layer (key), which breathes in as the old one sinks.
   const [shape, setShape] = useState(() => ({ bars: measured ?? null, key: 0 }));
   const nextBars = measured === undefined && decorate ? shape.bars : (measured ?? null);
   if (nextBars !== shape.bars) {
@@ -121,33 +165,54 @@ export function LensSeek({
       }
     },
   );
-  // Opening the player, or back from Lyrics / Up Next: the waveform swells out of the line. Not on a song
-  // change (that cross-fades), nor when it is first drawn already shown (a skin switch left a hairline).
+  // Opening the player, or back from Lyrics / Up Next: the waveform rises out of the line. Not on a song
+  // change (that breathes), nor when it is first drawn already shown (a skin switch left a hairline).
   const swell = useSharedValue(1);
   const hasBars = bars !== null;
   const wasDecorated = useRef(decorate);
   useEffect(() => {
     if (decorate && !wasDecorated.current && hasBars) {
-      swell.set(0.05);
-      swell.set(withTiming(1, SWELL));
+      swell.set(FLAT);
+      swell.set(withTiming(1, RISE));
     }
     wasDecorated.current = decorate;
   }, [decorate, hasBars, swell]);
 
-  // Quarter pixels: whole-pixel steps showed as a tick about four times a second, and the magnified bars
-  // (moving 1.7 times as far) shimmered between pixels. Lens, fill and magnified bars all read this one value.
+  // Quarter pixels: whole-pixel steps showed as a tick about four times a second. Playhead, played part and
+  // loupe all read this one value.
   const step = PixelRatio.get() * 4;
   const x = useDerivedValue(() => Math.round(clamp(ratio.get() + rewind.get(), 0, 1) * widthValue.get() * step) / step);
   const swellStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: swell.get() }] }));
   const playedClipStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() - widthValue.get() }] }));
   const playedStyle = useAnimatedStyle(() => ({ transform: [{ translateX: widthValue.get() - x.get() }] }));
-  // Its own value: an animation started inside lensStyle would start again each time the lens moves a pixel.
+  const playheadStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() - PLAYHEAD_W / 2 }] }));
+  // Its own value: an animation started inside a style would start again each time the playhead moves a pixel.
   const held = useDerivedValue(() => withTiming(isScrubbing.get() ? 1 : 0, SCRUB_FEEDBACK));
-  const lensStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.get() - LENS_W / 2 }, { scale: 1 + 0.16 * held.get() }],
-  }));
-  const beforeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: LENS_W / 2 - x.get() * MAGNIFY }] }));
-  const afterStyle = useAnimatedStyle(() => ({ transform: [{ translateX: -x.get() * MAGNIFY }] }));
+  // The loupe's styles stand still while it is away, so a playing song moves only the playhead and the played part.
+  const loupeLeft = useDerivedValue(() =>
+    held.get() === 0 ? 0 : clamp(x.get() - LOUPE_W / 2, -LOUPE_OVERHANG, widthValue.get() - LOUPE_W + LOUPE_OVERHANG),
+  );
+  const loupeStyle = useAnimatedStyle(() => {
+    const k = held.get();
+    return {
+      opacity: k,
+      transform: [{ translateX: loupeLeft.get() }, { translateY: (1 - k) * 10 }, { scale: 0.7 + 0.3 * k }],
+    };
+  });
+  // Inside the loupe the moment under the playhead sits at the playhead's own place, so the loupe can stop at
+  // either end while its contents still follow the finger.
+  const loupeRestStyle = useAnimatedStyle(() =>
+    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: x.get() - loupeLeft.get() - x.get() * MAGNIFY }] },
+  );
+  const loupeClipStyle = useAnimatedStyle(() =>
+    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: x.get() - loupeLeft.get() - LOUPE_W }] },
+  );
+  const loupePlayedStyle = useAnimatedStyle(() =>
+    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: LOUPE_W - x.get() * MAGNIFY }] },
+  );
+  const loupeIndexStyle = useAnimatedStyle(() =>
+    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: x.get() - loupeLeft.get() - 0.75 }] },
+  );
 
   const reportScrub = (value: number) => {
     'worklet';
@@ -214,7 +279,13 @@ export function LensSeek({
     onDeactivate: (event) => {
       'worklet';
       if (!event.canceled && widthValue.get() > 0) {
+        const from = clamp(ratio.get() + rewind.get(), 0, 1);
         grab(event.x);
+        if (glides.get()) {
+          // The song jumps at once; the playhead and played part glide there from where they were.
+          rewind.set(from - ratio.get());
+          rewind.set(withTiming(0, TAP_GLIDE));
+        }
         scheduleOnRN(commitSeek, ratio.get());
       }
     },
@@ -222,38 +293,38 @@ export function LensSeek({
   const gesture = useCompetingGestures(pan, tap);
 
   // Kept between renders: the player re-renders on every song change and play/pause, the shape doesn't.
-  const { d, stroke } = useMemo(() => wavePath(bars, width), [bars, width]);
-  const strip = (color: string) => <Wave d={d} stroke={stroke} width={width} viewWidth={width} height={WAVE_H} color={color} />;
-  const big = (color: string) => <Wave d={d} stroke={stroke} width={width * MAGNIFY} viewWidth={width} height={BIG_H} color={color} />;
+  const path = useMemo(() => wavePath(bars, width), [bars, width]);
+  const strip = (color: string, reflect: number) => <Wave shape={path} width={width} viewWidth={width} height={WAVE_H} color={color} reflect={reflect} />;
+  const big = (color: string, reflect: number) => <Wave shape={path} width={width * MAGNIFY} viewWidth={width} height={BIG_H} color={color} reflect={reflect} />;
+  const breathes = decorate && shape.key > 0;
   const drawing =
     width > 0 ? (
       <>
-        {/* Fades only while shown, and never as it is first drawn (opening on it, or a skin switch). */}
-        <Animated.View
-          key={shape.key}
-          entering={decorate && shape.key > 0 ? SHAPE_IN : undefined}
-          exiting={decorate ? SHAPE_OUT : undefined}
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, seekStyles.clipped, swellStyle]}
-        >
-          {strip(c.waveOff)}
-          {/* The played part: the same wave in ink, shown up to the lens by a clip that slides with it. */}
-          <Animated.View style={[seekStyles.clip, playedClipStyle]}>
-            <Animated.View style={playedStyle}>{strip(c.text)}</Animated.View>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, FROM_BASE, swellStyle]}>
+          {/* Breathes only while shown, and never as it is first drawn (opening on it, or a skin switch). */}
+          <Animated.View
+            key={shape.key}
+            entering={breathes ? BREATHE_IN : undefined}
+            exiting={decorate ? SINK : undefined}
+            style={[StyleSheet.absoluteFill, seekStyles.clipped, FROM_BASE]}
+          >
+            {strip(c.waveOff, REST_REFLECTION)}
+            {/* The played part: the same wave in the accent, shown up to the playhead by a clip that slides with it. */}
+            <Animated.View style={[seekStyles.clip, playedClipStyle]}>
+              <Animated.View style={playedStyle}>{strip(c.accent, PLAYED_REFLECTION)}</Animated.View>
+            </Animated.View>
           </Animated.View>
         </Animated.View>
-        <Animated.View pointerEvents="none" style={[seekStyles.lens, lensStyle]}>
+        <Animated.View pointerEvents="none" style={[seekStyles.playhead, hasBars ? seekStyles.playheadTall : seekStyles.playheadShort, { backgroundColor: c.text }, playheadStyle]} />
+        <Animated.View pointerEvents="none" style={[seekStyles.loupe, loupeStyle]}>
           {/* The shadow on its own view: one that also clips is redrawn on the CPU as it moves. */}
-          <View style={[seekStyles.lensBody, { backgroundColor: c.lens, boxShadow: c.lensShadow }]}>
-            <View style={[seekStyles.lensClip, { backgroundColor: c.accentSoft }]}>
-              {/* Magnified: played in the accent left of centre, the rest faint to the right. */}
-              <View style={[seekStyles.half, seekStyles.halfBefore]}>
-                <Animated.View style={[seekStyles.big, beforeStyle]}>{big(c.accent)}</Animated.View>
-              </View>
-              <View style={[seekStyles.half, seekStyles.halfAfter]}>
-                <Animated.View style={[seekStyles.big, afterStyle]}>{big(c.waveOff)}</Animated.View>
-              </View>
-              <Shine c={c} />
+          <View style={[seekStyles.loupeBody, { backgroundColor: c.lens, boxShadow: c.lensShadow }]}>
+            <View style={seekStyles.loupeClip}>
+              <Animated.View style={[seekStyles.big, loupeRestStyle]}>{big(c.waveOff, REST_REFLECTION)}</Animated.View>
+              <Animated.View style={[seekStyles.clip, loupeClipStyle]}>
+                <Animated.View style={[seekStyles.big, loupePlayedStyle]}>{big(c.accent, PLAYED_REFLECTION)}</Animated.View>
+              </Animated.View>
+              <Animated.View style={[seekStyles.loupeIndex, { backgroundColor: c.text }, loupeIndexStyle]} />
             </View>
             <View style={[seekStyles.ring, { borderColor: c.lensRing }]} />
           </View>
@@ -364,23 +435,15 @@ function SeekLive({
   );
 }
 
-/** The glass's shine over the top and its faint lower edge: drawn once, it moves with the lens and is never redrawn. */
-function Shine({ c }: { c: LensColors }) {
-  return <View style={[seekStyles.shine, { backgroundImage: c.lensShine, boxShadow: c.lensLow }]} />;
-}
-
 /** Stand-in bars for a still when the song has no measured waveform (the sample song, Expo Go): song-like, not the song. */
-const SAMPLE_BARS = Array.from({ length: WAVEFORM_BARS }, (_, index) => 0.28 + 0.62 * Math.abs(Math.sin(index * 0.9) * Math.sin(index * 0.21 + 1)));
+const SAMPLE_BARS = Array.from({ length: WAVEFORM_BARS }, (_, index) => 0.28 + 0.62 * Math.abs(Math.sin(index * 0.45) * Math.sin(index * 0.105 + 1)));
 
 /** The bars a still of `track` shows: its waveform once measured, the stand-in otherwise. */
 export function useStillBars(track: MusicTrack, enabled: boolean): number[] {
   return useWaveform(track, enabled) ?? SAMPLE_BARS;
 }
 
-/**
- * The Lens seek as a still, for the skin picker: the waveform, played in ink up to the lens at `ratio`,
- * the lens magnifying the moment under it, and the times. Drawn once.
- */
+/** The waveform seek as a still, for the skin picker: played in the accent up to the playhead at `ratio`, and the times. Drawn once. */
 export function StillSeek({
   c,
   ratio,
@@ -402,30 +465,16 @@ export function StillSeek({
   style?: StyleProp<ViewStyle>;
 }) {
   const at = Math.round(ratio * width);
-  const { d, stroke } = wavePath(bars, width);
-  const big = (color: string, shift: number) => (
-    <View style={[seekStyles.big, { transform: [{ translateX: shift }] }]}>
-      <Wave d={d} stroke={stroke} width={width * MAGNIFY} viewWidth={width} height={BIG_H} color={color} />
-    </View>
-  );
+  const path = wavePath(bars, width);
   const time = timeStyle ?? [seekStyles.time, { fontFamily: c.medium, color: c.muted }];
   return (
     <>
       <View pointerEvents="none" style={[seekStyles.seek, style]}>
-        <Wave d={d} stroke={stroke} width={width} viewWidth={width} height={WAVE_H} color={c.waveOff} />
+        <Wave shape={path} width={width} viewWidth={width} height={WAVE_H} color={c.waveOff} reflect={REST_REFLECTION} />
         <View style={[seekStyles.stillClip, { width: at }]}>
-          <Wave d={d} stroke={stroke} width={width} viewWidth={width} height={WAVE_H} color={c.text} />
+          <Wave shape={path} width={width} viewWidth={width} height={WAVE_H} color={c.accent} reflect={PLAYED_REFLECTION} />
         </View>
-        <View style={[seekStyles.lens, { transform: [{ translateX: at - LENS_W / 2 }] }]}>
-          <View style={[seekStyles.lensBody, { backgroundColor: c.lens, boxShadow: c.lensShadow }]}>
-            <View style={[seekStyles.lensClip, { backgroundColor: c.accentSoft }]}>
-              <View style={[seekStyles.half, seekStyles.halfBefore]}>{big(c.accent, LENS_W / 2 - at * MAGNIFY)}</View>
-              <View style={[seekStyles.half, seekStyles.halfAfter]}>{big(c.waveOff, -at * MAGNIFY)}</View>
-              <Shine c={c} />
-            </View>
-            <View style={[seekStyles.ring, { borderColor: c.lensRing }]} />
-          </View>
-        </View>
+        <View style={[seekStyles.playhead, bars ? seekStyles.playheadTall : seekStyles.playheadShort, { backgroundColor: c.text, transform: [{ translateX: at - PLAYHEAD_W / 2 }] }]} />
       </View>
       {times && (
         <View style={seekStyles.times}>
@@ -449,47 +498,55 @@ const seekStyles = StyleSheet.create({
   clipped: {
     overflow: 'hidden',
   },
-  lens: {
+  playhead: {
     position: 'absolute',
-    top: (WAVE_H - LENS_H) / 2,
     left: 0,
-    width: LENS_W,
-    height: LENS_H,
+    width: PLAYHEAD_W,
+    borderRadius: PLAYHEAD_W / 2,
   },
-  lensBody: {
-    flex: 1,
-    borderRadius: LENS_W / 2,
-  },
-  lensClip: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: LENS_W / 2,
-    overflow: 'hidden',
-  },
-  half: {
-    position: 'absolute',
+  // Down to the line the bars stand on, not through their reflection.
+  playheadTall: {
     top: 0,
-    bottom: 0,
-    width: LENS_W / 2,
-    overflow: 'hidden',
+    height: WAVE_BASE + 1,
   },
-  halfBefore: {
+  // On the plain line (no waveform): a short mark across it.
+  playheadShort: {
+    top: WAVE_BASE - 9,
+    height: 18,
+  },
+  loupe: {
+    position: 'absolute',
     left: 0,
+    top: -LOUPE_H - 8,
+    width: LOUPE_W,
+    height: LOUPE_H,
+    transformOrigin: 'bottom',
   },
-  halfAfter: {
-    left: LENS_W / 2,
+  loupeBody: {
+    flex: 1,
+    borderRadius: LOUPE_RADIUS,
+  },
+  loupeClip: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: LOUPE_RADIUS,
+    overflow: 'hidden',
   },
   big: {
     position: 'absolute',
     left: 0,
-    top: (LENS_H - BIG_H) / 2,
+    top: (LOUPE_H - BIG_H) / 2 - 2,
   },
-  shine: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: LENS_W / 2,
+  loupeIndex: {
+    position: 'absolute',
+    left: 0,
+    top: 7,
+    bottom: 7,
+    width: 1.5,
+    borderRadius: 0.75,
   },
   ring: {
     ...StyleSheet.absoluteFill,
-    borderRadius: LENS_W / 2,
+    borderRadius: LOUPE_RADIUS,
     borderWidth: 1,
   },
   times: {
@@ -497,12 +554,7 @@ const seekStyles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 7,
   },
-  time: {
-    fontWeight: 'normal',
-    fontSize: 12.5,
-    lineHeight: 16,
-    fontVariant: ['tabular-nums'],
-  },
+  time: LENS_TIME_TEXT,
   stillClip: {
     position: 'absolute',
     left: 0,

@@ -9,8 +9,8 @@ import type { MusicTrack } from '../types';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const demo: typeof import('../library/demoTracks') | null = __DEV__ ? require('../library/demoTracks') : null;
 
-/** How many bars a waveform has, whatever the song's length (the Lens mock's 60). */
-export const WAVEFORM_BARS = 60;
+/** How many bars a waveform has, whatever the song's length: hairlines, about 3 dp apart on a phone. */
+export const WAVEFORM_BARS = 120;
 
 /** Songs whose waveform (or "none") stays in memory; the oldest goes first. */
 const MEMORY_SIZE = 50;
@@ -27,13 +27,30 @@ function remember(trackId: string, bars: number[] | null) {
   }
 }
 
+function measure(trackId: string): Promise<number[] | null> {
+  return getWaveform(trackId, WAVEFORM_BARS).then((measured) => {
+    const bars = measured ?? demo?.demoWaveform(trackId, WAVEFORM_BARS) ?? null;
+    remember(trackId, bars);
+    return bars;
+  });
+}
+
+/**
+ * Measures a song ahead of a skip (the songs either side), so its waveform is ready on the skip's first frame.
+ * Muse's one waveform thread takes them after the song playing, which was asked first.
+ */
+export function measureWaveform(trackId: string) {
+  if (!remembered.has(trackId) && AppState.currentState === 'active') {
+    void measure(trackId);
+  }
+}
+
 /**
  * The song's loudness over time, WAVEFORM_BARS values from 0 to 1, measured
  * once per song by Muse's decoder and cached on the phone. Undefined until it is
  * ready (or when `enabled` is false and it was not measured yet); null when it cannot
  * be read (Expo Go, bar the demo songs; a file that will not decode). Callers draw a plain
- * line for either. One measured before shows even while not enabled, so the closed player
- * opens with it rather than a line.
+ * line for either. One measured before shows even while not enabled.
  */
 export function useWaveform(track: MusicTrack, enabled: boolean): number[] | null | undefined {
   const trackId = track.id;
@@ -44,17 +61,15 @@ export function useWaveform(track: MusicTrack, enabled: boolean): number[] | nul
       return;
     }
     let isActive = true;
-    const measure = () =>
-      void getWaveform(trackId, WAVEFORM_BARS).then((measured) => {
-        const bars = measured ?? demo?.demoWaveform(trackId, WAVEFORM_BARS) ?? null;
-        remember(trackId, bars);
+    const measureNow = () =>
+      void measure(trackId).then((bars) => {
         if (isActive) {
           setLoaded({ trackId, bars });
         }
       });
     // Not with the screen off (the open player stays "open" there): songs that change unseen are measured on return.
     if (AppState.currentState === 'active') {
-      measure();
+      measureNow();
       return () => {
         isActive = false;
       };
@@ -62,7 +77,7 @@ export function useWaveform(track: MusicTrack, enabled: boolean): number[] | nul
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         subscription.remove();
-        measure();
+        measureNow();
       }
     });
     return () => {

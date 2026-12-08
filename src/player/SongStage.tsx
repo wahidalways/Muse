@@ -151,16 +151,30 @@ export function useSongChange({
       return;
     }
     busy.current = true;
+    // The player moves on past the skip's song (or back to the one it left): that wait is over, and this is a
+    // change like any other. Kept, a burst that nets back would hold the wrong song on screen until the timer.
+    pending.current = null;
+    clearTimeout(restoreTimer.current);
     // Safety net: a change that never shows (the player did not move) must not hold the next taps for good.
     busyTimer.current = setTimeout(() => {
       busy.current = false;
     }, SONG_WAIT_MS);
-    burst.current = steps > 0 ? 1 : -1;
+    const direction = steps > 0 ? 1 : -1;
+    burst.current = direction;
     const step = steps > 0 ? onNext : onPrevious;
+    let landing: MusicTrack | null = null;
     for (let i = 0; i < Math.abs(steps); i += 1) {
+      landing = trackAfterSkip(direction) ?? landing;
       step();
     }
-  }, [onNext, onPrevious]);
+    const back = landing;
+    if (back && back.id === live.current.id) {
+      // Back to the song the player had before the skip (Next then Previous): its moves all came in one go, so
+      // the player's song never changed and no change will come to show it. It shows now.
+      burst.current = null;
+      setShown((now) => (now.track.id === back.id ? now : { track: back, direction, swiped: false }));
+    }
+  }, [onNext, onPrevious, trackAfterSkip]);
 
   /** The song on screen settles back where it was. */
   const restore = useCallback(() => {

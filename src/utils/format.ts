@@ -127,11 +127,12 @@ const LOSSLESS = new Set(['FLAC', 'ALAC', 'WAV', 'AIFF', 'APE', 'WavPack', 'DSD'
  * A file's audio in parts, for the player's badge row. `quality` is a plain
  * fact of the file: Lossless for a lossless format, Hi-Res when that lossless
  * audio is beyond CD (more than 16-bit or more than 48 kHz). `specs` are
- * bit depth (lossless only), sample rate, bitrate, and Mono or "6 ch" only
- * when not stereo. Unknown parts are left out; the format falls back to the
- * file extension.
+ * bit depth (lossless only), sample rate, bitrate (lossy only, unless
+ * `everything`: a lossless file's is just bits x rate x channels), and Mono
+ * or "6 ch" only when not stereo. Unknown parts are left out; the format falls
+ * back to the file extension.
  */
-export function summarizeAudio(details: FileAudio, filename: string) {
+export function summarizeAudio(details: FileAudio, filename: string, everything = false) {
   const extension = filename.includes('.') ? filename.split('.').pop()!.toUpperCase() : '';
   const format =
     (details?.codec && FORMAT_NAMES[details.codec.toLowerCase()]) ||
@@ -160,7 +161,7 @@ export function summarizeAudio(details: FileAudio, filename: string) {
   if (sampleRate) {
     specs.push(`${Number((sampleRate / 1000).toFixed(1))} kHz`);
   }
-  if (details?.bitrate && details.bitrate > 0) {
+  if (details?.bitrate && details.bitrate > 0 && (everything || !lossless)) {
     specs.push(`${Math.round(details.bitrate / 1000).toLocaleString('en-US')} kbps`);
   }
   if (details?.channels && details.channels !== 2) {
@@ -174,7 +175,7 @@ export function summarizeAudio(details: FileAudio, filename: string) {
  * "FLAC · Hi-Res · 24-bit · 96 kHz · 4,608 kbps · Stereo".
  */
 export function formatAudioDetails(details: FileAudio, filename: string): string {
-  const { format, quality, specs } = summarizeAudio(details, filename);
+  const { format, quality, specs } = summarizeAudio(details, filename, true);
   // Song info is the full record, so it names Stereo too.
   const stereo = details?.channels === 2 ? ['Stereo'] : [];
   return [format, quality, ...specs, ...stereo].filter(Boolean).join(' · ');

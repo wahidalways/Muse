@@ -1,5 +1,6 @@
 import { memo, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pressable } from '../components/Pressable';
 import Animated, {
   useAnimatedReaction,
@@ -10,7 +11,6 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { MusicTrack } from '../types';
 import { Appear } from '../components/Appear';
 import { Sheet } from '../components/Sheet';
@@ -18,19 +18,21 @@ import { AlbumArtwork } from '../components/AlbumArtwork';
 import { ControlIcon, PlaybackGlyph, usePlayerPlayButton } from '../components/icons';
 import { Segmented } from '../components/SettingsList';
 import { showToast } from '../components/Toast';
-import { SKIN_SEEK_BAR, setPreference, usePreferences, useSeekBar, type PlayerSkin, type SeekBar } from '../settings/preferences';
+import { SKIN_SEEK_BAR, SKIN_VOLUME_BAR, setPreference, usePreferences, useSeekBar, useVolumeBar, type PlayerSkin, type SeekBar, type VolumeBar } from '../settings/preferences';
+import { SHEET_RISE_MS } from '../motion/motion';
 import { TINT_FADE } from '../theme/dynamicAccent';
 import { ThemeContext } from '../theme/theme';
 import { useAppStyles } from '../theme/styles';
 import { formatTrackDuration } from '../utils/format';
 import { hapticSelection } from '../utils/haptics';
 import { VinylDisc } from './VinylDisc';
-import { GROUP_GAP_MAX, PREVIEW_AT } from './playerFrame';
+import { GROUP_GAP_MAX, PREVIEW_AT, SEEK_EVEN, classicArtSize, volumeDrop } from './playerFrame';
 import { StillSlider } from './progress';
 import { StillSeek, useStillBars } from './skins/lens/LensSeek';
+import { STILL_VOLUME, VOLUME_BARS, VOLUME_ROOM, VolumeSlider, canShowVolumeSlider, volumeBarHint } from './VolumeSlider';
 import { lensColors } from './skins/lens/look';
 import { BODY_SKINS, isBodySkin, useBodySkin } from './skins/registry';
-import { MINIMAL_TITLE_LINES, minimalLabels, minimalTitleSize, minimalTitleStyle } from './minimalType';
+import { MINIMAL_TITLE_LINES, minimalTitleSize, minimalTitleStyle } from './minimalType';
 
 /** Classic first (the default), then Lens, Muse's own look, one swipe away; the rest after. */
 const SKIN_ORDER: PlayerSkin[] = ['classic', 'lens', 'bleed', 'vinyl', 'minimal', 'sleeve', 'instrument'];
@@ -38,7 +40,7 @@ export const PLAYER_SKINS: { id: PlayerSkin; label: string; hint: string }[] = [
   { id: 'classic' as const, label: 'Classic', hint: 'Big cover, controls below' },
   { id: 'bleed' as const, label: 'Full-bleed', hint: 'Cover edge to edge' },
   { id: 'vinyl' as const, label: 'Vinyl', hint: 'A record that turns' },
-  { id: 'minimal' as const, label: 'Minimal type', hint: 'Small cover, huge title' },
+  { id: 'minimal' as const, label: 'Minimal type', hint: 'No picture, just the title' },
   ...Object.values(BODY_SKINS).map(({ id, label, hint }) => ({ id, label, hint })),
 ].sort((a, b) => SKIN_ORDER.indexOf(a.id) - SKIN_ORDER.indexOf(b.id));
 export const skinLabel = (skin: PlayerSkin) => PLAYER_SKINS.find((item) => item.id === skin)?.label ?? 'Classic';
@@ -50,13 +52,13 @@ export const SEEK_BARS: { id: SeekBar; label: string }[] = [
   { id: 'waveform', label: 'Waveform' },
 ];
 
-/** What `bar` looks like in `skin`: Straight is Sleeve's ruler and Instrument's tape, and in Lens the lens rides every line. */
+/** What `bar` looks like in `skin`: Straight is Sleeve's ruler and Instrument's tape. */
 export function seekBarHint(bar: SeekBar, skin: PlayerSkin): string {
   if (bar === 'waveform') {
-    return "The song's own shape, under a lens that magnifies it";
+    return "The song's own shape in fine bars; a loupe rises while you scrub";
   }
   if (bar === 'wave') {
-    return skin === 'lens' ? 'A flowing wave under the lens' : 'Flows gently while music plays';
+    return 'Flows gently while music plays';
   }
   if (skin === 'sleeve') {
     return "The sleeve's printed ruler";
@@ -64,8 +66,11 @@ export function seekBarHint(bar: SeekBar, skin: PlayerSkin): string {
   if (skin === 'instrument') {
     return 'The tape scale under a lit pointer';
   }
-  return skin === 'lens' ? 'A plain line under the lens' : 'A still, plain line';
+  return 'A still, plain line';
 }
+
+/** The previews' room at the last opening, so the next one draws the skin in use in the sheet's first frame. */
+let lastRoom: { width: number; height: number } | null = null;
 
 const PREVIEW_WIDTH = 136;
 /** The header's height with its margins, as in the real player. */
@@ -121,29 +126,37 @@ export function PlayerSkinSheet({
 
 function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, string] | null; onClose: () => void }) {
   const styles = useAppStyles();
-  const { playerSkin: current, seekBars } = usePreferences();
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-  const [index, setIndex] = useState(() => Math.max(0, PLAYER_SKINS.findIndex((skin) => skin.id === current)));
-  // Seek bars picked here, per skin; only the skin you use keeps its pick.
+  const { playerSkin: current, seekBars, volumeBars, showVolumeSlider } = usePreferences();
+  const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
+  const [start] = useState(() => Math.max(0, PLAYER_SKINS.findIndex((skin) => skin.id === current)));
+  const [index, setIndex] = useState(start);
+  // Seek bars and volume sliders picked here, per skin; only the skin you use keeps its pick.
   const [bars, setBars] = useState(seekBars);
-  // The room the previews get: whatever the sheet has left over (measured).
-  const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
-  // Neighbours draw first, so the sheet rises without drawing seven players; the rest just after.
-  const [allDrawn, setAllDrawn] = useState(false);
+  const [volumes, setVolumes] = useState(volumeBars);
+  // Only offered when the player shows it (Settings › Player › Volume slider).
+  const [withVolume] = useState(() => showVolumeSlider && canShowVolumeSlider());
+  // The room the previews get: whatever the sheet has left over (measured, then remembered for the next opening).
+  const [room, setRoom] = useState(lastRoom);
+  // How far from the skin in use the previews are drawn: that one rises with the sheet, then one step further out
+  // each frame once it has risen, so neither the rise nor a swipe waits on drawing a player.
+  const [reach, setReach] = useState(0);
   useEffect(() => {
-    const timer = setTimeout(() => setAllDrawn(true), 400);
+    if (reach >= PLAYER_SKINS.length - 1) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setReach(reach + 1), reach === 0 ? SHEET_RISE_MS : 16);
     return () => clearTimeout(timer);
-  }, []);
+  }, [reach]);
 
+  const previewSize = (height: number) => Math.round(height * (screenWidth / screenHeight));
   const pager = useAnimatedRef<Animated.ScrollView>();
   // Where the row is scrolled, on the UI thread; it starts on the skin in use.
-  const offset = useSharedValue(0);
+  const offset = useSharedValue(room ? start * (previewSize(room.height) + PAGE_GAP) : 0);
   const onScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
       offset.set(event.contentOffset.x);
     },
   });
-  const previewSize = (height: number) => Math.round(height * (screenWidth / screenHeight));
   const previewWidth = room ? previewSize(room.height) : 0;
   // 0 until measured: with the gap alone, the starting offset read as a page far past the end (Instrument).
   const pageWidth = previewWidth > 0 ? previewWidth + PAGE_GAP : 0;
@@ -171,7 +184,9 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
   const skin = PLAYER_SKINS[index];
   const savedBar = seekBars[skin.id] ?? SKIN_SEEK_BAR[skin.id];
   const bar = bars[skin.id] ?? SKIN_SEEK_BAR[skin.id];
-  const changed = skin.id !== current || bar !== savedBar;
+  const savedVolume = volumeBars[skin.id] ?? SKIN_VOLUME_BAR[skin.id];
+  const volume = volumes[skin.id] ?? SKIN_VOLUME_BAR[skin.id];
+  const changed = skin.id !== current || bar !== savedBar || volume !== savedVolume;
   const bleed = Number(styles.sleepTimerSheet.paddingHorizontal) || 0;
   const jump = (to: number) => {
     hapticSelection();
@@ -188,7 +203,7 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
           if (!room) {
             offset.set(index * (previewSize(height) + PAGE_GAP));
           }
-          setRoom((was) => (was && was.width === width && was.height === height ? was : { width, height }));
+          setRoom((was) => (was && was.width === width && was.height === height ? was : (lastRoom = { width, height })));
         }}
       >
         {room && previewWidth > 0 && (
@@ -198,7 +213,10 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
             showsHorizontalScrollIndicator={false}
             snapToInterval={pageWidth}
             decelerationRate="fast"
-            contentOffset={{ x: index * pageWidth, y: 0 }}
+            // A fling to the first page stopped up to 6 dp past it, off centre, and the next tap only stopped that.
+            overScrollMode="never"
+            // The start only: Android scrolls to it whenever it changes, so following the page would yank the row mid-swipe.
+            contentOffset={{ x: start * pageWidth, y: 0 }}
             onScroll={onScroll}
             onMomentumScrollEnd={() => {
               if (ticked.current !== index) {
@@ -218,8 +236,15 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
                 onPress={page === index ? undefined : () => jump(page)}
                 label={item.label}
               >
-                {(allDrawn || Math.abs(page - index) <= 1) && (
-                  <SkinPreview skin={item.id} track={track} tint={tint} previewWidth={previewWidth} seekBar={bars[item.id] ?? SKIN_SEEK_BAR[item.id]} />
+                {(Math.abs(page - start) <= reach || (reach > 0 && Math.abs(page - index) <= 1)) && (
+                  <SkinPreview
+                    skin={item.id}
+                    track={track}
+                    tint={tint}
+                    previewWidth={previewWidth}
+                    seekBar={bars[item.id] ?? SKIN_SEEK_BAR[item.id]}
+                    volume={withVolume ? (volumes[item.id] ?? SKIN_VOLUME_BAR[item.id]) : null}
+                  />
                 )}
               </Page>
             ))}
@@ -232,7 +257,8 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
           <Text style={styles.playerSkinLabel}>{skin.label}</Text>
           {skin.id === current && <Text style={styles.playerSkinInUse}>IN USE</Text>}
         </View>
-        <Text numberOfLines={2} style={styles.playerSkinHint}>
+        {/* Always two lines tall: a hint that wraps (Sleeve's) would otherwise shrink every preview mid-swipe. */}
+        <Text numberOfLines={2} style={[styles.playerSkinHint, { minHeight: 2 * Number(styles.playerSkinHint.lineHeight) * fontScale }]}>
           {skin.hint}
         </Text>
       </Appear>
@@ -241,6 +267,8 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
         ref={chips}
         horizontal
         showsHorizontalScrollIndicator={false}
+        // As the previews: a fling to the start stuck past it, and the next chip tap did nothing.
+        overScrollMode="never"
         style={{ marginHorizontal: -bleed, flexGrow: 0 }}
         contentContainerStyle={[styles.playerSkinChips, { paddingHorizontal: bleed }]}
       >
@@ -281,6 +309,21 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
         </Text>
       </View>
 
+      {withVolume && (
+        <View style={styles.playerSkinSeek}>
+          <Text style={styles.playerSkinSeekTitle}>Volume slider</Text>
+          <Segmented
+            label={`Volume slider in ${skin.label}`}
+            options={VOLUME_BARS}
+            value={volume}
+            onChange={(value) => setVolumes({ ...volumes, [skin.id]: value })}
+          />
+          <Text numberOfLines={1} style={styles.playerSkinHint}>
+            {volumeBarHint(volume, skin.id)}
+          </Text>
+        </View>
+      )}
+
       <Pressable
         accessibilityRole="button"
         onPress={() => {
@@ -289,18 +332,25 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
             if (bar !== savedBar) {
               setPreference('seekBars', { ...seekBars, [skin.id]: bar });
             }
+            if (volume !== savedVolume) {
+              setPreference('volumeBars', { ...volumeBars, [skin.id]: volume });
+            }
             if (skin.id !== current) {
               setPreference('playerSkin', skin.id);
               showToast('Player skin changed', { detail: skin.label, icon: 'skin' });
-            } else {
+            } else if (bar !== savedBar && volume !== savedVolume) {
+              showToast('Seek bar and volume slider changed', { detail: skin.label, icon: 'skin' });
+            } else if (bar !== savedBar) {
               showToast('Seek bar changed', { detail: `${SEEK_BARS.find((item) => item.id === bar)?.label} in ${skin.label}`, icon: 'skin' });
+            } else {
+              showToast('Volume slider changed', { detail: `${VOLUME_BARS.find((item) => item.id === volume)?.label} in ${skin.label}`, icon: 'skin' });
             }
           }
           onClose();
         }}
         style={[styles.primaryButton, styles.playerSkinUse]}
       >
-        <Text style={styles.primaryButtonLabel}>{skin.id !== current ? `Use ${skin.label}` : bar !== savedBar ? 'Save' : `Keep ${skin.label}`}</Text>
+        <Text style={styles.primaryButtonLabel}>{skin.id !== current ? `Use ${skin.label}` : changed ? 'Save' : `Keep ${skin.label}`}</Text>
       </Pressable>
     </View>
   );
@@ -336,7 +386,10 @@ export function Page({
       onPress={onPress}
       style={[styles.playerSkinPage, { width: pageWidth }]}
     >
-      <Animated.View style={style}>{children}</Animated.View>
+      {/* Kept as a picture: the swipe moves, shrinks and fades it without drawing the whole player again each frame. */}
+      <Animated.View renderToHardwareTextureAndroid style={style}>
+        {children}
+      </Animated.View>
     </Pressable>
   );
 }
@@ -352,6 +405,7 @@ export const SkinPreview = memo(function SkinPreview({
   tint,
   previewWidth = PREVIEW_WIDTH,
   seekBar,
+  volume: volumeProp,
 }: {
   skin: PlayerSkin;
   track: MusicTrack;
@@ -360,6 +414,8 @@ export const SkinPreview = memo(function SkinPreview({
   previewWidth?: number;
   /** The seek bar to show; the one chosen for `skin` otherwise. */
   seekBar?: SeekBar;
+  /** The volume slider to show (null: none); otherwise as the player shows it. */
+  volume?: VolumeBar | null;
 }) {
   const styles = useAppStyles();
   const { theme } = useContext(ThemeContext);
@@ -367,11 +423,17 @@ export const SkinPreview = memo(function SkinPreview({
   const { width, height } = useWindowDimensions();
   const chosenBar = useSeekBar(skin);
   const bar = seekBar ?? chosenBar;
+  const chosenVolume = useVolumeBar(skin);
+  const volumeShown = usePreferences().showVolumeSlider && canShowVolumeSlider();
+  const volume = volumeProp === undefined ? (volumeShown ? chosenVolume : null) : volumeProp;
+  const insets = useSafeAreaInsets();
   const bars = useStillBars(track, !isBodySkin(skin) && bar === 'waveform');
   const scale = previewWidth / width;
   const bodySkin = useBodySkin(skin);
   const accent = String(styles.libraryTrackTitleCurrent.color);
   const frame = { width: previewWidth, height: Math.round(height * scale) };
+  /** Minimal type's title box, measured as in the player. */
+  const [titleRoom, setTitleRoom] = useState(0);
   if (isBodySkin(skin)) {
     // A designed skin draws its own still picture at the phone's size, scaled like the others; an empty frame
     // for the moment its typefaces load (text drawn before them would keep the system font).
@@ -380,16 +442,19 @@ export const SkinPreview = memo(function SkinPreview({
       <View style={[styles.playerSkinPreview, frame]}>
         {Preview && (
           <View style={{ width, height, transform: [{ scale }], transformOrigin: 'left top' }}>
-            <Preview track={track} theme={theme} accent={accent} width={width} height={height} seekBar={bar} />
+            <Preview track={track} theme={theme} accent={accent} width={width} height={height} seekBar={bar} volume={volume} />
           </View>
         )}
       </View>
     );
   }
-  const art = width - 48;
+  // As the player sizes it: the volume slider's room is kept even while it is off, so the cover is the same either way.
+  const volumeRoom = canShowVolumeSlider();
+  const art = classicArtSize(width, height, insets, volumeRoom ? VOLUME_ROOM : 0);
   const times: [string, string] = [formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)];
   // Classic, Full-bleed and Vinyl group the title, seek bar and controls, as the player does with room to spare.
-  const gap = skin === 'minimal' ? null : <View style={{ height: GROUP_GAP_MAX }} />;
+  const gapSize = skin === 'minimal' ? 0 : GROUP_GAP_MAX;
+  const gap = gapSize > 0 ? <View style={{ height: gapSize }} /> : null;
   const title = (
     <View style={[styles.fullPlayerTrackBlock, styles.fullPlayerTrackInfo, skin === 'bleed' && styles.playerBleedInfo]}>
       <View style={styles.fullPlayerTrackCopy}>
@@ -425,37 +490,34 @@ export const SkinPreview = memo(function SkinPreview({
       </>
     );
   } else if (skin === 'minimal') {
-    // As in the player (FullPlayer); a preview has no queue, so only genre and year show beside the cover.
-    const [placeLabel, tagLabel] = minimalLabels(track, 0, 1);
+    // As in the player (FullPlayer): the words alone, the title sized to its room, the details' place kept.
     hero = (
       <>
-        <View style={styles.playerMinimalTop}>
-          <AlbumArtwork track={track} size={116} radius={16} />
-          <View style={styles.playerMinimalSide}>
-            <Text style={styles.playerMinimalLabel}>{placeLabel}</Text>
-            <Text numberOfLines={2} style={styles.playerMinimalLabel}>
-              {tagLabel}
-            </Text>
-          </View>
-          <ControlIcon name="heart-outline" size={22} />
-        </View>
-        <View style={styles.playerMinimalWords}>
+        <View style={styles.playerMinimalTitleBox} onLayout={(event) => setTitleRoom(Math.floor(event.nativeEvent.layout.height))}>
           <Text
             numberOfLines={MINIMAL_TITLE_LINES}
             textBreakStrategy="balanced"
             allowFontScaling={false}
-            style={[styles.playerMinimalTitle, minimalTitleStyle(minimalTitleSize(track.title, width - 48))]}
+            style={[styles.playerMinimalTitle, minimalTitleStyle(minimalTitleSize(track.title, width - 48, titleRoom))]}
           >
             {track.title}
           </Text>
-          <Text numberOfLines={1} style={styles.playerMinimalArtist}>
-            {track.artist ?? 'Unknown artist'}
-          </Text>
-          {track.album ? (
-            <Text numberOfLines={1} style={styles.playerMinimalAlbum}>
-              {track.album}
-            </Text>
-          ) : null}
+        </View>
+        <View style={styles.playerMinimalWords}>
+          <View style={styles.playerMinimalCredits}>
+            <View style={styles.playerMinimalCopy}>
+              <Text numberOfLines={1} style={styles.playerMinimalArtist}>
+                {track.artist ?? 'Unknown artist'}
+              </Text>
+              {track.album ? (
+                <Text numberOfLines={1} style={styles.playerMinimalAlbum}>
+                  {track.album}
+                </Text>
+              ) : null}
+            </View>
+            <ControlIcon name="heart-outline" size={22} />
+          </View>
+          <View style={styles.playerMetaRow} />
         </View>
       </>
     );
@@ -480,15 +542,9 @@ export const SkinPreview = memo(function SkinPreview({
         }}
       >
         {tint && (
-          <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
-            <Defs>
-              <LinearGradient id="skinTint" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={tint[0]} />
-                <Stop offset={TINT_FADE} stopColor={tint[0]} stopOpacity={0} />
-              </LinearGradient>
-            </Defs>
-            <Rect x="0" y="0" width="100%" height="100%" fill="url(#skinTint)" />
-          </Svg>
+          // The player's wash, drawn the same way (Android's gradient shader): as an SVG it was a
+          // full-screen bitmap painted on the UI thread, about 20 ms for each preview.
+          <View style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(to bottom, ${tint[0]}, ${tint[1]} ${TINT_FADE * 100}%)` }]} />
         )}
         <View style={[styles.fullPlayer, styles.playerPreviewBody]}>
           <View style={[styles.fullPlayerHeader, skin === 'bleed' && styles.playerHeaderOver]}>
@@ -514,14 +570,16 @@ export const SkinPreview = memo(function SkinPreview({
               <StillSeek
                 c={lensColors(theme, accent)}
                 ratio={PREVIEW_AT}
-                width={art}
+                width={width - 48}
                 bars={bars}
                 times={times}
                 timeStyle={styles.playerTimeText}
                 style={{ marginTop: 0 }}
               />
             ) : (
-              <StillSlider look={bar} ratio={PREVIEW_AT} width={art} times={times} />
+              <View style={{ paddingBottom: SEEK_EVEN }}>
+                <StillSlider look={bar} ratio={PREVIEW_AT} width={width - 48} times={times} />
+              </View>
             )}
             {gap}
             <View style={styles.fullPlayerControls}>
@@ -542,7 +600,18 @@ export const SkinPreview = memo(function SkinPreview({
                 <ControlIcon name="repeat" size={18} tone="muted" />
               </View>
             </View>
-            {gap}
+            {/* Midway between the buttons and the bar, as in the player. */}
+            {volumeRoom ? (
+              <View style={{ height: VOLUME_ROOM + gapSize }}>
+                {volume && (
+                  <View style={{ marginTop: volumeDrop(gapSize) }}>
+                    <VolumeSlider active={false} still={STILL_VOLUME} look={volume} />
+                  </View>
+                )}
+              </View>
+            ) : (
+              gap
+            )}
           </View>
           <View style={styles.playerBar}>
             {['Lyrics', '1×', '', 'Up Next'].map((text, index) => (

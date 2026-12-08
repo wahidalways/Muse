@@ -2,16 +2,18 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AlbumArtwork } from '../../../components/AlbumArtwork';
 import { ControlIcon } from '../../../components/icons';
-import type { SeekBar } from '../../../settings/preferences';
+import type { SeekBar, VolumeBar } from '../../../settings/preferences';
 import type { Theme } from '../../../theme/theme';
 import type { MusicTrack } from '../../../types';
 import { formatTrackDuration, summarizeAudio } from '../../../utils/format';
+import { AudioSeal } from '../../DetailsMarks';
 import { PREVIEW_AT } from '../../playerFrame';
 import { StillSlider } from '../../progress';
+import { STILL_VOLUME, VOLUME_ROOM, VolumeSlider, canShowVolumeSlider } from '../../VolumeSlider';
 import type { SkinModule } from '../types';
 import { ART_RADIUS, Bar, Header, LensBody, Transport, b, deckGap, glassFill, lensArt } from './Body';
 import { StillSeek, useStillBars } from './LensSeek';
-import { lensColors } from './look';
+import { LENS_TIME_TEXT, lensColors, lensVolumeTone } from './look';
 
 function LensBackdrop({ theme }: { theme: Theme }) {
   return <View style={[StyleSheet.absoluteFill, { backgroundColor: lensColors(theme, '').bg }]} />;
@@ -30,6 +32,7 @@ function LensPreview({
   width,
   height,
   seekBar,
+  volume,
 }: {
   track: MusicTrack;
   theme: Theme;
@@ -37,16 +40,17 @@ function LensPreview({
   width: number;
   height: number;
   seekBar: SeekBar;
+  volume: VolumeBar | null;
 }) {
   const c = lensColors(theme, accent);
   const bars = useStillBars(track, seekBar === 'waveform');
-  const art = lensArt(width - 48, Math.round(Math.max(160, Math.min(width - 48, 520, height - 470))));
+  const art = lensArt(width - 48, Math.round(Math.max(160, Math.min(width - 48, 520, height - 470 - (canShowVolumeSlider() ? VOLUME_ROOM : 0)))));
   // As in the player: the cover area's room beyond the cover opens the deck's gaps.
   const [room, setRoom] = useState(0);
   const gap = deckGap(room, art);
   const spacer = gap > 0 ? <View style={{ height: gap }} /> : null;
   // The format from the file's extension: all a still picture knows without reading the file.
-  const format = summarizeAudio(null, track.filename).format;
+  const { format, quality } = summarizeAudio(null, track.filename);
   return (
     <View pointerEvents="none" style={[preview.screen, { width, height, backgroundColor: c.bg }]}>
       <Header c={c} queueSource={null} onClose={noop} onOpenMenu={noop} />
@@ -82,11 +86,7 @@ function LensPreview({
           </View>
         </View>
         <View style={b.details}>
-          {format ? (
-            <View style={[b.badge, { borderColor: c.faint }]}>
-              <Text style={[b.badgeText, { fontFamily: c.semibold, color: c.text }]}>{format}</Text>
-            </View>
-          ) : null}
+          <AudioSeal format={format} quality={quality} badgeColor={c.faint} />
         </View>
         {spacer}
         {seekBar === 'waveform' ? (
@@ -98,15 +98,17 @@ function LensPreview({
             times={[formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)]}
           />
         ) : (
-          // As in the player: Muse's own Wave / Straight in Lens's colours.
-          <StillSlider
-            look={seekBar}
-            ratio={PREVIEW_AT}
-            width={width - 64}
-            times={[formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)]}
-            tint={{ active: c.text, inactive: c.waveOff, time: c.muted }}
-            timeStyle={{ fontFamily: c.medium }}
-          />
+          // As in the player: Muse's own Wave / Straight in Lens's colours, in Waveform's box.
+          <View style={b.seekEven}>
+            <StillSlider
+              look={seekBar}
+              ratio={PREVIEW_AT}
+              width={width - 64}
+              times={[formatTrackDuration(track.duration * PREVIEW_AT), formatTrackDuration(track.duration)]}
+              tint={{ active: c.text, inactive: c.waveOff, time: c.muted }}
+              timeStyle={[LENS_TIME_TEXT, { fontFamily: c.medium }]}
+            />
+          </View>
         )}
         {spacer}
         <Transport
@@ -120,6 +122,7 @@ function LensPreview({
           onTogglePlayback={noop}
           onCycleRepeat={noop}
         />
+        {volume ? <VolumeSlider active={false} still={STILL_VOLUME} look={volume} tone={lensVolumeTone(c)} /> : canShowVolumeSlider() && <View style={{ height: VOLUME_ROOM }} />}
         {spacer}
         <Bar
           c={c}

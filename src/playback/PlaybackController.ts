@@ -568,7 +568,10 @@ export class PlaybackController {
   trackAfterSkip = (direction: 1 | -1): MusicTrack | null => {
     const { queue, queueIndex } = this.snapshot;
     const restartsFirst = getPreferences().previousButton === 'restart';
-    if (queue.length < 2 || (direction === -1 && restartsFirst && this.progress.currentTime > 3)) {
+    // A skip's song that has not started yet is at its start: the time read is still the song left behind, so
+    // Next then Previous restarted the wrong song instead of going back.
+    const playedTime = this.pendingIsSkip ? 0 : this.progress.currentTime;
+    if (queue.length < 2 || (direction === -1 && restartsFirst && playedTime > 3)) {
       return null;
     }
     return queue[(queueIndex + direction + queue.length) % queue.length] ?? null;

@@ -46,6 +46,7 @@ import {
   setPreferences,
   usePreferences,
   useSeekBar,
+  useVolumeBar,
   type ArtworkStyle,
   type MiniDock,
   type PlayButtonColor,
@@ -65,7 +66,7 @@ import { generatedArtHue } from '../components/AlbumArtwork';
 import { getPlaybackController } from '../playback/PlaybackController';
 import type { MusicTrack } from '../types';
 import { ART_SETS } from '../components/MuseArt';
-import { canShowVolumeSlider } from '../player/VolumeSlider';
+import { VOLUME_BARS, VOLUME_DEMO, canShowVolumeSlider, volumeBarHint } from '../player/VolumeSlider';
 import { POP_IN, useNavDirection } from '../motion/motion';
 import { openFromTouch } from '../motion/origin';
 import { APP_VERSION, BrandMark, CREDIT_NAME, LICENSE_URL, MakerCredit, MUSE_MOTTO } from '../components/Brand';
@@ -171,7 +172,7 @@ const SEARCH_INDEX: [string, string, Exclude<SettingsPage, 'search'>, string][] 
   ['playCount', 'Play count', 'player', 'plays times'],
   ['endTime', 'End time', 'player', 'remaining time left length duration'],
   ['playButton', 'Play button', 'player', 'accent neutral colour color black white pause'],
-  ['volume', 'Volume slider', 'player', 'loudness media'],
+  ['volume', 'Volume slider', 'player', 'loudness media line bar style'],
   ['equalizer', 'Equalizer', 'sound', 'bass treble eq preset'],
   ['crossfade', 'Crossfade', 'sound', 'fade gap between songs gapless'],
   ['pauseOnDisconnect', 'Pause on disconnect', 'sound', 'bluetooth unplug headphones'],
@@ -746,6 +747,7 @@ function PlayerPage({ accent }: Props) {
   const tint = usePreviewTint(track, !playing);
   const skin = PLAYER_SKINS.find((item) => item.id === preferences.playerSkin) ?? PLAYER_SKINS[0];
   const seekBar = useSeekBar(preferences.playerSkin);
+  const volumeBar = useVolumeBar(preferences.playerSkin);
   const barLabel = SEEK_BARS.find((item) => item.id === seekBar)?.label ?? '';
   const [choosing, setChoosing] = useState(false);
   return (
@@ -865,14 +867,31 @@ function PlayerPage({ accent }: Props) {
         <Find id="volume">
           <SettingsSwitchRow
             title="Volume slider"
-            // Expo Go cannot read the phone's volume, so say so instead of a switch that does nothing.
-            subtitle={canShowVolumeSlider() ? "Moves the phone's media volume" : 'Needs the Muse app. Not available in Expo Go.'}
+            // Expo Go cannot read the phone's volume: there the slider is a demo, so say so.
+            subtitle={
+              VOLUME_DEMO
+                ? "Expo Go demo: the phone's volume stays as it is"
+                : canShowVolumeSlider()
+                  ? "Moves the phone's media volume"
+                  : 'Needs the Muse app. Not available in Expo Go.'
+            }
             value={preferences.showVolumeSlider && canShowVolumeSlider()}
             onValueChange={(value) => setPreference('showVolumeSlider', value)}
             accent={switchColor}
             disabled={!canShowVolumeSlider()}
           />
         </Find>
+        {preferences.showVolumeSlider && canShowVolumeSlider() && (
+          // Remembered per skin, like the seek bar.
+          <SettingsBlock title={`Volume slider in ${skin.label}`} subtitle={volumeBarHint(volumeBar, preferences.playerSkin)}>
+            <Segmented
+              label="Volume slider"
+              options={VOLUME_BARS}
+              value={volumeBar}
+              onChange={(value) => setPreference('volumeBars', { ...preferences.volumeBars, [preferences.playerSkin]: value })}
+            />
+          </SettingsBlock>
+        )}
         <Find id="previous">
           <SettingsBlock
             title="Previous button"

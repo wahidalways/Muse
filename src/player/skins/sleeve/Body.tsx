@@ -17,7 +17,8 @@ import { Pressable } from '../../../components/Pressable';
 import { usePlayerPlayButton } from '../../../components/icons';
 import { PressableScale } from '../../../components/PressableScale';
 import { useTrackSpeed } from '../../../library/trackSpeeds';
-import { usePreferences, useSeekBar } from '../../../settings/preferences';
+import { usePreferences, useSeekBar, useVolumeBar } from '../../../settings/preferences';
+import { VOLUME_ROOM, VolumeSlider, canShowVolumeSlider } from '../../VolumeSlider';
 import { EASE_OUT } from '../../../motion/motion';
 import { hapticSelection } from '../../../utils/haptics';
 import { formatPlayCount, formatSleepTimer } from '../../../utils/format';
@@ -26,7 +27,7 @@ import { PLAYER_SETTLE_MS } from '../../playerTransition';
 import { ProgressSlider } from '../../progress';
 import { SongStage } from '../../SongStage';
 import { useSecondsLeft } from '../../useSecondsLeft';
-import { VolumeSlider } from '../../VolumeSlider';
+import { BarSlot, noop } from '../BarSlot';
 import { PaneLookProvider } from '../PaneLook';
 import type { AudioSummary, PaneLook, PlayerBodyProps } from '../types';
 import { withAlpha, type Edition } from './edition';
@@ -34,7 +35,7 @@ import { TYPE } from './fonts';
 import { Glyph, Heart, PlayState, useEdition, type GlyphName } from './look';
 import { LensSeek } from '../lens/LensSeek';
 import { lensColors } from '../lens/look';
-import { InkLine, Ruler } from './progress';
+import { InkLine, Ruler, SleeveVolume, sleeveVolumeTone } from './progress';
 
 /** The sleeve's corners: a printed card, barely rounded. */
 export const COVER_RADIUS = 6;
@@ -116,6 +117,8 @@ export function SleeveBody({
   const { ink, board } = edition;
   const soft = withAlpha(ink, 0.72);
   const seekBar = useSeekBar('sleeve');
+  const volumeBar = useVolumeBar('sleeve');
+  const volumeTone = useMemo(() => sleeveVolumeTone(ink, board), [ink, board]);
   // Settings › Player › Play button: the accent, or (Neutral) the sleeve's own ink as it was designed.
   const accentPlay = usePlayerPlayButton();
   const inAccent = usePreferences().playButton === 'accent';
@@ -126,6 +129,10 @@ export function SleeveBody({
   const size = heroArtSize;
   const isCover = mode === 'cover';
   const fontSize = titleSize(track.title, contentWidth);
+  // The words' room as for the biggest title (a short one): the heart's 44 or that line with its 2 on top, then the
+  // credits' 7 and 22 (and 1 more: their baselines line up a little past it). A smaller title leaves the rest under
+  // the credits, so a song change never moves the keys.
+  const wordsHeight = Math.max(44, Math.round(titleSize('', contentWidth) * 1.12) + 2) + 30;
   const artist = track.artist || track.albumArtist || track.folderTitle || 'Unknown artist';
   const look = usePaneLook(ink);
   const hasObi = Boolean(audio && (audio.format || audio.specs.length > 0)) || playCount !== null;
@@ -198,7 +205,7 @@ export function SleeveBody({
                     </Animated.View>
                   </View>
                 </View>
-                <Animated.View style={[styles.meta, restStyle]}>
+                <Animated.View style={[styles.meta, { minHeight: wordsHeight }, restStyle]}>
                   <SongStage motion={swipe.motion} songKey={track.id} look="rise">
                     <View style={styles.titleRow}>
                       <Pressable
@@ -253,36 +260,37 @@ export function SleeveBody({
             <Animated.View pointerEvents={isCover ? 'auto' : 'none'} importantForAccessibility={hidden} style={[styles.rest, restStyle]}>
               <View style={styles.spaceAbove} />
               {/* Settings › Player › Seek bar: Straight is the ruler; the others in the sleeve's ink. */}
-              {seekBar === 'straight' ? (
-                <Ruler fallbackDuration={track.duration} onSeek={onSeek} live={isOpen && isCover} ink={ink} />
-              ) : (
-                // Their line where the ruler's is, and the times in Sleeve's type.
-                <View style={styles.seekOther}>
-                  {seekBar === 'wave' ? (
-                    <ProgressSlider
-                      fallbackDuration={track.duration}
-                      onSeek={onSeek}
-                      variant="full"
-                      animate={isOpen && isCover}
-                      look="wave"
-                      tint={{ active: ink, inactive: withAlpha(ink, 0.22), time: soft }}
-                      timeStyle={styles.seekTime}
-                    />
-                  ) : (
-                    <LensSeek
-                      track={track}
-                      c={{ ...lensColors(theme, ink), text: ink, waveOff: withAlpha(ink, 0.22), muted: soft, lens: board }}
-                      isOpen={isOpen}
-                      live={isOpen && isCover}
-                      decorate={isOpen && isCover && !reduceMotion}
-                      onSeek={onSeek}
-                      timeStyle={[styles.seekTime, { color: soft }]}
-                      style={{ marginTop: 0 }}
-                      sizeKey="sleeve"
-                    />
-                  )}
-                </View>
-              )}
+              <View style={styles.seekBox}>
+                {seekBar === 'straight' ? (
+                  <Ruler fallbackDuration={track.duration} onSeek={onSeek} live={isOpen && isCover} ink={ink} />
+                ) : (
+                  // Their line where the ruler's is, and the times in Sleeve's type.
+                  <View style={styles.seekOther}>
+                    {seekBar === 'wave' ? (
+                      <ProgressSlider
+                        fallbackDuration={track.duration}
+                        onSeek={onSeek}
+                        variant="full"
+                        animate={isOpen && isCover}
+                        look="wave"
+                        tint={{ active: ink, inactive: withAlpha(ink, 0.22), time: soft }}
+                        timeStyle={styles.seekTime}
+                      />
+                    ) : (
+                      <LensSeek
+                        track={track}
+                        c={{ ...lensColors(theme, ink), text: ink, waveOff: withAlpha(ink, 0.22), muted: soft, lens: board }}
+                        live={isOpen && isCover}
+                        decorate={isOpen && isCover && !reduceMotion}
+                        onSeek={onSeek}
+                        timeStyle={[styles.seekTime, { color: soft }]}
+                        style={{ marginTop: 0 }}
+                        sizeKey="sleeve"
+                      />
+                    )}
+                  </View>
+                )}
+              </View>
               <View style={styles.transport}>
                 <Toggle
                   glyph="shuffle"
@@ -314,7 +322,16 @@ export function SleeveBody({
                   onPress={onCycleRepeat}
                 />
               </View>
-              {showVolume && <VolumeSlider active={isOpen} />}
+              {/* Off, its room stays (FullPlayer sized the cover for it), so turning it on or off moves nothing. */}
+              {showVolume ? (
+                volumeBar === 'line' ? (
+                  <SleeveVolume active={isOpen} ink={ink} />
+                ) : (
+                  <VolumeSlider active={isOpen} look={volumeBar} tone={volumeTone} />
+                )
+              ) : (
+                canShowVolumeSlider() && <View style={{ height: VOLUME_ROOM }} />
+              )}
               <View style={styles.spaceBelow} />
             </Animated.View>
           </View>
@@ -367,8 +384,12 @@ export function SleeveBody({
           edition={edition}
           onPress={() => onChooseMode('lyrics')}
         />
-        <SpeedPill trackId={track.id} edition={edition} onPress={onOpenSpeed} />
-        <SleepPill endsAt={sleepTimerEndsAt} atTrackEnd={sleepAtTrackEnd} edition={edition} compact={width < 380} onPress={onOpenSleepTimer} />
+        <BarSlot rest={<Pill text="1×" on={false} ring label="" edition={edition} onPress={noop} />}>
+          <SpeedPill trackId={track.id} edition={edition} onPress={onOpenSpeed} />
+        </BarSlot>
+        <BarSlot rest={<Pill glyph="moon" text={width < 380 ? '' : 'Sleep'} on={false} label="" edition={edition} onPress={noop} />}>
+          <SleepPill endsAt={sleepTimerEndsAt} atTrackEnd={sleepAtTrackEnd} edition={edition} compact={width < 380} onPress={onOpenSleepTimer} />
+        </BarSlot>
         <Pill
           glyph="queue"
           text="Up next"
@@ -420,11 +441,16 @@ export function obiWidth(size: number): number {
   return Math.round(Math.min(52, Math.max(34, size * 0.132)));
 }
 
+/** The obi's cap on a lossless or Hi-Res file: the seal's red (its deeper shade) with the format in its paper. */
+const CAP_RED = '#C3121C';
+const CAP_PAPER = '#F5F6F0';
+
 /**
  * The obi: the paper band of a Japanese pressing, wrapped over the cover's
- * left edge. It carries the audio details like pressing notes: the format,
- * a rule, then the quality word and specs running down the band, the play
- * count at its foot. Tap for Song info.
+ * left edge. It carries the audio details like pressing notes: the format
+ * reversed out of a cap at its head (Muse's seal red on a lossless or Hi-Res
+ * file, the band's ink on a lossy one), then the quality word and specs
+ * running down the band, the play count at its foot. Tap for Song info.
  */
 export const Obi = memo(function Obi({
   audio,
@@ -441,8 +467,9 @@ export const Obi = memo(function Obi({
 }) {
   const w = obiWidth(size);
   const k = Math.min(1.1, Math.max(0.8, w / 46));
-  const hasHead = Boolean(audio?.format);
-  const top = Math.round(hasHead ? 14 * k + 16 * k + 11 * k + 1 + 11 * k : 14 * k);
+  const hasCap = Boolean(audio?.format);
+  const capHeight = Math.round(44 * k);
+  const top = hasCap ? capHeight + Math.round(12 * k) : Math.round(14 * k);
   const length = size - top - Math.round(13 * k);
   const specs = audio ? audio.specs.join(' · ') : '';
   const ink = edition.obiInk;
@@ -462,18 +489,17 @@ export const Obi = memo(function Obi({
       onPress={onPress}
       style={[styles.obi, { width: w, height: size, backgroundColor: edition.obi }]}
     >
-      {hasHead && (
-        <>
+      {hasCap && (
+        <View style={[styles.obiCap, { height: capHeight, backgroundColor: audio?.quality ? CAP_RED : ink }]}>
           <Text
             numberOfLines={1}
             adjustsFontSizeToFit
             minimumFontScale={0.6}
-            style={[styles.obiFormat, { color: ink, fontSize: 15 * k, lineHeight: 16 * k, marginTop: 14 * k, width: w - 6 }]}
+            style={[styles.obiFormat, { color: audio?.quality ? CAP_PAPER : edition.obi, fontSize: 15 * k, lineHeight: 16 * k, width: w - 6 }]}
           >
             {audio?.format}
           </Text>
-          <View style={[styles.obiRule, { backgroundColor: ink, marginTop: 11 * k }]} />
-        </>
+        </View>
       )}
       {/* The band's words run downwards: one row, turned a quarter. */}
       <View
@@ -490,9 +516,15 @@ export const Obi = memo(function Obi({
         ) : null}
         <View style={styles.fill} />
         {playCount !== null ? (
-          <Text numberOfLines={1} style={[styles.obiSmall, { color: ink, fontSize: 12.5 * k }]}>
-            {formatPlayCount(playCount)}
-          </Text>
+          <View style={[styles.obiPlays, { gap: 4 * k }]}>
+            {/* Upright, as the tally's mark is everywhere else. */}
+            <View style={styles.obiPlaysMark}>
+              <Glyph name="repeat" size={12 * k} color={ink} />
+            </View>
+            <Text numberOfLines={1} style={[styles.obiSmall, { color: ink, fontSize: 12.5 * k }]}>
+              {playCount.toLocaleString('en-US')}
+            </Text>
+          </View>
         ) : null}
       </View>
     </Pressable>
@@ -677,15 +709,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     boxShadow: '1px 0px 0px rgba(0, 0, 0, 0.16), 7px 0px 12px -7px rgba(0, 0, 0, 0.45)',
   },
+  obiCap: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   obiFormat: {
     fontFamily: TYPE.stamp,
     textAlign: 'center',
     letterSpacing: 0.15,
-  },
-  obiRule: {
-    width: 18,
-    height: 1,
-    opacity: 0.45,
   },
   obiNotes: {
     position: 'absolute',
@@ -695,6 +727,13 @@ const styles = StyleSheet.create({
   },
   obiQuality: {
     fontFamily: TYPE.italic,
+  },
+  obiPlays: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  obiPlaysMark: {
+    transform: [{ rotate: '-90deg' }],
   },
   obiSmall: {
     fontFamily: TYPE.sans,
@@ -770,6 +809,11 @@ const styles = StyleSheet.create({
   },
   spaceBelow: {
     flexGrow: 1,
+  },
+  // Waveform's height (8 down, its 44 bars, times 7 under them): the ruler (63) and Wave (70) sit in the same box,
+  // so changing the seek bar never moves the keys.
+  seekBox: {
+    height: 75,
   },
   // Wave and Waveform draw their line 22 down; the ruler's sits 30 down (16 above it, 14 in), so they start 8 down.
   seekOther: {

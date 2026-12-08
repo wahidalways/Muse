@@ -22,18 +22,20 @@ import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.sqrt
 
-// A song's loudness over time, for the Lens player's waveform. The whole file
+// A song's loudness over time, for the waveform seek bar. The whole file
 // is never decoded: each bar decodes one short window from the middle of its
 // share of the song and takes its RMS. Results are saved in files/waveforms,
 // named by the song and its file's size and time, so a song is measured once.
 
 internal object Waveform {
-  /** Decoded audio per bar. */
-  private const val WINDOW_US = 150_000L
+  /** Decoded audio per bar: 120 bars of 75 ms cost about what 60 of 150 ms did. */
+  private const val WINDOW_US = 75_000L
   /** DSD's filter runs 100+ steps per sample, so its window is shorter to cost about the same. */
-  private const val DSD_WINDOW_US = 50_000L
+  private const val DSD_WINDOW_US = 25_000L
   private const val MAX_BARS = 1024
   private const val TIMEOUT_US = 10_000L
   /** Audio fed past a window's end before the input is ended, for decoders that hold some back. */
@@ -345,12 +347,21 @@ internal object Waveform {
 
   private fun MediaFormat.intOr(key: String, fallback: Int): Int = if (containsKey(key)) getInteger(key) else fallback
 
-  /** The loudest bar is 255; the square root lifts quiet parts so they still show. Null for silence. */
+  /**
+   * Loudness as the ear hears it: decibels between the song's own quiet end (its 5th percentile, 3 dB under,
+   * never below -36 dB) and its loudest bar, which is 255. A square root of the level put almost every bar of a
+   * mastered song at 70-100% height; this shows verses under choruses. Null for silence.
+   */
   private fun shape(levels: DoubleArray): ByteArray? {
-    val clean = levels.map { if (it.isFinite()) it else 0.0 }
+    val clean = levels.map { if (it.isFinite() && it > 0.0) it else 0.0 }
     val loudest = clean.maxOrNull() ?: return null
     if (loudest <= 0.0) return null
-    return ByteArray(clean.size) { Math.round(sqrt(clean[it] / loudest) * 255).toByte() }
+    val decibels = clean.map { if (it > 0.0) 20 * log10(it / loudest) else -96.0 }
+    val floor = maxOf(-36.0, decibels.sorted()[(decibels.size * 0.05).toInt()] - 3.0)
+    return ByteArray(decibels.size) {
+      val level = ((decibels[it] - floor) / -floor).coerceIn(0.0, 1.0).pow(1.15)
+      Math.round((0.06 + 0.94 * level) * 255).toByte()
+    }
   }
 
   private fun barsOf(saved: ByteArray): List<Double> = saved.map { (it.toInt() and 0xFF) / 255.0 }

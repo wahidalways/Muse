@@ -10,23 +10,25 @@ import { Pressable } from '../../../components/Pressable';
 import { usePlayerPlayButton } from '../../../components/icons';
 import { PressableScale } from '../../../components/PressableScale';
 import { useTrackSpeed } from '../../../library/trackSpeeds';
-import { usePreferences, useSeekBar } from '../../../settings/preferences';
+import { useSeekBar, useVolumeBar } from '../../../settings/preferences';
 import type { RepeatMode } from '../../../types';
 import { formatPlayCount, formatSleepTimer } from '../../../utils/format';
 import { hapticSelection } from '../../../utils/haptics';
 import { useFirstLayout } from '../../../utils/useFirstLayout';
 import { useRememberedSize } from '../../../utils/useRememberedSize';
+import { AudioSeal, PlayTally } from '../../DetailsMarks';
 import { MiniProgressLine } from '../../MiniPlayer';
 import { ProgressSlider } from '../../progress';
-import { HEART_PULL, PLAYER_HEADER } from '../../playerFrame';
+import { HEART_PULL, PLAYER_HEADER, SEEK_EVEN } from '../../playerFrame';
 import { SongStage } from '../../SongStage';
 import { useSecondsLeft } from '../../useSecondsLeft';
-import { VolumeSlider } from '../../VolumeSlider';
+import { VOLUME_ROOM, VolumeSlider, canShowVolumeSlider } from '../../VolumeSlider';
+import { BarSlot, noop } from '../BarSlot';
 import { PaneLookProvider } from '../PaneLook';
 import type { PlayerBodyProps } from '../types';
 import { LensIcon, type LensIconName } from './LensIcon';
 import { LensSeek } from './LensSeek';
-import { LYRIC_INSET, lensColors, lensPaneLook, type LensColors } from './look';
+import { LENS_TIME_TEXT, LYRIC_INSET, lensColors, lensPaneLook, lensVolumeTone, type LensColors } from './look';
 
 export const ART_RADIUS = 18;
 /** The cover rests this far down into the deck's top edge. */
@@ -115,16 +117,18 @@ export function LensBody({
   pane,
 }: PlayerBodyProps) {
   const c = useMemo(() => lensColors(theme, accent), [theme, accent]);
+  const volumeTone = useMemo(() => lensVolumeTone(c), [c]);
   // Memoized: a new look would re-render every lyric line and queue row.
   const look = useMemo(() => lensPaneLook(c), [c]);
   // Wave and Straight are Muse's own sliders in Lens's colours and type; the lens belongs to Waveform.
   const sliderTint = useMemo(() => ({ active: c.text, inactive: c.waveOff, time: c.muted }), [c]);
-  const sliderTime = useMemo(() => ({ fontFamily: c.medium }), [c]);
+  const sliderTime = useMemo(() => [LENS_TIME_TEXT, { fontFamily: c.medium }], [c]);
   const art = heroArtSize;
   const { width } = useWindowDimensions();
   const isCover = mode === 'cover';
   const decorate = isOpen && isCover && !reduceMotion;
   const seekBar = useSeekBar('lens');
+  const volumeBar = useVolumeBar('lens');
   // The cover area's height with the deck's gaps shut: what is spare beyond TOP_ROOM opens them.
   // Starts at the last one measured, so after a skin switch the deck's gaps are open in the first frame, not with a jump.
   const { size: room, onSize: setRoom } = useRememberedSize('lens-room');
@@ -132,9 +136,6 @@ export function LensBody({
   const spacer = gap > 0 ? <View style={{ height: gap }} /> : null;
   const coverAreaRef = useRef<ComponentRef<typeof View>>(null);
   useFirstLayout(coverAreaRef, (_width, height) => setRoom(Math.round(height) + 3 * gap));
-  // The audio line keeps its place while a new song's details are read, so the deck never shrinks and the cover never jumps.
-  const { showAudioDetails } = usePreferences();
-  const hasDetailsRow = showAudioDetails || playCount !== null;
 
   // Lyrics / Up Next: the deck's glass sinks to the bar; the top card and the header's circles come in.
   const paneShown = pane.progress;
@@ -231,15 +232,15 @@ export function LensBody({
                   </View>
                 </View>
                 {error.length > 0 ? (
-                  // Says why the song cannot play, in place of its audio details (they matter little then).
-                  <View style={[b.errorRow, { backgroundColor: c.errSoft }]}>
-                    <LensIcon name="alert" size={19} color={c.err} />
-                    <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[b.errorText, { fontFamily: c.medium, color: c.err }]}>
+                  // Says why the song cannot play, in place of its audio details (they matter little then), in their line's room.
+                  <View style={b.details}>
+                    <LensIcon name="alert" size={16} color={c.err} />
+                    <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[b.meta, b.specs, { fontFamily: c.medium, color: c.err }]}>
                       {error}
                     </Text>
                     {trackAfterSkip(1) ? (
-                      <Pressable accessibilityRole="button" accessibilityLabel="Skip to the next song" onPress={() => onSkip(1)} style={[b.skip, { borderColor: c.err }]}>
-                        <Text style={[b.skipText, { fontFamily: c.semibold, color: c.err }]}>Skip</Text>
+                      <Pressable accessibilityRole="button" accessibilityLabel="Skip to the next song" hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }} onPress={() => onSkip(1)} style={b.plays}>
+                        <Text style={[b.meta, { fontFamily: c.semibold, color: c.err }]}>Skip</Text>
                       </Pressable>
                     ) : null}
                   </View>
@@ -254,38 +255,39 @@ export function LensBody({
                     onPress={onOpenInfo}
                     style={b.details}
                   >
-                    {audio?.format ? (
-                      <View style={[b.badge, { borderColor: c.faint }]}>
-                        <Text style={[b.badgeText, { fontFamily: c.semibold, color: c.text }]}>{audio.format}</Text>
-                      </View>
-                    ) : null}
-                    {audio?.quality ? <Text style={[b.meta, { fontFamily: c.semibold, color: c.text }]}>{audio.quality}</Text> : null}
+                    {/* The seal and the play count's chip, as in every skin. */}
+                    {audio ? <AudioSeal format={audio.format} quality={audio.quality} badgeColor={c.faint} /> : null}
                     {audio && audio.specs.length > 0 ? (
                       <Text numberOfLines={1} style={[b.meta, b.specs, { fontFamily: c.regular, color: c.muted }]}>
                         {audio.specs.join(' · ')}
                       </Text>
                     ) : null}
                     {playCount !== null ? (
-                      <Text style={[b.meta, b.plays, { fontFamily: c.regular, color: c.muted }]}>{formatPlayCount(playCount)}</Text>
+                      <View style={b.plays}>
+                        <PlayTally count={playCount} />
+                      </View>
                     ) : null}
                   </Pressable>
-                ) : hasDetailsRow ? (
+                ) : (
+                  // Its place, kept while the details are read and when they are off, so nothing below moves.
                   <View style={b.details} />
-                ) : null}
+                )}
               </SongStage>
               {spacer}
               {seekBar === 'waveform' ? (
-                <LensSeek track={track} c={c} isOpen={isOpen} live={isOpen && isCover} decorate={decorate} onSeek={onSeek} sizeKey="lens" />
+                <LensSeek track={track} c={c} live={isOpen && isCover} decorate={decorate} onSeek={onSeek} sizeKey="lens" />
               ) : (
-                <ProgressSlider
-                  fallbackDuration={track.duration}
-                  onSeek={onSeek}
-                  variant="full"
-                  animate={isOpen && isCover}
-                  look={seekBar}
-                  tint={sliderTint}
-                  timeStyle={sliderTime}
-                />
+                <View style={b.seekEven}>
+                  <ProgressSlider
+                    fallbackDuration={track.duration}
+                    onSeek={onSeek}
+                    variant="full"
+                    animate={isOpen && isCover}
+                    look={seekBar}
+                    tint={sliderTint}
+                    timeStyle={sliderTime}
+                  />
+                </View>
               )}
               {spacer}
               <Transport
@@ -299,11 +301,8 @@ export function LensBody({
                 onTogglePlayback={onTogglePlayback}
                 onCycleRepeat={onCycleRepeat}
               />
-              {showVolume && (
-                <View style={b.volume}>
-                  <VolumeSlider active={isOpen} />
-                </View>
-              )}
+              {/* The slider's room is kept while it is off, so turning it on or off moves nothing. */}
+              {showVolume ? <VolumeSlider active={isOpen} look={volumeBar} tone={volumeTone} /> : canShowVolumeSlider() && <View style={{ height: VOLUME_ROOM }} />}
             </Animated.View>
             {spacer}
             <Bar
@@ -511,8 +510,8 @@ export function Bar({
   const speed = useTrackSpeed(trackId);
   const secondsLeft = useSecondsLeft(sleepTimerEndsAt);
   const sleep = sleepAtTrackEnd ? 'Song end' : secondsLeft > 0 ? formatSleepTimer(secondsLeft) : '';
-  // Narrow phones (or a long sleep label) tighten the bar and drop "Off" and the words "Up Next" (its icon stays), so all four fit.
-  const compact = screenWidth < (sleep.length > 5 ? 420 : 384);
+  // Narrow phones tighten the bar and drop "Off" and the words "Up Next" (its icon stays), so all four fit.
+  const compact = screenWidth < 384;
   return (
     <View accessibilityRole="toolbar" style={b.bar}>
       <BarButton
@@ -525,6 +524,7 @@ export function Bar({
         a11yLabel={hasLyrics === false ? 'Lyrics, none in this song' : 'Lyrics'}
         onPress={() => onChooseMode('lyrics')}
       />
+      <BarSlot rest={<BarButton c={c} compact={compact} label="1×" a11yLabel="" onPress={noop} />}>
       <BarButton
         c={c}
         compact={compact}
@@ -536,6 +536,8 @@ export function Bar({
           onOpenSpeed();
         }}
       />
+      </BarSlot>
+      <BarSlot rest={<BarButton c={c} compact={compact} icon="moon" label={compact ? '' : 'Off'} a11yLabel="" onPress={noop} />}>
       <BarButton
         c={c}
         compact={compact}
@@ -548,6 +550,7 @@ export function Bar({
           onOpenSleepTimer();
         }}
       />
+      </BarSlot>
       <BarButton
         c={c}
         compact={compact}
@@ -732,19 +735,6 @@ export const b = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  badge: {
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingTop: 2,
-    paddingBottom: 1,
-  },
-  badgeText: {
-    fontWeight: 'normal',
-    fontSize: 10.5,
-    lineHeight: 13,
-    letterSpacing: 0.7,
-  },
   meta: {
     fontWeight: 'normal',
     fontSize: 13,
@@ -756,31 +746,10 @@ export const b = StyleSheet.create({
   plays: {
     marginLeft: 'auto',
   },
-  errorRow: {
-    height: 40,
-    marginTop: 14,
-    paddingLeft: 12,
-    paddingRight: 6,
-    borderRadius: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  errorText: {
-    flex: 1,
-    fontWeight: 'normal',
-    fontSize: 14,
-  },
-  skip: {
-    height: 30,
-    paddingHorizontal: 14,
-    borderRadius: 15,
-    borderWidth: 1.5,
-    justifyContent: 'center',
-  },
-  skipText: {
-    fontWeight: 'normal',
-    fontSize: 13.5,
+  // Wave and Straight in Waveform's box: its 20 above (LensSeek's seek margin) and SEEK_EVEN more under the times.
+  seekEven: {
+    paddingTop: 20,
+    paddingBottom: SEEK_EVEN,
   },
   // Pulled out by the shuffle and repeat buttons' padding, so their icons line up with the title.
   transport: {
@@ -815,9 +784,6 @@ export const b = StyleSheet.create({
   play: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  volume: {
-    marginTop: 4,
   },
   // Pulled out by the buttons' padding, so Lyrics and Up Next line up with the title.
   bar: {

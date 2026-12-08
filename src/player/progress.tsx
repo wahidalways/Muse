@@ -29,6 +29,7 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withRepeat,
+  withSequence,
   withTiming,
   type DerivedValue,
   type SharedValue,
@@ -46,6 +47,10 @@ import { hapticSelection } from '../utils/haptics';
 
 /** How far (in seconds) the glide may drift from the player before resyncing. */
 const MAX_DRIFT_SECONDS = 0.35;
+/** Past this the player really moved (a seek from elsewhere, a restart) and the bar jumps with it. */
+const JUMP_SECONDS = 2.5;
+/** The shortest a correction eases onto the player's line over. */
+const CATCH_UP_MS = 800;
 /** A thin bar is hard to hit. This widens the touch area, not the visual. */
 const HOME_SLIDER_HIT_SLOP = { top: 14, bottom: 14 };
 const SCRUB_FEEDBACK = { duration: 120, easing: EASE_OUT };
@@ -77,7 +82,8 @@ export function progressRatio(fallbackDuration: number): number {
  * report, the bar glides linearly towards the end of the song on the UI
  * thread, so it moves every frame with no JS or React work. Reports only
  * correct the glide when it has drifted, the song changed, or playback
- * paused or resumed.
+ * paused or resumed. A small drift is met over a beat, the bar slowing or
+ * hurrying onto the player's line: jumping to each report showed as a stutter.
  */
 export function useSmoothProgress(
   fallbackDuration: number,
@@ -87,7 +93,8 @@ export function useSmoothProgress(
 ): { ratio: SharedValue<number>; resync: () => void } {
   // Starts where the song is: set later from JS, a bar mounted mid-song would show 0 until JS is free.
   const ratio = useSharedValue(progressRatio(fallbackDuration));
-  const glideDuration = useRef<number | null>(null);
+  // The song and the length and speed the running glide was planned for; null while it isn't gliding.
+  const glide = useRef<{ track: string | undefined; plan: string } | null>(null);
   const syncRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -99,15 +106,16 @@ export function useSmoothProgress(
       const { currentTime, duration: reported } = controller.getProgress();
       const duration = reported > 0 ? reported : fallbackDuration;
       if (duration <= 0) {
-        glideDuration.current = null;
+        glide.current = null;
         cancelAnimation(ratio);
         ratio.set(0);
         return;
       }
 
       const actual = clamp(currentTime / duration, 0, 1);
-      if (!live || !controller.getSnapshot().isPlaying) {
-        glideDuration.current = null;
+      const { isPlaying, currentTrack } = controller.getSnapshot();
+      if (!live || !isPlaying) {
+        glide.current = null;
         cancelAnimation(ratio);
         ratio.set(actual);
         return;
@@ -115,22 +123,30 @@ export function useSmoothProgress(
 
       // At 1.5x the song ends in two thirds of the time, so the glide must too.
       const speed = controller.getPlaybackSpeed();
-      const glideKey = duration / speed;
-      const drift = Math.abs(ratio.get() - actual) * duration;
-      if (glideDuration.current === glideKey && drift < MAX_DRIFT_SECONDS) {
+      const track = currentTrack?.id;
+      const plan = `${duration}|${speed}`;
+      // In seconds of the song: above 0 the bar is ahead of the player.
+      const drift = (ratio.get() - actual) * duration;
+      const sameSong = glide.current !== null && glide.current.track === track;
+      if (sameSong && glide.current?.plan === plan && Math.abs(drift) < MAX_DRIFT_SECONDS) {
         return;
       }
-      glideDuration.current = glideKey;
+      glide.current = { track, plan };
+      const rest = Math.max(0, ((duration - currentTime) * 1000) / speed);
+      // A progress bar reports state, so it keeps moving with reduced motion
+      // on. Jumping to the end would be wrong.
+      const linear = { easing: Easing.linear, reduceMotion: ReduceMotion.Never };
+      if (sameSong && Math.abs(drift) < JUMP_SECONDS) {
+        // A song still loading as its glide started, a report held up by a busy moment, a length the player
+        // corrected: the bar meets the player's line over a beat, at least 1.5 times the drift so when ahead it
+        // slows to no less than a third and never runs backwards.
+        const catchUp = Math.min(rest, Math.max(CATCH_UP_MS, (1500 * Math.abs(drift)) / speed));
+        const meet = clamp(actual + (catchUp * speed) / 1000 / duration, 0, 1);
+        ratio.set(withSequence(withTiming(meet, { duration: catchUp, ...linear }), withTiming(1, { duration: rest - catchUp, ...linear })));
+        return;
+      }
       ratio.set(actual);
-      ratio.set(
-        withTiming(1, {
-          duration: Math.max(0, ((duration - currentTime) * 1000) / speed),
-          easing: Easing.linear,
-          // A progress bar reports state, so it keeps moving with reduced
-          // motion on. Jumping to the end would be wrong.
-          reduceMotion: ReduceMotion.Never,
-        }),
-      );
+      ratio.set(withTiming(1, { duration: rest, ...linear }));
     };
 
     syncRef.current = sync;
@@ -146,7 +162,7 @@ export function useSmoothProgress(
 
   // A scrub cancels the glide, so it must restart even when nothing drifted.
   const resync = useCallback(() => {
-    glideDuration.current = null;
+    glide.current = null;
     syncRef.current?.();
   }, []);
   return { ratio, resync };

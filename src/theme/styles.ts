@@ -443,19 +443,37 @@ const styleDefinitions = {
     marginTop: 2,
     paddingVertical: 4,
   },
+  // 40 tall with its margin: the room FullPlayer keeps for it (VOLUME_ROW_HEIGHT).
   volumeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginTop: 18,
+    height: 24,
+    marginTop: 16,
   },
   volumeIcon: {
     color: colors.muted,
   },
-  volumeTrack: {
+  /** Lamps (every skin but Instrument): the well round the row, its tint the track colour, faint. */
+  volumeLampsWell: {
+    paddingHorizontal: 12,
+  },
+  volumeLampsTint: {
+    opacity: 0.45,
+  },
+  /** Wide enough for "100", so the lamps keep their width as the number changes. */
+  volumeLampsNumber: {
+    minWidth: 24,
+    textAlign: 'right',
+  },
+  volumeTouch: {
     flex: 1,
-    height: 6,
-    borderRadius: 3,
+    height: 24,
+    justifyContent: 'center',
+  },
+  volumeLine: {
+    height: 4,
+    borderRadius: 2,
     overflow: 'hidden',
     backgroundColor: colors.border,
   },
@@ -466,7 +484,50 @@ const styleDefinitions = {
     left: 0,
     width: '100%',
     backgroundColor: colors.text,
-    borderRadius: 3,
+    borderRadius: 2,
+  },
+  volumeThumb: {
+    position: 'absolute',
+    left: 0,
+    top: 3,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: colors.text,
+  },
+  volumeBubbleRoom: {
+    position: 'absolute',
+    left: 0,
+    bottom: 28,
+    width: 64,
+    alignItems: 'center',
+  },
+  volumeBubble: {
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    backgroundColor: colors.text,
+  },
+  volumeBubbleText: {
+    color: colors.background,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  /** Bar (every skin but Instrument), dark mode: the fader's cap and its number's cell, a dark key lit along its top edge. */
+  volumeFaderCapDark: {
+    // Neutral grey, and one the pure black mode leaves alone (its map turns #2C2C2E nearly black).
+    backgroundColor: '#2E2E30',
+    boxShadow: '0px 2px 4px rgba(0, 0, 0, 0.6), inset 0px 1px 0px rgba(255, 255, 255, 0.16), 0px 0px 0px 1px rgba(255, 255, 255, 0.12)',
+  },
+  /** The fader's number, in a dark cell as on Instrument; its colour comes from the skin. */
+  volumeFaderCell: {
+    minWidth: 40,
+    height: 24,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   fullPlayerLink: {
     color: colors.text,
@@ -509,24 +570,58 @@ const styleDefinitions = {
     fontWeight: '800',
     letterSpacing: 0.6,
   },
-  /** Lossless or Hi-Res: the one accent-colored word in the row. */
-  playerMetaQuality: {
-    color: colors.lime,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '700',
+  /**
+   * Lossless or Hi-Res: the format and the quality as one seal, outlined in red with the quality on it. Always
+   * Muse's Red, whatever the accent (light mode uses Red's light shade). 17 tall like the plain badge; all four
+   * corners equal, so its clip stays off the CPU.
+   */
+  playerMetaSeal: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: 5,
+    borderColor: '#FF4D4D',
+    overflow: 'hidden',
+  },
+  playerMetaSealText: {
+    color: '#FF4D4D',
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  playerMetaSealQuality: {
+    backgroundColor: '#FF4D4D',
+    // The page colour on the red (light mode turns it to the light page, createLightStyleDefinitions).
+    color: colors.background,
   },
   playerMetaSpecs: {
     marginTop: 0,
     flexShrink: 1,
   },
+  /** The play count at the row's right end, never cut. */
   playerMetaPlays: {
+    marginLeft: 'auto',
+    flexShrink: 0,
+  },
+  /** The play count's chip: no outline, no colour, as tall and round as the seal (light mode's grey below). */
+  playerMetaTally: {
+    height: 17,
+    paddingLeft: 6,
+    paddingRight: 7,
+    borderRadius: 5,
+    backgroundColor: '#20251B',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
   },
-  playerMetaPlaysText: {
-    marginTop: 0,
+  playerMetaTallyText: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   sleepTimerBackdrop: {
     flex: 1,
@@ -786,59 +881,41 @@ const styleDefinitions = {
     lineHeight: 34,
     letterSpacing: -0.8,
   },
-  // Minimal type: one type scale (12 / 16 / 22, title 32-72) and an 8 dp grid.
-  playerMinimalTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 16,
-    marginTop: 8,
-  },
-  /** Beside the cover, as tall as it: queue place on top, genre and year at the foot. */
-  playerMinimalSide: {
+  // Minimal type: the words alone, no picture. One type scale (17 for the credits, the title 32-88).
+  /** The title's room, from the header down to the credits; FullPlayer measures it to size the title. */
+  playerMinimalTitleBox: {
     flex: 1,
-    alignSelf: 'stretch',
-    justifyContent: 'space-between',
-    paddingVertical: 2,
   },
-  /** The side labels' song layer: as tall as the cover, queue place on top, genre and year at the foot. */
-  playerMinimalSideSong: {
-    flex: 1,
-    justifyContent: 'space-between',
-  },
-  /** Its glyph level with the queue place label beside the cover (label centre 10 down, glyph 22). */
-  playerMinimalHeart: {
-    marginTop: -12,
-  },
-  playerMinimalLabel: {
-    color: colors.muted,
-    fontFamily: 'monospace',
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.8,
-  },
-  /** The words sit right above the controls. */
+  /** The credits and details, right above the controls. */
   playerMinimalWords: {
-    marginTop: 'auto',
     paddingTop: 24,
     paddingBottom: 16,
   },
   /** Size, leading and tracking come from minimalTitleStyle. */
   playerMinimalTitle: {
     color: colors.text,
-    fontWeight: '900',
+    fontWeight: '700',
+  },
+  playerMinimalCredits: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  /** Two lines tall even without an album, so the artist and heart sit in one place for every song. */
+  playerMinimalCopy: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 48,
   },
   playerMinimalArtist: {
     color: colors.text,
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: '700',
-    marginTop: 16,
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: '500',
   },
   playerMinimalAlbum: {
     color: colors.muted,
-    fontSize: 16,
-    lineHeight: 22,
-    marginTop: 4,
+    fontSize: 17,
+    lineHeight: 24,
   },
   /** A link's tap area hugs its words, so a tap beside a short name does nothing. */
   playerMinimalLink: {
@@ -865,6 +942,20 @@ const styleDefinitions = {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  /**
+   * The speed and sleep buttons' places: as wide as the speed chip at rest. The button floats centred on it
+   * (playerBarSlotted), at its own width, so a label that appears grows it both ways without moving the others.
+   */
+  playerBarSlot: {
+    width: 52,
+    height: 44,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  playerBarSlotted: {
+    position: 'absolute',
   },
   playerBarSpeed: {
     minWidth: 52,
@@ -1054,6 +1145,8 @@ const styleDefinitions = {
   playerSkinPager: {
     flex: 1,
     minHeight: 160,
+    // Clear of the sheet's title above.
+    marginTop: 18,
   },
   playerSkinPage: {
     alignItems: 'center',
@@ -1146,22 +1239,19 @@ const styleDefinitions = {
     shadowOpacity: 0,
     elevation: 0,
   },
-  fullPlayerErrorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: 10,
-  },
-  fullPlayerStatus: {
+  /** A song that cannot play, on the details line: one line, as tall as the badge (17), so nothing moves. */
+  playerMetaError: {
     flexShrink: 1,
     color: '#EAA38E',
     fontSize: 13,
-    lineHeight: 18,
-    textAlign: 'center',
+    lineHeight: 17,
+    fontWeight: '600',
   },
-  fullPlayerErrorSkip: {
-    minHeight: 36,
+  playerMetaSkip: {
+    color: colors.lime,
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '800',
   },
   // Speed sheet (player bar › 1×). Rows are the sort sheet's; spacing on the 8 dp grid.
   speedSong: {
@@ -5477,6 +5567,8 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
     '#171A14': '#161618',
     '#191C16': '#18181B',
     '#1C2118': '#1C1C1E', // cards (iOS secondary background)
+    // The border colour as a fill (volume and mini player tracks, dividers): the borders' neutral separator, not olive.
+    '#2A3123': '#38383A',
     '#20251B': '#222225',
     '#20271A': '#222225',
     '#22291D': '#242427',
@@ -5700,6 +5792,22 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
           // Dark marks on white cards (the text colour would turn white as a background).
           if ((styleName === 'pulseNowDot' || styleName === 'pulseNotch') && property === 'backgroundColor') {
             return [property, '#26302A'];
+          }
+          // The volume slider's fill, handle and number bubble are in the text colour, which as a background
+          // would turn white (the fill vanished on its pale track); the number on the bubble is in the page colour.
+          if ((styleName === 'volumeFill' || styleName === 'volumeThumb' || styleName === 'volumeBubble') && property === 'backgroundColor') {
+            return [property, '#192218'];
+          }
+          // The player's seal stays Red whatever the accent: Red's light shade.
+          if (styleName.startsWith('playerMetaSeal') && color === '#FF4D4D') {
+            return [property, '#C3121C'];
+          }
+          // The play count's chip: a soft grey, not the white other unknown fills become.
+          if (styleName === 'playerMetaTally' && property === 'backgroundColor') {
+            return [property, '#E8ECE2'];
+          }
+          if ((styleName === 'volumeBubbleText' || styleName === 'playerMetaSealQuality') && property === 'color') {
+            return [property, '#F5F6F0'];
           }
           // Skeleton shapes: white on a near-white page would vanish.
           if (styleName === 'pulseSkel' && property === 'backgroundColor') {

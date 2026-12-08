@@ -1,9 +1,11 @@
+import type { TextStyle } from 'react-native';
 import type { Theme } from '../../../theme/theme';
+import type { VolumeTone } from '../../volumeControl';
 import type { PaneLook } from '../types';
 
 /**
  * Lens's colours and type ("Muse, grown up"): true black or sage-grey, one
- * accent kept for "now" (the lens, the lyric line playing, the song playing in
+ * accent kept for "now" (the played waveform, the lyric line playing, the song playing in
  * Up Next, switched-on buttons, the heart). The play button stays neutral.
  */
 const DARK = {
@@ -11,7 +13,8 @@ const DARK = {
   text: '#F2F3EE',
   muted: '#A0A598',
   faint: 'rgba(242, 243, 238, 0.14)',
-  waveOff: 'rgba(242, 243, 238, 0.22)',
+  // Brighter than light mode's: on black, 0.22 sank the song's shape next to the lit accent.
+  waveOff: 'rgba(242, 243, 238, 0.34)',
   // The mock's glass, rgba(52, 54, 50, 0.5), already laid over the background: in the player nothing moves under it.
   glass: '#1A1B19',
   glassEdge: 'rgba(255, 255, 255, 0.08)',
@@ -20,14 +23,12 @@ const DARK = {
   play: '#F2F3EE',
   glyph: '#000000',
   err: '#FF8E7E',
-  errSoft: 'rgba(255, 142, 126, 0.14)',
   coverShadow: '0px 24px 44px -20px rgba(0, 0, 0, 0.95)',
   coverEdge: 'rgba(255, 255, 255, 0.08)',
+  // The waveform's loupe, which rises above the finger while scrubbing. One ring colour: a lighter top edge would
+  // be redrawn on the CPU as it moves.
   lens: '#20221E',
-  // One ring colour (a lighter top edge would be redrawn on the CPU as the lens moves); the shine gives the glass.
   lensRing: 'rgba(255, 255, 255, 0.2)',
-  lensShine: 'linear-gradient(to bottom, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.05) 34%, rgba(255, 255, 255, 0) 50%)',
-  lensLow: 'inset 0px -1px 0px rgba(255, 255, 255, 0.07)',
   lensShadow: '0px 6px 14px -4px rgba(0, 0, 0, 0.8)',
   softAlpha: 0.17,
   regular: 'RobotoFlex-Regular',
@@ -50,13 +51,10 @@ const LIGHT: typeof DARK = {
   play: '#12150F',
   glyph: '#ECEEE8',
   err: '#B5352A',
-  errSoft: 'rgba(181, 53, 42, 0.1)',
   coverShadow: '0px 26px 40px -22px rgba(28, 38, 12, 0.6)',
   coverEdge: 'rgba(0, 0, 0, 0.06)',
   lens: '#FFFFFF',
   lensRing: 'rgba(18, 21, 15, 0.14)',
-  lensShine: 'linear-gradient(to bottom, rgba(255, 255, 255, 0.75) 0%, rgba(255, 255, 255, 0.2) 34%, rgba(255, 255, 255, 0) 50%)',
-  lensLow: 'inset 0px -1px 0px rgba(18, 21, 15, 0.08)',
   lensShadow: '0px 6px 14px -4px rgba(28, 38, 12, 0.45)',
   softAlpha: 0.13,
   regular: 'RobotoFlex-Regular',
@@ -65,6 +63,20 @@ const LIGHT: typeof DARK = {
 };
 
 export type LensColors = typeof DARK & { accent: string; accentSoft: string };
+
+/** The volume slider in Lens's colours. */
+/** Lens's times: its seek bars' (Wave and Straight too, so all three are one height) and Lamps' number. */
+export const LENS_TIME_TEXT = { fontWeight: 'normal', fontSize: 12.5, lineHeight: 16, fontVariant: ['tabular-nums'] } satisfies TextStyle;
+
+/** The shared volume looks in Lens's colours; Lamps rounder, its number in Lens's time text. */
+export const lensVolumeTone = (c: LensColors): VolumeTone => ({
+  fill: c.text,
+  track: c.faint,
+  muted: c.muted,
+  onFill: c.bg,
+  round: true,
+  number: { ...LENS_TIME_TEXT, fontFamily: c.medium, color: c.muted },
+});
 
 export function lensColors(theme: Theme, accent: string): LensColors {
   const base = theme === 'dark' ? DARK : LIGHT;
@@ -83,27 +95,62 @@ export function withAlpha(color: string, alpha: number, fallback: string): strin
   return rgb ? `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})` : fallback;
 }
 
-/** The seek's strip height; the wave is drawn centred in it. */
+/** The seek's strip height. */
 export const WAVE_H = 44;
+/** The line the bars stand on, from the strip's top; their reflection hangs under it. */
+export const WAVE_BASE = 32;
+/**
+ * The loudest bar rises this much (plus 1.5) above the line, and its reflection drops WAVE_DROP under it: about a
+ * third of the bar, so it answers the bars without competing, and ends at the strip's foot.
+ */
+const RISE = WAVE_BASE - 2;
+export const WAVE_DROP = 9.5;
+/** Fitting a song to the strip: its quiet end (10th percentile) sits this high, spread at most MAX_GAIN times. */
+const QUIET_FIT = 0.16;
+const MAX_GAIN = 2.2;
+/** Where the reflection starts, under the line: it fades out over WAVE_DROP from here. */
+export const REFLECTION_TOP = WAVE_BASE + 2.5;
 
 /**
- * The waveform as one path of round-ended bars, or a plain line while there is
- * none (Expo Go, not measured yet), so the lens always has something to ride.
+ * The waveform as round-ended hairline bars standing on WAVE_BASE (`bars`) and their soft reflection under it
+ * (`reflection`), or a plain hairline while there is none (Expo Go, not measured yet, a file Muse can't read).
  */
-export function wavePath(bars: number[] | null, width: number): { d: string; stroke: number } {
-  const middle = WAVE_H / 2;
-  if (!bars || bars.length < 2 || width <= 0) {
-    return { d: `M1.5 ${middle}H${Math.max(1.5, width - 1.5)}`, stroke: 3 };
+export function wavePath(values: number[] | null, width: number): { bars: string; reflection: string; stroke: number } {
+  if (!values || values.length < 2 || width <= 0) {
+    return { bars: `M0.75 ${WAVE_BASE}H${Math.max(0.75, width - 0.75)}`, reflection: '', stroke: 1.5 };
   }
-  const pitch = width / bars.length;
-  const stroke = pitch * 0.55;
-  let d = '';
-  bars.forEach((value, index) => {
-    const half = (4 + Math.min(1, Math.max(0, value || 0)) * (WAVE_H - 6) - stroke) / 2;
+  const pitch = width / values.length;
+  // Wide enough that the round heads read as round, with a hair of gap between bars.
+  const stroke = pitch * 0.66;
+  const cap = stroke / 2;
+  const level = (index: number) => Math.min(1, Math.max(0, values[Math.min(values.length - 1, Math.max(0, index))] || 0));
+  // Each bar with half its neighbours' weight: one short listen per bar lands on a beat or between two, and
+  // drawn raw the bars flip tall, short, tall like a comb. The song's shape stays; the flicker goes.
+  const smooth = values.map((_, index) => (level(index - 1) + 2 * level(index) + level(index + 1)) / 4);
+  // Fit the song to the strip: smoothing pulls the peaks down, so the loudest bar is lifted back to the top and
+  // the quiet end spread down to QUIET_FIT. The gain cap keeps a steady song steady instead of turning it to noise.
+  const sorted = [...smooth].sort((a, b) => a - b);
+  const quiet = sorted[Math.floor(sorted.length / 10)];
+  const loudest = sorted[sorted.length - 1];
+  const gain = (1 - QUIET_FIT) / Math.max(loudest - quiet, (1 - QUIET_FIT) / MAX_GAIN);
+  const atQuiet = 1 - (loudest - quiet) * gain;
+  const fit = (raw: number) =>
+    loudest <= 0 ? 0 : Math.max(0.06, raw >= quiet ? 1 - (loudest - raw) * gain : (atQuiet * raw) / quiet);
+  let bars = '';
+  let reflection = '';
+  smooth.forEach((raw, index) => {
+    const value = fit(raw);
     const x = ((index + 0.5) * pitch).toFixed(2);
-    d += `M${x} ${(middle - half).toFixed(2)}V${(middle + half).toFixed(2)}`;
+    // The round caps add half a stroke at each end, so each line is drawn that much shorter.
+    const top = WAVE_BASE - Math.max(cap + 0.01, 1.5 + value * RISE - cap);
+    bars += `M${x} ${(WAVE_BASE - cap).toFixed(2)}V${top.toFixed(2)}`;
+    // Quiet bars cast none: a stub under each read as a dotted line. Square ends: it fades out anyway.
+    const drop = value * WAVE_DROP;
+    if (drop > stroke) {
+      reflection += `M${x} ${REFLECTION_TOP}V${(REFLECTION_TOP + drop).toFixed(2)}`;
+    }
   });
-  return { d, stroke };
+  return { bars, reflection, stroke };
 }
 
 /** Custom families carry their own weight: 'normal' stops Android from faking bold on top. */

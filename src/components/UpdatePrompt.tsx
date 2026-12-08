@@ -343,6 +343,8 @@ function Showroom({ version, notes, newSkins, onClose }: { version: string; note
               showsHorizontalScrollIndicator={false}
               snapToInterval={pageWidth}
               decelerationRate="fast"
+              // A fling to the first page stopped up to 6 dp past it, off centre, and the next tap only stopped that.
+              overScrollMode="never"
               onScroll={onScroll}
               contentContainerStyle={{ paddingHorizontal: (windowWidth - pageWidth) / 2 }}
               accessibilityLabel="Player designs, swipe to browse"
