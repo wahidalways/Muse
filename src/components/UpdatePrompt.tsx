@@ -4,10 +4,6 @@ import { useEffect, useRef, useState, type ComponentProps, type ComponentRef } f
 import { ActivityIndicator, Image, Linking, Modal, ScrollView, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { Pressable } from './Pressable';
 import Animated, {
-  FadeIn,
-  FadeInDown,
-  FadeInRight,
-  ZoomIn,
   useAnimatedReaction,
   useAnimatedRef,
   useAnimatedScrollHandler,
@@ -17,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { AppIconMark } from './AppIconSheet';
+import { Appear } from './Appear';
 import { APP_VERSION } from './Brand';
 import { Segmented } from './SettingsList';
 import { Sheet } from './Sheet';
@@ -29,7 +26,7 @@ import {
   downloadUpdate,
   installUpdate,
 } from '../../modules/muse-audio-metadata/files';
-import { EASE_OUT, POP_IN, PUSH_IN } from '../motion/motion';
+import { POP_IN, PUSH_IN } from '../motion/motion';
 import { getPlaybackController } from '../playback/PlaybackController';
 import { PLAYER_SKINS, Page, SEEK_BARS, SKIN_SAMPLE, SkinPreview, skinLabel } from '../player/PlayerSkinSheet';
 import { SKIN_SEEK_BAR, setPreference, usePreferences, useSeekBar, type PlayerSkin, type SeekBar } from '../settings/preferences';
@@ -105,10 +102,10 @@ export const DEMO_WHATS_NEW: AvailableUpdate = { ...DEMO_UPDATE, version: APP_VE
 const NEW_SKINS: Record<string, PlayerSkin[]> = { '1.6': ['lens', 'sleeve', 'instrument'], '1.7': ['lens', 'sleeve', 'instrument'] };
 
 /** What's new: the designs glide in from the right as the sheet rises. */
-const GLIDE_IN = FadeInRight.duration(620).delay(140).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateX: 120 }] });
+const GLIDE_IN = { from: { opacity: 0, x: 120 }, duration: 620, delay: 140 };
 /** Try it: the design grows to near full size, and its controls rise under it. */
-const GROW_IN = ZoomIn.duration(420).easing(EASE_OUT).withInitialValues({ transform: [{ scale: 0.72 }] });
-const RISE_IN = FadeInDown.duration(320).delay(120).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateY: 12 }] });
+const GROW_IN = { from: { scale: 0.72 }, duration: 420 };
+const RISE_IN = { from: { opacity: 0, y: 12 }, duration: 320, delay: 120 };
 
 /** This version's notes, shown once after updating. */
 const installedRelease = (notes: string): AvailableUpdate => ({
@@ -339,7 +336,7 @@ function Showroom({ version, notes, newSkins, onClose }: { version: string; note
             <Text style={styles.updateWindowLead}>Thanks for updating. Try the new designs.</Text>
           </View>
 
-          <Animated.View entering={GLIDE_IN} style={styles.updateRail}>
+          <Appear {...GLIDE_IN} style={styles.updateRail}>
             <Animated.ScrollView
               ref={pager}
               horizontal
@@ -371,9 +368,9 @@ function Showroom({ version, notes, newSkins, onClose }: { version: string; note
                 );
               })}
             </Animated.ScrollView>
-          </Animated.View>
+          </Appear>
 
-          <Animated.View key={`${skin.id}:${chosen === skin.id}`} entering={FadeIn.duration(200)} style={styles.updateCaption}>
+          <Appear key={`${skin.id}:${chosen === skin.id}`} from={{ opacity: 0 }} duration={200} style={styles.updateCaption}>
             <View style={styles.updateCaptionRow}>
               {chosen === skin.id ? (
                 <>
@@ -405,7 +402,7 @@ function Showroom({ version, notes, newSkins, onClose }: { version: string; note
             <Text numberOfLines={2} style={styles.updateCaptionHint}>
               {chosen === skin.id ? 'Change any time in Settings › Player' : skin.hint}
             </Text>
-          </Animated.View>
+          </Appear>
         </View>
 
         <View
@@ -467,12 +464,12 @@ function FittingRoom({
     <View style={[styles.updateFit, { paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom, 20) }]}>
       <View style={styles.updateFitStage} onLayout={(event) => setRoom(event.nativeEvent.layout.height)}>
         {room > 0 && (
-          <Animated.View entering={GROW_IN}>
+          <Appear {...GROW_IN}>
             <SkinPreview skin={skin.id} track={track} tint={null} previewWidth={Math.round(room * (width / height))} seekBar={bar} />
-          </Animated.View>
+          </Appear>
         )}
       </View>
-      <Animated.View entering={RISE_IN} style={styles.updateFitControls}>
+      <Appear {...RISE_IN} style={styles.updateFitControls}>
         <Text style={styles.updateFitLabel}>Seek bar</Text>
         <Segmented label={`Seek bar in ${skin.label}`} options={SEEK_BARS} value={bar} onChange={setBar} />
         <View style={styles.confirmActions}>
@@ -483,7 +480,7 @@ function FittingRoom({
             <Text style={styles.primaryButtonLabel}>{skin.id !== current ? `Use ${skin.label}` : bar !== savedBar ? 'Save' : `Keep ${skin.label}`}</Text>
           </Pressable>
         </View>
-      </Animated.View>
+      </Appear>
     </View>
   );
 }

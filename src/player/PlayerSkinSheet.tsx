@@ -2,7 +2,6 @@ import { memo, useContext, useEffect, useRef, useState, type ComponentRef, type 
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import Animated, {
-  FadeIn,
   useAnimatedReaction,
   useAnimatedRef,
   useAnimatedScrollHandler,
@@ -13,6 +12,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { MusicTrack } from '../types';
+import { Appear } from '../components/Appear';
 import { Sheet } from '../components/Sheet';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { ControlIcon, PlaybackGlyph, usePlayerPlayButton } from '../components/icons';
@@ -227,7 +227,7 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
         )}
       </View>
 
-      <Animated.View key={skin.id} entering={FadeIn.duration(160)} style={styles.playerSkinCaption}>
+      <Appear key={skin.id} from={{ opacity: 0 }} duration={160} style={styles.playerSkinCaption}>
         <View style={styles.playerSkinNameRow}>
           <Text style={styles.playerSkinLabel}>{skin.label}</Text>
           {skin.id === current && <Text style={styles.playerSkinInUse}>IN USE</Text>}
@@ -235,7 +235,7 @@ function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, st
         <Text numberOfLines={2} style={styles.playerSkinHint}>
           {skin.hint}
         </Text>
-      </Animated.View>
+      </Appear>
 
       <ScrollView
         ref={chips}
