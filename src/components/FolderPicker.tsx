@@ -8,7 +8,7 @@ import { showToast } from './Toast';
 import { useTokens } from '../onboarding/previews';
 import { formatOf } from '../library/library';
 import { getPreferences, setPreference, usePreferences } from '../settings/preferences';
-import { ACCENT_OPTIONS, type Accent } from '../theme/theme';
+import { accentOption, type Accent } from '../theme/theme';
 import { hapticSelection } from '../utils/haptics';
 import type { MusicFolder, MusicTrack } from '../types';
 
@@ -45,7 +45,7 @@ export function FolderPicker({
   const { hiddenFormats } = usePreferences();
   /** Folders whose every type chip is open. */
   const [openFolders, setOpenFolders] = useState<string[]>([]);
-  const swatch = (ACCENT_OPTIONS.find((option) => option.id === accent) ?? ACCENT_OPTIONS[0]).swatch;
+  const swatch = accentOption(accent).swatch;
   const { places, formats } = useMemo(() => {
     const byFolder = new Map<string, string>();
     /** Songs per file type in each folder, most common first. */

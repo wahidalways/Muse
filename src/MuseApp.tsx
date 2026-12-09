@@ -69,7 +69,7 @@ import type {
   Screen,
   Tab,
 } from './types';
-import { ACCENT_OPTIONS, type Accent, type Appearance, type Theme } from './theme/theme';
+import { accentOption, type Accent, type Appearance, type Theme } from './theme/theme';
 import {
   getPreferences,
   preferencesReady,
@@ -194,6 +194,13 @@ const SWIPE_TABS: Tab[] = ['home', 'library', 'more', 'settings'];
 const TAP_SLIDE = 28;
 /** Gap between hidden tabs mounting after launch, so each gets its own quiet moment. */
 const TAB_WARM_GAP_MS = 400;
+/**
+ * The first hidden tab waits out Home's entrance (about 1.65 s): building a
+ * page blocks the UI thread, and mid-entrance that shows as a stutter.
+ */
+const HOME_SETTLE_MS = 1700;
+/** The launch cover waits this long at most for the listening history, so a stuck read never hides the app. */
+const HISTORY_WAIT_MS = 1500;
 /** How long a committed swipe waits for its page before sliding back anyway. */
 const SWIPE_FALLBACK_MS = 300;
 /** A restore still running after this makes the launch screen's bars pulse, and lets Android's splash go. */
@@ -255,6 +262,8 @@ export function MuseApp({
   // this process (icon switch, back from recents while music plays). Only a
   // slow restore makes the bars pulse. A first launch shows Welcome at once.
   const [isLaunchShown, setIsLaunchShown] = useState(screen === 'starting');
+  // Read here: the launch cover also waits for the listening history, so Home opens whole.
+  const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
   const [isLaunchPulsing, setIsLaunchPulsing] = useState(false);
   const pulseStartedAt = useRef(0);
   useEffect(() => {
@@ -274,9 +283,9 @@ export function MuseApp({
     }
     // The still cover goes with the app's first frame; pulsing bars finish their moment.
     const left = isLaunchPulsing ? LAUNCH_MIN_SHOWN_MS - (Date.now() - pulseStartedAt.current) : 0;
-    const timer = setTimeout(() => setIsLaunchShown(false), Math.max(0, left));
+    const timer = setTimeout(() => setIsLaunchShown(false), Math.max(isHistoryLoaded ? 0 : HISTORY_WAIT_MS, left));
     return () => clearTimeout(timer);
-  }, [isLaunchPulsing, isLaunchShown, screen]);
+  }, [isHistoryLoaded, isLaunchPulsing, isLaunchShown, screen]);
   /** The launch screen is gone, or never came: Home may play its entrance. */
   const isLaunchTimeUp = screen !== 'starting' && !isLaunchShown;
   /** Muse's one-time hello covers the app: after setup, or on the first open of an earlier setup. */
@@ -299,7 +308,7 @@ export function MuseApp({
       return;
     }
     // A transition, so a tap or scroll right after launch interrupts building the hidden page.
-    const timer = setTimeout(() => startTransition(() => setWarmTabs((count) => count + 1)), TAB_WARM_GAP_MS);
+    const timer = setTimeout(() => startTransition(() => setWarmTabs((count) => count + 1)), warmTabs === 0 ? HOME_SETTLE_MS : TAB_WARM_GAP_MS);
     return () => clearTimeout(timer);
   }, [isLaunchTimeUp, screen, warmTabs]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -448,7 +457,6 @@ export function MuseApp({
   const [equalizerBackTab, setEqualizerBackTab] = useState<Tab>('settings');
   const [isSleepTimerOpen, setIsSleepTimerOpen] = useState(false);
   const [listeningHistory, setListeningHistory] = useState<ListeningEvent[]>([]);
-  const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
   const [canSaveHistory, setCanSaveHistory] = useState(false);
   const [historyError, setHistoryError] = useState('');
   /** Daily listening goal in minutes, 0 for none. */
@@ -2218,7 +2226,7 @@ export function MuseApp({
           history={visibleHistory}
           tracksById={tracksById}
           goalMinutes={goalMinutes}
-          accent={(ACCENT_OPTIONS.find((option) => option.id === accent) ?? ACCENT_OPTIONS[0]).swatch}
+          accent={accentOption(accent).swatch}
           dark={theme === 'dark'}
         />
       )}

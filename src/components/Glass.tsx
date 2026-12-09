@@ -9,10 +9,12 @@ import { useGlassStyle, type GlassStyle } from '../theme/glassStyle';
  * Frosted (light theme only) is milky: colors behind it show as a soft wash,
  * shapes do not, so icons stay clear on any artwork.
  */
-const BLUR: Record<GlassStyle, number> = { frosted: 60, full: 100, solid: 0 };
+const BLUR: Record<GlassStyle, number> = { frosted: 80, full: 100, solid: 0 };
 
-/** Room around the glass for its shadow in the rim layer (the deepest shadow reaches about 40 dp). */
+/** Room around the glass for its shadow in the rim layer (the deepest shadow reaches about 44 dp). */
 const SHADOW_ROOM = 64;
+/** The top rim, where light catches the glass first. */
+const RIM = 1;
 
 /**
  * The rim layer is switched on once Muse has settled after launch. Built on
@@ -38,10 +40,16 @@ function subscribeRimLayers(listener: () => void) {
  * Theme colors for glass. Kept out of styles.ts on purpose: its theme
  * converter maps every background to a solid color and would drop the alpha.
  *
- * Dark glass stays clear and deep rather than grey: a dark, see-through
- * fill lets the colors behind it through, a bright rim and an inner top
- * highlight catch the light. All glass is neutral: the accent color is kept
- * for the selected tab, so it is the one colored thing on the bar.
+ * Both themes are real frost: a strong blur, a fill and one faint, even edge.
+ * No brighter top rim: it read as a white outer layer around the bar (2026-12-09).
+ * The selected tab sits on a white pill in Light, a faint lit glass in Dark.
+ * Dark glass is deep, with no grey or white lift: on a phone's black screen
+ * any grey fill reads as a white wash, so only what is behind the glass
+ * lightens it. The pressed lens is a clear droplet under the icons; in Dark
+ * it is a faint body lit by glints. Lines inside the glass (the joined
+ * card's seam, the folded bar's dividers) are engraved: a dark groove with a
+ * thin light edge under it. Glass itself stays neutral: the accent is kept for
+ * the selected tab, so it is the one colored thing on the bar.
  */
 export function useGlassColors() {
   const { theme, isAmoled } = useContext(ThemeContext);
@@ -51,47 +59,81 @@ export function useGlassColors() {
     return {
       style,
       tint: 'light' as const,
-      fill: `rgba(255, 255, 255, ${style === 'frosted' ? 0.65 : style === 'full' ? 0.78 : 1})`,
-      edge: 'rgba(0, 0, 0, 0.08)',
-      rim: 'rgba(255, 255, 255, 0.95)',
-      shadow: '0px 8px 24px rgba(0, 0, 0, 0.12), inset 0px 1px 0px rgba(255, 255, 255, 0.7)',
-      // The selected tab: a brighter, raised piece of the same glass, not a grey dip.
-      capsule: 'rgba(255, 255, 255, 0.7)',
-      capsuleEdge: 'rgba(255, 255, 255, 0.95)',
-      capsuleShadow: '0px 1px 4px rgba(0, 0, 0, 0.12)',
-      // The pressed lens: nearly clear, bright rim, lifted shadow.
-      // Nearly solid: it must hide the normal-size icons under the magnified ones.
-      lensFill: 'rgba(250, 250, 250, 0.97)',
-      lensRim: '#FFFFFF',
-      lensEdge: 'rgba(0, 0, 0, 0.1)',
-      lensShadow: '0px 10px 24px rgba(0, 0, 0, 0.2), inset 0px 1px 2px rgba(255, 255, 255, 0.9)',
-      lensSheen: 'rgba(255, 255, 255, 0.6)',
+      // A little more fill than before, so covers behind only tint the bar.
+      fill: 'rgba(250, 250, 250, 0.7)',
+      edge: 'rgba(0, 0, 0, 0.07)',
+      rim: 'rgba(0, 0, 0, 0.07)',
+      shadow: '0px 8px 24px rgba(0, 0, 0, 0.12)',
+      /** Color and alpha, top to bottom (at 0, 0.5 and 1). */
+      pill: [
+        ['#FFFFFF', 0.94],
+        ['#FFFFFF', 0.94],
+        ['#FFFFFF', 0.94],
+      ] as const,
+      pillLens: undefined,
+      pillRim: '#FFFFFF',
+      pillEdge: 'rgba(0, 0, 0, 0.06)',
+      pillShadow: '0px 1px 2px rgba(0, 0, 0, 0.08), 0px 3px 10px rgba(0, 0, 0, 0.08)' as string | undefined,
+      groove: 'rgba(29, 33, 23, 0.13)',
+      grooveHi: 'rgba(255, 255, 255, 0.9)',
+      lens: {
+        fill: 'rgba(255, 255, 255, 0.34)',
+        edge: 'rgba(0, 0, 0, 0.13)',
+        band: 'rgba(30, 34, 24, 0.05)',
+        // White, as alpha: an SVG stop's opacity replaces its color's own alpha.
+        spec: 1,
+        caustic: 0.85,
+        line: 0.95,
+        line2: 0.35,
+        shadow: '0px 12px 28px rgba(24, 28, 16, 0.17), 0px 2px 6px rgba(24, 28, 16, 0.09)' as string | undefined,
+      },
     };
   }
 
-  // True black shows no drop shadow, so AMOLED leans on a brighter edge.
-  const base = isAmoled ? '8, 8, 8' : '22, 22, 24';
-  // Blurred light text over a dark page averages to grey haze. Frosted keeps
-  // its blur light so there is little haze to hide, and a medium fill keeps
-  // it clear rather than murky; the rim keeps it reading as glass.
-  const alpha = style === 'frosted' ? 0.6 : style === 'full' ? 0.84 : 1;
   return {
     style,
-    // Android's "dark" tint is a grey wash; this one is black, so the blur
-    // keeps its depth and the fill sets the tone.
-    tint: 'systemChromeMaterialDark' as const,
-    fill: `rgba(${base}, ${alpha})`,
-    edge: `rgba(255, 255, 255, ${isAmoled ? 0.2 : 0.14})`,
-    rim: `rgba(255, 255, 255, ${isAmoled ? 0.3 : 0.34})`,
-    shadow: '0px 10px 30px rgba(0, 0, 0, 0.5), inset 0px 1px 1px rgba(255, 255, 255, 0.12)',
-    capsule: 'rgba(255, 255, 255, 0.17)',
-    capsuleEdge: 'rgba(255, 255, 255, 0.28)',
-    capsuleShadow: '0px 2px 8px rgba(0, 0, 0, 0.45)',
-    lensFill: isAmoled ? 'rgba(30, 30, 31, 0.97)' : 'rgba(44, 44, 46, 0.97)',
-    lensRim: 'rgba(255, 255, 255, 0.8)',
-    lensEdge: 'rgba(255, 255, 255, 0.22)',
-    lensShadow: '0px 10px 26px rgba(0, 0, 0, 0.55), inset 0px 1px 2px rgba(255, 255, 255, 0.25)',
-    lensSheen: 'rgba(255, 255, 255, 0.14)',
+    // The thinnest dark material (grey 37 at 55%) under a black fill: about a
+    // quarter of what is behind shows through, so it reads as frost. It sits a
+    // little above the page (about 16 on Dark's 11, 12 on AMOLED's black), so
+    // the glass shows by its own tone and the edge stays a faint, even line:
+    // any brighter rim read as a white outer layer. AMOLED has no shadow, as
+    // nothing shows on black; its edge is a touch brighter to do the work.
+    tint: 'systemUltraThinMaterialDark' as const,
+    fill: `rgba(0, 0, 0, ${isAmoled ? 0.4 : 0.36})`,
+    edge: `rgba(255, 255, 255, ${isAmoled ? 0.1 : 0.06})`,
+    rim: `rgba(255, 255, 255, ${isAmoled ? 0.1 : 0.06})`,
+    shadow: isAmoled ? undefined : '0px 1px 2px rgba(0, 0, 0, 0.45), 0px 12px 32px rgba(0, 0, 0, 0.5)',
+    // A clear lens at rest: a faint sheen at the top and lift at the bottom,
+    // drawn out by its line (below) rather than by a grey body.
+    pill: [
+      ['#FFFFFF', 0.09],
+      ['#FFFFFF', 0.03],
+      ['#FFFFFF', 0.06],
+    ] as const,
+    // Only the lens's line, brightest along the top and bottom. It stays clear
+    // at the sides (faded out, the ends looked cut), and the lens's glints are
+    // left out (just inside the line they read as a second outer layer).
+    // pillRim and pillEdge stay for the onboarding previews.
+    pillLens: { spec: 0, caustic: 0, line: 0.42, line2: 0.16, edge: 'transparent' },
+    pillRim: 'rgba(255, 255, 255, 0.09)',
+    pillEdge: 'rgba(255, 255, 255, 0.025)',
+    pillShadow: undefined,
+    // Nothing is darker than black, so on AMOLED the lines are a faint light track instead.
+    groove: isAmoled ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.42)',
+    grooveHi: isAmoled ? 'transparent' : 'rgba(255, 255, 255, 0.08)',
+    // A black lens on black glass read as a hollow grey ring. The lens now has a
+    // faint body (below the pill's), and its light gathers at the top and bottom
+    // and fades at the sides, the way a curved drop catches it.
+    lens: {
+      fill: `rgba(255, 255, 255, ${isAmoled ? 0.06 : 0.05})`,
+      edge: 'rgba(255, 255, 255, 0.07)',
+      band: `rgba(0, 0, 0, ${isAmoled ? 0.16 : 0.14})`,
+      spec: 0.45,
+      caustic: 0.18,
+      line: 0.42,
+      line2: 0.02,
+      shadow: isAmoled ? undefined : '0px 0px 0px 0.5px rgba(0, 0, 0, 0.7), 0px 14px 32px rgba(0, 0, 0, 0.6)',
+    },
   };
 }
 
@@ -104,55 +146,30 @@ export function useGlassColors() {
  * drawn on the glass itself, React Native cut their rounded clips again on
  * the CPU every frame the screen changed. The blur and fill take the same
  * rounded corners themselves (the blur draws its own on Android 12+), so
- * nothing clips them either.
- *
- * `seam` joins two pieces into one card (the Joined mini player on the
- * tabs): that side is square, the upper piece keeps its hairline there as
- * the divider, and only the lower piece casts the shadow.
+ * nothing clips them either. The glass's own border is transparent: the rim
+ * layer's border shows through that ring, outside the blur.
  */
 export function Glass({
   blurTarget,
   radius,
-  seam,
   style,
   children,
 }: {
   blurTarget: RefObject<ComponentRef<typeof View> | null>;
   radius: number;
-  seam?: 'top' | 'bottom';
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
   const glass = useGlassColors();
   const rimLayer = useSyncExternalStore(subscribeRimLayers, () => rimLayersOn);
-  const corners = {
-    borderTopLeftRadius: seam === 'top' ? 0 : radius,
-    borderTopRightRadius: seam === 'top' ? 0 : radius,
-    borderBottomLeftRadius: seam === 'bottom' ? 0 : radius,
-    borderBottomRightRadius: seam === 'bottom' ? 0 : radius,
-  };
-  const topWidth = seam === 'top' ? 0 : StyleSheet.hairlineWidth;
   return (
-    // The rim's widths stay on the glass (transparent), so everything inside sits where it did.
-    <View style={[glassStyles.shell, corners, { borderColor: 'transparent', borderTopWidth: topWidth }, style]}>
-      <View
-        pointerEvents="none"
-        renderToHardwareTextureAndroid={rimLayer}
-        style={[glassStyles.rimLayer, { top: -SHADOW_ROOM - topWidth }]}
-      >
+    <View style={[glassStyles.shell, { borderRadius: radius }, style]}>
+      <View pointerEvents="none" renderToHardwareTextureAndroid={rimLayer} style={glassStyles.rimLayer}>
         <View
           style={[
             glassStyles.shell,
             glassStyles.rim,
-            corners,
-            {
-              borderColor: glass.edge,
-              // Light catches the top edge first, as on real glass. A lower piece
-              // has no top edge of its own: the piece above draws the divider.
-              borderTopColor: seam === 'top' ? 'transparent' : glass.rim,
-              borderTopWidth: topWidth,
-              boxShadow: seam === 'bottom' ? undefined : glass.shadow,
-            },
+            { borderRadius: radius, borderColor: glass.edge, borderTopColor: glass.rim, boxShadow: glass.shadow },
           ]}
         />
       </View>
@@ -163,10 +180,10 @@ export function Glass({
           blurMethod="dimezisBlurViewSdk31Plus"
           intensity={BLUR[glass.style]}
           tint={glass.tint}
-          style={[StyleSheet.absoluteFill, corners]}
+          style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
         />
       )}
-      <View style={[StyleSheet.absoluteFill, corners, { backgroundColor: glass.fill }]} />
+      <View style={[StyleSheet.absoluteFill, { borderRadius: radius, backgroundColor: glass.fill }]} />
       {children}
     </View>
   );
@@ -175,9 +192,12 @@ export function Glass({
 const glassStyles = StyleSheet.create({
   shell: {
     borderWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: RIM,
+    borderColor: 'transparent',
   },
   rimLayer: {
     position: 'absolute',
+    top: -SHADOW_ROOM - RIM,
     left: -SHADOW_ROOM - StyleSheet.hairlineWidth,
     right: -SHADOW_ROOM - StyleSheet.hairlineWidth,
     bottom: -SHADOW_ROOM - StyleSheet.hairlineWidth,

@@ -40,10 +40,13 @@ export function BrandMark({
   size = BASE_SIZE,
   animated = false,
   withName = true,
+  ink = false,
 }: {
   size?: number;
   animated?: boolean;
   withName?: boolean;
+  /** Bars in the text colour (Home's masthead) instead of the accent. */
+  ink?: boolean;
 }) {
   const styles = useAppStyles();
   const scale = size / BASE_SIZE;
@@ -58,6 +61,7 @@ export function BrandMark({
             width={3.5 * scale}
             height={height * scale}
             animated={animated}
+            ink={ink}
           />
         ))}
       </View>
@@ -75,11 +79,13 @@ function LogoBar({
   width,
   height,
   animated,
+  ink,
 }: {
   index: number;
   width: number;
   height: number;
   animated: boolean;
+  ink: boolean;
 }) {
   const styles = useAppStyles();
   const level = useSharedValue(1);
@@ -103,7 +109,7 @@ function LogoBar({
   const barStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: level.get() }] }));
   return (
     <Animated.View
-      style={[styles.logoBar, { width, height, borderRadius: width }, barStyle]}
+      style={[styles.logoBar, ink && styles.lnInk, { width, height, borderRadius: width }, barStyle]}
     />
   );
 }

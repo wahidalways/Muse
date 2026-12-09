@@ -14,12 +14,15 @@ export function CoverCollage({
   size,
   radius = 10,
   emptyIcon = 'note',
+  single = false,
 }: {
   tracks: MusicTrack[];
   size: number;
   radius?: number;
   /** Drawn on a soft tile when there are no songs: what will go here. */
   emptyIcon?: ControlIconName;
+  /** Just the first cover: one picture to load instead of four (low-end phones). */
+  single?: boolean;
 }) {
   const styles = useAppStyles();
   const covers: MusicTrack[] = [];
@@ -29,7 +32,7 @@ export function CoverCollage({
     if (!albums.has(album)) {
       albums.add(album);
       covers.push(track);
-      if (covers.length === 4) break;
+      if (covers.length === (single ? 1 : 4)) break;
     }
   }
   return (
@@ -55,7 +58,7 @@ export function CoverCollage({
 }
 
 /** A Home mix's cover: the photo picked for it, or its song covers. */
-export function MixCover({ mix, size, radius = 14 }: { mix: Mix; size: number; radius?: number }) {
+export function MixCover({ mix, size, radius = 14, single = false }: { mix: Mix; size: number; radius?: number; single?: boolean }) {
   const styles = useAppStyles();
   const uri = useMixCover(mix.id);
   // Muse art everywhere also covers a photo picked for the mix; the photo stays saved.
@@ -70,7 +73,7 @@ export function MixCover({ mix, size, radius = 14 }: { mix: Mix; size: number; r
       />
     );
   }
-  return <CoverCollage tracks={mix.tracks} size={size} radius={radius} />;
+  return <CoverCollage tracks={mix.tracks} size={size} radius={radius} single={single} />;
 }
 
 /** A playlist's cover: its photo, its chosen song's art, or a collage. */

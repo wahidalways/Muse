@@ -8,7 +8,6 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.database.ContentObserver
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -25,7 +24,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.provider.BaseColumns
 import android.provider.MediaStore
 import android.util.Size
@@ -75,7 +73,7 @@ class MuseAudioMetadataModule : Module() {
   /** Headphones or Bluetooth audio went away. Registered only while JS listens. */
   private var noisyReceiver: BroadcastReceiver? = null
   /** Media volume changes (buttons, other apps). Registered only while JS listens. */
-  private var volumeObserver: ContentObserver? = null
+  private var volumeReceiver: BroadcastReceiver? = null
   /** Headphones or Bluetooth audio came back. Registered only while JS listens. */
   private var deviceCallback: AudioDeviceCallback? = null
   /**
@@ -202,6 +200,15 @@ class MuseAudioMetadataModule : Module() {
         android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 
+    // A phone with little memory: Android's own low-RAM flag, or under 3.5 GB (a "3 GB" phone
+    // reports about 3.0, a "4 GB" one about 3.9). Home then draws its lighter look.
+    Function("isLowEndDevice") {
+      val manager = appContext.reactContext?.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        ?: return@Function false
+      val memory = android.app.ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+      manager.isLowRamDevice || memory.totalMem < 3_500_000_000L
+    }
+
     // True when this build has the icon aliases (a Muse build made with the plugin).
     Function("canSetAppIcon") {
       val context = appContext.reactContext ?: return@Function false
@@ -219,6 +226,11 @@ class MuseAudioMetadataModule : Module() {
       mediaVolume(audio)
     }
 
+    // How many steps the phone's media volume has (often 15 to 30): the slider's number shows the step a finger is on.
+    Function("getVolumeSteps") {
+      audioManager()?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    }
+
     Function("setVolume") { volume: Double ->
       val audio = audioManager() ?: return@Function
       val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -229,15 +241,17 @@ class MuseAudioMetadataModule : Module() {
 
     OnStartObserving("onVolumeChange") {
       val context = appContext.reactContext ?: return@OnStartObserving
-      if (volumeObserver != null) {
+      if (volumeReceiver != null) {
         return@OnStartObserving
       }
-      val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        // Every system setting lands here (auto brightness writes many a
-        // minute); only a new media volume is sent to JS.
+      // Android's own "volume changed", at once and only then. It replaced an observer of every system setting,
+      // which woke many times a minute (auto brightness) and heard of a volume change only when Android saved
+      // it, about half a second later, so the slider's number trailed a finger.
+      val receiver = object : BroadcastReceiver() {
+        // Sent for every stream: only a new media volume goes to JS.
         private var lastVolume = -1.0
 
-        override fun onChange(selfChange: Boolean) {
+        override fun onReceive(context: Context, intent: Intent) {
           val audio = audioManager() ?: return
           val volume = mediaVolume(audio)
           if (volume != lastVolume) {
@@ -246,14 +260,20 @@ class MuseAudioMetadataModule : Module() {
           }
         }
       }
-      context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
-      volumeObserver = observer
+      val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+      // A protected system broadcast, so it reaches a non-exported receiver.
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+      } else {
+        context.registerReceiver(receiver, filter)
+      }
+      volumeReceiver = receiver
     }
 
     OnStopObserving("onVolumeChange") {
-      val observer = volumeObserver ?: return@OnStopObserving
-      volumeObserver = null
-      runCatching { appContext.reactContext?.contentResolver?.unregisterContentObserver(observer) }
+      val receiver = volumeReceiver ?: return@OnStopObserving
+      volumeReceiver = null
+      runCatching { appContext.reactContext?.unregisterReceiver(receiver) }
     }
 
     // Lyrics saved inside the song file, or null when it has none.

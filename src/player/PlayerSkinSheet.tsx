@@ -427,7 +427,7 @@ export const SkinPreview = memo(function SkinPreview({
   const volumeShown = usePreferences().showVolumeSlider && canShowVolumeSlider();
   const volume = volumeProp === undefined ? (volumeShown ? chosenVolume : null) : volumeProp;
   const insets = useSafeAreaInsets();
-  const bars = useStillBars(track, !isBodySkin(skin) && bar === 'waveform');
+  const bars = useStillBars(track);
   const scale = previewWidth / width;
   const bodySkin = useBodySkin(skin);
   const accent = String(styles.libraryTrackTitleCurrent.color);

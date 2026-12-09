@@ -292,11 +292,12 @@ export function Avatar({ profile, size }: { profile: Pick<Profile, 'preset' | 'p
     return <Image accessible={false} source={{ uri: profile.photoUri }} style={{ width: size, height: size, borderRadius: size / 2 }} />;
   }
   const preset = PRESETS[profile.preset];
-  const muted = String(styles.pulseLabel.color);
+  // No picture: a person in the accent on its soft tint.
+  const muted = String(styles.lnAvatar.color);
   return (
     <View accessible={false} style={{ width: size, height: size }}>
       <Svg width={size} height={size} viewBox="0 0 64 64">
-        <Circle cx={32} cy={32} r={32} fill={preset ? preset.background : String(styles.pulseMeter.backgroundColor)} />
+        <Circle cx={32} cy={32} r={32} fill={preset ? preset.background : String(styles.lnAvatar.backgroundColor)} />
         {preset ? (
           <>
             <Path d={GROUND} fill={preset.ground} />

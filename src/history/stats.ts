@@ -52,7 +52,8 @@ export type ListeningStats = {
   skips: { measured: number; skipped: number };
   /** Plays of songs heard for the first time in this range. */
   firstListens: number;
-  sessions: { count: number; longestSeconds: number; averageSeconds: number };
+  /** The longest session's start and end (ms), for when it happened; 0 with no sessions. */
+  sessions: { count: number; longestSeconds: number; averageSeconds: number; longestStart: number; longestEnd: number };
 };
 
 export function startOfDay(time: number): number {
@@ -281,26 +282,35 @@ export function computeStats(
 function getSessions(events: ListeningEvent[], lookup: Lookup): ListeningStats['sessions'] {
   const ordered = [...events].sort((first, second) => first.playedAt - second.playedAt);
   const lengths: number[] = [];
+  let longest = { start: 0, end: 0 };
   let sessionStart = 0;
   let sessionEnd = -Infinity;
+  const close = () => {
+    lengths.push((sessionEnd - sessionStart) / 1000);
+    if (sessionEnd - sessionStart > longest.end - longest.start) {
+      longest = { start: sessionStart, end: sessionEnd };
+    }
+  };
   ordered.forEach((event) => {
     const finish = event.playedAt + listenedSeconds(event, lookup) * 1000;
     if (event.playedAt > sessionEnd + SESSION_GAP_MS) {
       if (sessionEnd > -Infinity) {
-        lengths.push((sessionEnd - sessionStart) / 1000);
+        close();
       }
       sessionStart = event.playedAt;
     }
     sessionEnd = Math.max(sessionEnd, finish);
   });
   if (sessionEnd > -Infinity) {
-    lengths.push((sessionEnd - sessionStart) / 1000);
+    close();
   }
   const total = lengths.reduce((sum, length) => sum + length, 0);
   return {
     count: lengths.length,
     longestSeconds: Math.max(0, ...lengths),
     averageSeconds: lengths.length ? total / lengths.length : 0,
+    longestStart: longest.start,
+    longestEnd: longest.end,
   };
 }
 
@@ -330,7 +340,9 @@ export type WeekStart = 0 | 1 | 6;
 export function getWeek(history: ListeningEvent[], lookup: Lookup, weekStart: WeekStart, now = Date.now()) {
   const today = startOfDay(now);
   const start = addDays(today, -((new Date(today).getDay() - weekStart + 7) % 7));
-  const daily = getDailySeconds(history, lookup);
+  // Only this week and the one before count: no need to sort the whole history into days.
+  const since = addDays(start, -7);
+  const daily = getDailySeconds(history.filter((event) => event.playedAt >= since), lookup);
   const days = Array.from({ length: 7 }, (_, index) => {
     const time = addDays(start, index);
     return {
@@ -404,7 +416,9 @@ function streaksFrom(days: Set<string>, now: number) {
     }
     last = time;
   });
-  return { current, best, previousBest, playedToday: days.has(dayKey(now)) };
+  // The last seven days, today last: which had a play (Home's streak tally).
+  const last7 = Array.from({ length: 7 }, (_, index) => days.has(dayKey(addDays(startOfDay(now), index - 6))));
+  return { current, best, previousBest, playedToday: days.has(dayKey(now)), last7 };
 }
 
 /**

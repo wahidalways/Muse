@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import { Text, View } from 'react-native';
 import { Pressable } from '../../components/Pressable';
 // The gesture library's ScrollView lets a handle's drag win over scrolling the list.
@@ -6,16 +7,18 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Sheet } from '../../components/Sheet';
-import { Segmented } from '../../components/SettingsList';
 import type { WeekStart } from '../../history/stats';
 import { groupBoard, WIDGETS, type BoardItem, type WidgetSize } from '../../settings/pulseBoard';
 import { resetBoard, setBoard, setWeekStart, usePulse } from '../../settings/pulse';
 import { hapticSelection } from '../../utils/haptics';
 import { useAppStyles } from '../../theme/styles';
 import { EASE_OUT } from '../../motion/motion';
+import { accentOption, ThemeContext } from '../../theme/theme';
 
-/** Every row is this tall, so a drag can work out the target row from distance alone. */
-const ROW_HEIGHT = 58;
+/** Every row is this tall (name over its size chips), so a drag can work out the target row from distance alone. */
+const ROW_HEIGHT = 72;
+/** Row words stop growing with the phone's text size here, so they keep inside the fixed row. */
+const ROW_SCALE = 1.3;
 /** Drags are in one section: a row's key is section * SECTION + its place there. */
 const SECTION = 100;
 const SLIDE = { duration: 180, easing: EASE_OUT };
@@ -26,6 +29,12 @@ export const WEEK_STARTS: { id: string; label: string }[] = [
   { id: '1', label: 'Monday' },
 ];
 
+/**
+ * Customize Home, laid out like Home: each section opens with its ink rule
+ * and title, rows are parted by hairlines. A row is the handle, the name with
+ * its size chips under it, and the switch. Week starts on comes first, on its
+ * own ruled row, so it is found without scrolling past every part.
+ */
 export function CustomizeSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const styles = useAppStyles();
   const { board, weekStart } = usePulse();
@@ -51,44 +60,84 @@ export function CustomizeSheet({ visible, onClose }: { visible: boolean; onClose
   };
 
   return (
-    <Sheet visible={visible} eyebrow="Home" title="Customize" onClose={onClose} tall>
+    <Sheet visible={visible} eyebrow="Home" title="Customize Home" onClose={onClose} tall>
       <ScrollView showsVerticalScrollIndicator={false}>
-        <Text style={[styles.pulseSub, { marginBottom: 12 }]}>Drag to reorder within a section. Turn off what you don&apos;t need.</Text>
+        <Text style={styles.lnMeta}>Turn parts on or off, pick a size, drag to reorder within a section.</Text>
+        <View style={[styles.pulseEditWeek, styles.pulseEditWeekTop]}>
+          <Text maxFontSizeMultiplier={ROW_SCALE} style={styles.pulseEditName}>
+            Week starts on
+          </Text>
+          <View style={styles.pulseSize} accessibilityRole="radiogroup" accessibilityLabel="Week starts on">
+            {WEEK_STARTS.map((day) => (
+              <Chip
+                key={day.id}
+                label={day.label.slice(0, 3)}
+                spoken={day.label}
+                hint="Sets This week and when your recap arrives"
+                on={String(weekStart) === day.id}
+                onPress={() => setWeekStart(Number(day.id) as WeekStart)}
+              />
+            ))}
+          </View>
+        </View>
         {sections.map(({ group, items }, section) => (
-          <View key={group.id}>
-            <Text style={styles.pulseSectionLabel}>{group.title ?? 'Music'}</Text>
-            <View style={styles.pulseEditList}>
-              {items.map((item, index) => (
-                <EditRow
-                  key={item.id}
-                  item={item}
-                  index={section * SECTION + index}
-                  first={section * SECTION}
-                  count={items.length}
-                  dragging={dragging}
-                  target={target}
-                  offset={offset}
-                  onMove={move}
-                  onToggle={() => update(item.id, { on: !item.on })}
-                  onSize={(size) => update(item.id, { size })}
-                />
-              ))}
-            </View>
+          <View key={group.id} style={styles.pulseEditSection}>
+            <View style={styles.lnSectionRule} />
+            <Text accessibilityRole="header" style={[styles.lnHead, styles.pulseEditHead]}>
+              {group.title ?? 'Music'}
+            </Text>
+            {items.map((item, index) => (
+              <EditRow
+                key={item.id}
+                item={item}
+                index={section * SECTION + index}
+                first={section * SECTION}
+                count={items.length}
+                dragging={dragging}
+                target={target}
+                offset={offset}
+                onMove={move}
+                onToggle={() => update(item.id, { on: !item.on })}
+                onSize={(size) => update(item.id, { size })}
+              />
+            ))}
           </View>
         ))}
-        <Text style={styles.pulseSectionLabel}>Week starts on</Text>
-        <Segmented
-          label="Week starts on"
-          options={WEEK_STARTS}
-          value={String(weekStart)}
-          onChange={(value) => setWeekStart(Number(value) as WeekStart)}
-        />
-        <Text style={[styles.pulseSub, { marginTop: 8 }]}>Sets This week and when your recap arrives.</Text>
-        <Pressable accessibilityRole="button" onPress={resetBoard} style={styles.pulseReset}>
-          <Text style={styles.homeSongTitle}>Reset to default</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={resetBoard}
+          style={({ pressed }) => [styles.lnButtonLine, { marginTop: 28, paddingLeft: 22 }, pressed && { opacity: 0.7 }]}
+        >
+          <Text style={styles.lnButtonLineText}>Reset to default</Text>
         </Pressable>
       </ScrollView>
     </Sheet>
+  );
+}
+
+/** A size or day choice: a hairline pill, the soft accent when picked. */
+function Chip({ label, spoken, hint, on, onPress }: { label: string; spoken?: string; hint?: string; on: boolean; onPress: () => void }) {
+  const styles = useAppStyles();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel={spoken ?? label}
+      accessibilityHint={hint}
+      accessibilityState={{ checked: on }}
+      onPress={() => {
+        if (!on) {
+          hapticSelection();
+          onPress();
+        }
+      }}
+      // Taller to the touch than it looks.
+      hitSlop={{ top: 9, bottom: 9, left: 3, right: 3 }}
+      style={[styles.pulseSizeOption, on && styles.pulseSizeOptionOn]}
+    >
+      <Text maxFontSizeMultiplier={ROW_SCALE} style={[styles.pulseSizeText, on && styles.pulseSizeTextOn]}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -118,7 +167,12 @@ function EditRow({
   onSize: (size: WidgetSize) => void;
 }) {
   const styles = useAppStyles();
+  const { accent } = useContext(ThemeContext);
   const widget = WIDGETS.find((candidate) => candidate.id === item.id)!;
+  // The lifted row sits on the accent's soft surface, so the rows it passes stay readable under it;
+  // its hairline hides while it is lifted.
+  const lifted = String(styles.lnSoftRow.backgroundColor);
+  const line = String(styles.pulseEditRowRuled.borderColor);
 
   const drag = usePanGesture({
     onBegin: () => {
@@ -148,55 +202,59 @@ function EditRow({
     const from = dragging.get();
     const to = target.get();
     if (from === index) {
-      return { transform: [{ translateY: offset.get() }, { scale: 1.02 }], zIndex: 2, elevation: 6 };
+      return {
+        transform: [{ translateY: offset.get() }, { scale: 1.02 }],
+        zIndex: 2,
+        elevation: 6,
+        backgroundColor: lifted,
+        borderRadius: 12,
+        borderColor: 'transparent',
+      };
     }
     let shift = 0;
     // Rows of another section never step aside.
     if (from < first || from >= first + count) {
-      return { transform: [{ translateY: 0 }, { scale: 1 }], zIndex: 0, elevation: 0 };
+      return { transform: [{ translateY: 0 }, { scale: 1 }], zIndex: 0, elevation: 0, backgroundColor: 'transparent', borderRadius: 0, borderColor: line };
     }
     if (from >= 0 && from < to && index > from && index <= to) {
       shift = -ROW_HEIGHT;
     } else if (from >= 0 && from > to && index >= to && index < from) {
       shift = ROW_HEIGHT;
     }
-    return { transform: [{ translateY: withTiming(shift, SLIDE) }, { scale: 1 }], zIndex: 0, elevation: 0 };
+    return {
+      transform: [{ translateY: withTiming(shift, SLIDE) }, { scale: 1 }],
+      zIndex: 0,
+      elevation: 0,
+      backgroundColor: 'transparent',
+      borderRadius: 0,
+      borderColor: line,
+    };
   });
 
+  const sizeLabel = widget.sizes[0] === 'wide' ? 'Wide only' : 'Square only';
   return (
-    <Animated.View style={[styles.pulseEditRow, rowStyle]}>
+    <Animated.View style={[styles.pulseEditRow, { height: ROW_HEIGHT }, index !== first && styles.pulseEditRowRuled, rowStyle]}>
       <GestureDetector gesture={drag}>
         <View style={styles.pulseEditHandle} accessibilityLabel={`Drag to move ${widget.name}`}>
           <Ionicons accessible={false} name="reorder-three" size={22} color={String(styles.pulseEditNote.color)} />
         </View>
       </GestureDetector>
-      <View style={styles.homeSongCopy}>
-        <Text numberOfLines={1} style={[styles.pulseEditName, !item.on && styles.pulseEditNameOff]}>
+      <View style={styles.pulseEditMain}>
+        <Text numberOfLines={1} maxFontSizeMultiplier={ROW_SCALE} style={[styles.pulseEditName, !item.on && styles.pulseEditNameOff]}>
           {widget.name}
         </Text>
-        {widget.note ? <Text style={styles.pulseEditNote}>{widget.note}</Text> : null}
+        {widget.sizes.length > 1 ? (
+          <View style={styles.pulseSize} accessibilityRole="radiogroup" accessibilityLabel={`${widget.name} size`}>
+            {(['square', 'wide'] as const).map((size) => (
+              <Chip key={size} label={size === 'square' ? 'Square' : 'Wide'} on={item.size === size} onPress={() => onSize(size)} />
+            ))}
+          </View>
+        ) : (
+          <Text numberOfLines={1} maxFontSizeMultiplier={ROW_SCALE} style={styles.pulseEditNote}>
+            {widget.note ? `${sizeLabel} · ${widget.note}` : sizeLabel}
+          </Text>
+        )}
       </View>
-      {widget.sizes.length > 1 ? (
-        <View style={styles.pulseSize} accessibilityRole="radiogroup" accessibilityLabel={`${widget.name} size`}>
-          {(['square', 'wide'] as const).map((size) => {
-            const on = item.size === size;
-            return (
-              <Pressable
-                key={size}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
-                onPress={() => !on && onSize(size)}
-                hitSlop={{ top: 6, bottom: 6 }}
-                style={[styles.pulseSizeOption, on && styles.pulseSizeOptionOn]}
-              >
-                <Text style={[styles.pulseSizeText, on && styles.pulseSizeTextOn]}>{size === 'square' ? 'Square' : 'Wide'}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : (
-        <Text style={styles.pulseEditNote}>{widget.sizes[0] === 'wide' ? 'Wide' : 'Square'}</Text>
-      )}
       <Pressable
         accessibilityRole="switch"
         accessibilityLabel={`Show ${widget.name}`}
@@ -206,7 +264,7 @@ function EditRow({
           hapticSelection();
           onToggle();
         }}
-        style={[styles.prefSwitchTrack, item.on && styles.pulseFill]}
+        style={[styles.prefSwitchTrack, item.on && { backgroundColor: accentOption(accent).swatch }]}
       >
         <View style={[styles.prefSwitchThumb, item.on && { transform: [{ translateX: 20 }] }]} />
       </Pressable>

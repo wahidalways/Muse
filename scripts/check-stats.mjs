@@ -12,7 +12,7 @@ import {
   withListenedSeconds,
 } from '../src/history/stats.ts';
 import { getMixes } from '../src/history/mixes.ts';
-import { DEFAULT_PULSE, groupBoard, packRows, parsePulse } from '../src/settings/pulseBoard.ts';
+import { DEFAULT_PULSE, LAYOUT, groupBoard, packRows, parsePulse } from '../src/settings/pulseBoard.ts';
 import { groupTracks, smartList, sortGroups } from '../src/library/browse.ts';
 import { sortMusicTracks } from '../src/library/sortTracks.ts';
 import { createSavedStore } from '../src/library/savedStore.ts';
@@ -69,6 +69,10 @@ assert.equal(week.topTracks[0].id, 'a');
 assert.equal(week.uniqueArtists, 1, 'unknown artists are not counted');
 assert.equal(week.firstListens, 1, 'only b is new this week; a was first heard 9 days ago');
 assert.equal(week.hours.reduce((sum, value) => sum + value, 0), week.seconds);
+// Tonight's two plays are 14 min apart, past the 10-min gap: the longest session is yesterday's 200 s play.
+assert.equal(week.sessions.longestStart, now - DAY);
+assert.equal(week.sessions.longestEnd, now - DAY + 200_000);
+assert.equal(week.sessions.longestSeconds, (week.sessions.longestEnd - week.sessions.longestStart) / 1000);
 
 const all = computeStats(history, 'all', lookup, now);
 assert.equal(all.plays, 5);
@@ -76,9 +80,10 @@ assert.equal(all.bucketUnit, 'week');
 assert.equal(all.previous, null);
 assert.equal(all.buckets.reduce((sum, bucket) => sum + bucket.plays, 0), 5);
 
-assert.deepEqual(getStreaks(history, now), { current: 2, best: 2, previousBest: 1, playedToday: true });
+// last7 reads oldest first, today last: plays today, yesterday and 3 days ago.
+assert.deepEqual(getStreaks(history, now), { current: 2, best: 2, previousBest: 1, playedToday: true, last7: [false, false, false, true, false, true, true] });
 // Played yesterday but not today: the run still counts, and today is not played yet.
-assert.deepEqual(getStreaks(history.slice(2), now), { current: 1, best: 1, previousBest: 1, playedToday: false });
+assert.deepEqual(getStreaks(history.slice(2), now), { current: 1, best: 1, previousBest: 1, playedToday: false, last7: [false, false, false, true, false, true, false] });
 // A run longer than every earlier one is a new best; previousBest leaves the current run out.
 assert.equal(getStreaks([play('a', 0), play('a', 1), play('a', 2), play('a', 5)], now).previousBest, 1);
 assert.equal(isSkip({ listenedSeconds: 20, duration: 20 }), false, 'a short song played through is not a skip');
@@ -109,7 +114,7 @@ assert.equal(genres.genrePlays, 3, 'plays of untagged songs are left out');
 // A 3-minute daily goal: met today (190s) and yesterday (200s), not 3 days ago (100s).
 const goal = getGoalSummary(history, lookup, 180, now);
 assert.equal(goal.todaySeconds, 190);
-assert.deepEqual(goal.streaks, { current: 2, best: 2, previousBest: 1, playedToday: true });
+assert.deepEqual(goal.streaks, { current: 2, best: 2, previousBest: 1, playedToday: true, last7: [false, false, false, false, false, true, true] });
 assert.equal(goal.metDays.size, 3, 'today, yesterday and 9 days ago');
 assert.equal(getGoalSummary(history, lookup, 0, now).metDays.size, 0, 'no goal, no met days');
 
@@ -420,7 +425,7 @@ assert.equal(titles(sortGroups(artists, 'songCount', 'descending')), 'Bo,Amy,Unk
 // Pulse board: saved layouts are cleaned up; squares pair without holes.
 {
   const ids = (rows) => rows.map((row) => row.map((item) => item.id).join('+')).join(' / ');
-  assert.equal(ids(packRows(DEFAULT_PULSE.board)), 'recap / mixes / jump / week / goal+streak / artist+hour / repeat / album+session / genre+explore');
+  assert.equal(ids(packRows(DEFAULT_PULSE.board)), 'recap / mixes / jump / week / goal+streak / repeat / artist+album / hour / session+genre / explore', 'every row full');
   const sq = (id) => ({ id, on: true, size: 'square' });
   assert.equal(ids(packRows([sq('goal'), { id: 'week', on: true, size: 'wide' }, sq('streak')])), 'goal+streak / week');
   assert.equal(ids(packRows([sq('goal'), { ...sq('streak'), on: false }])), 'goal', 'hidden widgets take no space');
@@ -431,11 +436,20 @@ assert.equal(titles(sortGroups(artists, 'songCount', 'descending')), 'Bo,Amy,Unk
   assert.deepEqual([goal.on, goal.size], [false, 'square'], 'kept hidden; goal cannot be wide');
   assert.equal(parsed.board[0].id, 'recap', 'missing widgets return to their default place');
   assert.deepEqual([parsed.recapSeen, parsed.recapOpen, parsed.goalCelebrated], [null, null, null]);
+  // A board saved before this layout: the new order and sizes once, what was off stays off.
+  const old = parsePulse({ board: [{ id: 'explore', on: true, size: 'square' }, { id: 'genre', on: false, size: 'square' }, { id: 'hour', on: true, size: 'square' }] });
+  assert.equal(ids(packRows(old.board)), 'recap / mixes / jump / week / goal+streak / repeat / artist+album / hour / session / explore');
+  assert.equal(old.layout, LAYOUT);
+  // Saved against this layout: kept as it was.
+  const kept = parsePulse({ layout: LAYOUT, board: [{ id: 'explore', on: true, size: 'square' }, { id: 'hour', on: true, size: 'square' }] });
+  const keptIds = kept.board.map((item) => item.id);
+  assert.ok(keptIds.indexOf('explore') < keptIds.indexOf('hour'), 'saved order kept');
+  assert.deepEqual(['explore', 'hour'].map((id) => kept.board.find((item) => item.id === id).size), ['square', 'square'], 'saved sizes kept');
 }
 
 // Home sections: a shelf moved among the numbers still shows with the music; each group keeps its own order.
 {
-  const mixed = parsePulse({ board: [{ id: 'goal' }, { id: 'mixes' }, { id: 'artist' }, { id: 'week' }, { id: 'explore' }] });
+  const mixed = parsePulse({ layout: LAYOUT, board: [{ id: 'goal' }, { id: 'mixes' }, { id: 'artist' }, { id: 'week' }, { id: 'explore' }] });
   const sections = groupBoard(mixed.board);
   assert.deepEqual(sections.map((section) => section.group.id), ['music', 'today', 'month', 'library']);
   assert.ok(sections[0].items.some((item) => item.id === 'mixes'), 'Mixes stays a music shelf');

@@ -178,6 +178,8 @@ export class PlaybackController {
   /** The song is in its fade-out, so the next one should fade in. */
   private isFadingOut = false;
   private appliedVolume = 1;
+  /** A skip burst is waiting to load its last song: the old song stays muted until then (resetFade ends it). */
+  private isSkipSilent = false;
   private fadeTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
@@ -457,6 +459,8 @@ export class PlaybackController {
     try {
       load();
     } catch (error) {
+      // Never left muted by a skip burst whose load failed.
+      this.resetFade();
       this.setError(error instanceof Error ? error.message : 'Could not play this song.');
     }
   }
@@ -635,6 +639,14 @@ export class PlaybackController {
       return;
     }
     if (burst) {
+      // Silent until the player follows: the song still playing is one the screen left several taps ago.
+      if (play) {
+        this.isSkipSilent = true;
+        if (this.appliedVolume !== 0) {
+          this.appliedVolume = 0;
+          this.player.volume = 0;
+        }
+      }
       this.pendingLoad = load;
       clearTimeout(this.skipTimer);
       this.skipTimer = setTimeout(() => {
@@ -651,10 +663,9 @@ export class PlaybackController {
   /** `play` false loads the song at its start and leaves it paused. */
   skipToQueueIndex = (queueIndex: number, play = true) => {
     this.flushPendingLoad();
-    // A skip you chose cuts over at once; only a song ending on its own fades.
-    this.resetFade();
     const track = this.snapshot.queue[queueIndex];
     if (!track) {
+      this.resetFade();
       return;
     }
 
@@ -668,6 +679,9 @@ export class PlaybackController {
       this.loadWindowAt(queueIndex);
     } else {
       this.player.skipTo(nativePosition);
+      // A skip you chose cuts over at once (only a song ending on its own fades). After the skip, not before:
+      // a skip burst's silence lasts until the old song is gone. loadWindowAt does the same.
+      this.resetFade();
       this.nativeIndex = nativePosition;
       this.windowEditedAt = Date.now();
       if (!shown) {
@@ -1353,7 +1367,6 @@ export class PlaybackController {
   /** Replaces the native playlist with a fresh window centred on a song. */
   private loadWindowAt(queueIndex: number) {
     this.pendingSeek = null;
-    this.resetFade();
     const indices = [queueIndex];
     for (let count = 0; count < TRACKS_BEHIND; count += 1) {
       const previous = this.neighbour(indices[0], -1);
@@ -1386,6 +1399,8 @@ export class PlaybackController {
     );
     this.nativeIndex = Math.max(0, nativePosition);
     this.player.skipTo(this.nativeIndex);
+    // Only now: a skip burst's silence lasts until the old song is gone.
+    this.resetFade();
     this.windowEditedAt = Date.now();
   }
 
@@ -1492,6 +1507,9 @@ export class PlaybackController {
   }
 
   private applyFade(position: number, playing: boolean) {
+    if (this.isSkipSilent) {
+      return;
+    }
     const { volume, fadingOut } = this.fadeVolume(position);
     this.isFadingOut = fadingOut;
     if (this.fadeInCurrent && volume >= 1 && !fadingOut) {
@@ -1519,6 +1537,7 @@ export class PlaybackController {
   private resetFade() {
     this.fadeInCurrent = false;
     this.isFadingOut = false;
+    this.isSkipSilent = false;
     if (this.fadeTimer) {
       clearInterval(this.fadeTimer);
       this.fadeTimer = null;

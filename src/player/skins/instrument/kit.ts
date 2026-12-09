@@ -1,7 +1,7 @@
 import { useContext, useMemo } from 'react';
 import { usePlayerPlayButton } from '../../../components/icons';
 import { StyleSheet } from 'react-native';
-import { ACCENT_OPTIONS, ThemeContext, type Theme } from '../../../theme/theme';
+import { ThemeContext, accentOption, type Theme } from '../../../theme/theme';
 import { HEART_PULL, PLAYER_HEADER } from '../../playerFrame';
 import type { PaneLook } from '../types';
 
@@ -285,7 +285,7 @@ export function coverVisual(contentWidth: number, classicSize: number) {
 export function useKit(theme: Theme, accent: string): Kit {
   // Inside the dark wells, the accent's bright (dark-theme) shade stays readable in both themes.
   const { accent: accentId } = useContext(ThemeContext);
-  const litWell = ACCENT_OPTIONS.find((option) => option.id === accentId)?.darkText ?? '#C8F26D';
+  const litWell = accentOption(accentId).darkText;
   const { background, glyph } = usePlayerPlayButton();
   return useMemo(() => makeKit(theme, accent, litWell, { background, glyph }), [accent, background, glyph, litWell, theme]);
 }

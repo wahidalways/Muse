@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { createSavedStore } from '../library/savedStore';
+import type { GlassChoice } from '../theme/glassStyle';
 
 /** Which tab Muse opens on. 'last' reopens where you left off. */
 export type StartTab = 'last' | 'home' | 'library' | 'more';
@@ -118,6 +119,11 @@ export const SLEEP_FADE_SECONDS = 30;
 /** Save battery turns these off (with the solid bar); the Muse look turns them back on. */
 export const SAVER_LOOK = { bestFileCover: false, coverBackground: false, dynamicAccent: false } as const;
 export const MUSE_LOOK = { bestFileCover: true, coverBackground: true, dynamicAccent: false } as const;
+
+/** Save battery is on: the solid bar with the saver look (Settings › Battery). */
+export function isSaveBattery(glass: GlassChoice, preferences: Preferences): boolean {
+  return glass === 'solid' && (Object.keys(SAVER_LOOK) as (keyof typeof SAVER_LOOK)[]).every((key) => preferences[key] === SAVER_LOOK[key]);
+}
 
 const DEFAULTS: Preferences = {
   startTab: 'last',

@@ -10,9 +10,9 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { ActivityIndicator, PixelRatio, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { ClipPath, Defs, G, LinearGradient, Path, Stop } from 'react-native-svg';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn,
@@ -22,8 +22,7 @@ import Animated, {
   withSequence,
   withSpring,
   withTiming,
-  type EntryAnimationsValues,
-  type ExitAnimationsValues,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { setBarMinimized, useBarMinimized, useDockHidden } from '../motion/barScroll';
@@ -36,7 +35,7 @@ import { AlbumArtwork } from './AlbumArtwork';
 import { Glass, useGlassColors } from './Glass';
 import { opticalSize, PlaybackGlyph } from './icons';
 import { PressableScale } from './PressableScale';
-import { MINI_ART_RADIUS, MiniProgressLine, SETTLED_MS } from '../player/MiniPlayer';
+import { JOINED_MINI_HEIGHT, JOINED_RADIUS, MINI_ART_RADIUS, MiniProgressLine, SETTLED_MS } from '../player/MiniPlayer';
 import { SHEET_OPAQUE_AT, type PlayerTransition } from '../player/playerTransition';
 import { useTrackSwipe } from '../player/useTrackSwipe';
 import { SearchInput } from './SearchInput';
@@ -59,10 +58,10 @@ export const TABS: { id: Tab; label: string; icon: IconName; iconSelected: IconN
   { id: 'settings', label: 'Settings', icon: 'settings-outline', iconSelected: 'settings' },
 ];
 
-/** A soft spring, so the capsule glides and settles like a drop of liquid. */
+/** A soft spring, so the pill glides and settles like a drop of liquid. */
 const CAPSULE_SPRING = { damping: 18, stiffness: 200, mass: 0.8 };
-/** Quick and a little bouncy: the lens lifting under the finger. */
-const LIFT_SPRING = { damping: 14, stiffness: 320, mass: 0.6 };
+/** Quick and a little bouncy: the lens popping up under the finger. */
+const LENS_POP_SPRING = { damping: 14, stiffness: 320, mass: 0.6 };
 /** Close behind the finger without lag. */
 const FOLLOW_SPRING = { damping: 26, stiffness: 520, mass: 0.5 };
 /** The search glyph: no label under it, so a touch smaller than the tab icons. */
@@ -72,7 +71,6 @@ const SONG_ART = 40;
 /** Glass circles pop in and out from this size; uniform scale keeps them round. */
 const SHRUNK = 0.6;
 const POP_IN_SPRING = { damping: 15, stiffness: 260, mass: 0.7 };
-const SLIDE_SPRING = { damping: 20, stiffness: 230, mass: 0.8 };
 
 // Swaps in the bar move only transform and opacity, the fast path that never
 // waits on React. (A glass size change rebuilds its blur every frame.)
@@ -96,35 +94,30 @@ const CIRCLE_OUT = () => {
     },
   };
 };
-/**
- * Every round glass piece and the bar share this height. Declared before the
- * field animations, which Reanimated on web runs while this file loads.
- */
-const SLOT = 56;
-/** The field starts where the search circle sits and slides open to the left. */
-const FIELD_IN = (values: EntryAnimationsValues) => {
+/** Folding, unfolding and search cross-fade one fixed layout into the next, with a small rise. */
+const LAYOUT_IN = () => {
   'worklet';
   return {
-    initialValues: { opacity: 0, transform: [{ translateX: values.targetWidth - SLOT }] },
+    initialValues: { opacity: 0, transform: [{ translateY: 10 }] },
     animations: {
-      opacity: withTiming(1, { duration: 160 }),
-      transform: [{ translateX: withSpring(0, SLIDE_SPRING) }],
+      opacity: withTiming(1, { duration: 240 }),
+      transform: [{ translateY: withTiming(0, { duration: 300, easing: EASE_OUT }) }],
     },
   };
 };
-/** Closing: back into the search circle's spot, where the circle pops back. */
-const FIELD_OUT = (values: ExitAnimationsValues) => {
+const LAYOUT_OUT = () => {
   'worklet';
   return {
-    initialValues: { opacity: 1, transform: [{ translateX: 0 }] },
+    initialValues: { opacity: 1, transform: [{ translateY: 0 }] },
     animations: {
-      opacity: withTiming(0, { duration: 180 }),
-      transform: [{ translateX: withTiming(values.currentWidth - SLOT, { duration: 200, easing: EASE_OUT }) }],
+      opacity: withTiming(0, { duration: 160 }),
+      transform: [{ translateY: withTiming(6, { duration: 200, easing: EASE_OUT }) }],
     },
   };
 };
-/** Text and caret appear once the field has mostly opened. */
+/** Text and caret appear once the field has mostly faded in. */
 const FIELD_CONTENT_IN = FadeIn.delay(110).duration(160).easing(EASE_OUT);
+const SLIDE_SPRING = { damping: 20, stiffness: 230, mass: 0.8 };
 /** The song joins the shrunk bar from beside the tab circle. */
 const SONG_IN = () => {
   'worklet';
@@ -144,15 +137,24 @@ const POP_SPRING = { damping: 9, stiffness: 260, mass: 0.6 };
 const SWAP_IN = FadeIn.duration(180).easing(EASE_OUT);
 const SWAP_OUT = FadeOut.duration(120).easing(EASE_OUT);
 
+/** Every round glass piece and the bar share this height. */
+const SLOT = 56;
 const GAP = 8;
 const SIDE = 14;
-/** The pill's inner padding around the tab row. */
+/** The pill's inner padding around the tab row; the joined card's is a touch more. */
 const PILL_PAD = 3;
+const JOINED_PAD = 4;
 const ROW_HEIGHT = SLOT - PILL_PAD * 2;
-/** How much the pressed lens grows, and how much it magnifies. */
-const LENS_GROW = 0.32;
-const LENS_RISE = 8;
-const MAGNIFY = 0.28;
+/** The pill under the tab glyph at a capsule's end, while pressed. */
+const END_PILL = 46;
+/** The pressed lens: a droplet wider than a tab and taller than the row. */
+const LENS_WIDE = 1.4;
+const LENS_HEIGHT = 70;
+/** It pops up from this size, and shrinks to the other as it fades on release. */
+const LENS_FROM = 0.72;
+const LENS_GONE = 0.8;
+/** How much the icon right under the lens grows; less the farther it is. */
+const MAGNIFY = 0.3;
 
 type NowPlaying = {
   track: MusicTrack;
@@ -186,7 +188,7 @@ type BarProps = {
   bottomInset: number;
   /** The song in the mini player, which joins the shrunk bar's row. */
   nowPlaying: NowPlaying | null;
-  /** The mini player sits on the tab pill as one card, so the pill's top is square. */
+  /** The mini player sits on the bar's glass as one card: the bar draws that card. */
   joined?: boolean;
 };
 
@@ -310,11 +312,14 @@ function SolidItem({
 // ---------- Frosted and Full blur: floating glass ----------
 
 /**
- * Three fixed layouts, swapped with a short fade. (Resizing glass on every
- * frame made Android rebuild its blur every frame, which was slow.)
- * - at rest: the tab pill, with Search as its fifth item;
+ * Fixed layouts, cross-faded when the bar changes. (Resizing glass on every
+ * frame made Android rebuild its blur every frame, which was slow.) Each is
+ * as few pieces of glass as it can be, so as few blurs:
+ * - at rest: the tab pill, with Search as its fifth item or a circle beside it.
+ *   Joined, one card: the mini player sits on its top shelf, the song's
+ *   progress is the seam, the tabs below;
  * - scrolled down: the current tab's circle, the playing song, a search circle;
- * - searching: the current tab's circle (tap to leave) and the field.
+ * - searching: one capsule, the current tab (tap to leave) and the field.
  */
 function GlassBar({
   activeTab,
@@ -336,77 +341,60 @@ function GlassBar({
   // Joined keeps Search in the tab row; Floating keeps the round button beside it, as before.
   // Read from the setting, so Search never moves when a song starts or stops.
   const searchInRow = usePreferences().miniDock === 'joined';
+  const unfoldLabel = `Show all tabs, now on ${tab.label}`;
 
   return (
     <View style={[localStyles.dock, { paddingBottom: 10 + bottomInset }]}>
       <View style={localStyles.slot}>
         {isSearching ? (
-          <View key="search" style={localStyles.layout}>
-            <Animated.View entering={CIRCLE_IN} exiting={CIRCLE_OUT}>
-              <TabCircle tab={tab} label="Close search" onPress={onCloseSearch} blurTarget={blurTarget} />
-            </Animated.View>
-            {/* The field slides out of the search circle's spot, so it reads as the circle opening up. */}
-            <Animated.View entering={FIELD_IN} exiting={FIELD_OUT} style={localStyles.fill}>
-              <Glass blurTarget={blurTarget} radius={SLOT / 2} style={styles.searchField}>
-                <Animated.View entering={FIELD_CONTENT_IN} style={styles.searchFieldRow}>
-                  <SearchInput query={query} onChangeQuery={onChangeQuery} autoFocus />
-                </Animated.View>
-              </Glass>
-            </Animated.View>
-          </View>
+          <Animated.View key="search" entering={LAYOUT_IN} exiting={LAYOUT_OUT} style={localStyles.layout}>
+            <Glass blurTarget={blurTarget} radius={SLOT / 2} style={localStyles.capsule}>
+              <TabEnd tab={tab} label="Close search" onPress={onCloseSearch} />
+              <Divider />
+              <Animated.View entering={FIELD_CONTENT_IN} style={styles.searchFieldRow}>
+                <SearchInput query={query} onChangeQuery={onChangeQuery} autoFocus />
+              </Animated.View>
+            </Glass>
+          </Animated.View>
         ) : minimized ? (
+          // Three pieces with the page between them: the tab's circle, the song, the search circle.
           <View key="folded" style={localStyles.layout}>
             <Animated.View entering={CIRCLE_IN} exiting={CIRCLE_OUT}>
-              <TabCircle
-                tab={tab}
-                label={`Show all tabs, now on ${tab.label}`}
-                onPress={() => setBarMinimized(false)}
-                blurTarget={blurTarget}
-              />
+              <Glass blurTarget={blurTarget} radius={SLOT / 2} style={styles.bottomSearch}>
+                <TabEnd tab={tab} label={unfoldLabel} onPress={unfoldBar} />
+              </Glass>
             </Animated.View>
             {nowPlaying ? (
               <Animated.View entering={SONG_IN} exiting={SWAP_OUT} style={localStyles.songPill}>
-                <Glass blurTarget={blurTarget} radius={SLOT / 2} style={localStyles.fill}>
+                <Glass blurTarget={blurTarget} radius={SLOT / 2} style={localStyles.songPill}>
                   <SongInBar {...nowPlaying} />
                 </Glass>
               </Animated.View>
             ) : (
-              <View style={localStyles.fill} />
+              <View style={localStyles.songPill} />
             )}
             <View style={localStyles.searchSpace} />
           </View>
+        ) : joined && nowPlaying ? (
+          <Animated.View key="joined" entering={LAYOUT_IN} exiting={LAYOUT_OUT} style={localStyles.layout}>
+            {/* Reaches up behind the mini player, which sits on it as the card's top shelf. */}
+            <Glass blurTarget={blurTarget} radius={JOINED_RADIUS} style={localStyles.slab}>
+              <SeamLine track={nowPlaying.track} isPlaying={nowPlaying.isPlaying} isCovered={nowPlaying.isCovered} />
+              <TabPill activeTab={activeTab} onSelectTab={onSelectTab} onSearch={onSearch} />
+            </Glass>
+          </Animated.View>
         ) : (
-          <Animated.View key="full" entering={SWAP_IN} exiting={SWAP_OUT} style={localStyles.layout}>
-            <TabPill
-              activeTab={activeTab}
-              onSelectTab={onSelectTab}
-              onSearch={searchInRow ? onSearch : null}
-              blurTarget={blurTarget}
-              joined={joined}
-            />
+          <Animated.View key="full" entering={LAYOUT_IN} exiting={LAYOUT_OUT} style={localStyles.layout}>
+            <Glass blurTarget={blurTarget} radius={SLOT / 2} style={localStyles.pill}>
+              <TabPill activeTab={activeTab} onSelectTab={onSelectTab} onSearch={searchInRow ? onSearch : null} />
+            </Glass>
             {!searchInRow && <View style={localStyles.searchSpace} />}
           </Animated.View>
         )}
         {!isSearching && (minimized || !searchInRow) && (
           <Animated.View entering={CIRCLE_IN} exiting={CIRCLE_OUT} style={localStyles.searchCircle}>
             <Glass blurTarget={blurTarget} radius={SLOT / 2} style={styles.bottomSearch}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Search your music"
-                onPress={onSearch}
-                style={styles.bottomSearchButton}
-              >
-                {({ pressed }) => (
-                  <PressScale pressed={pressed}>
-                    <Ionicons
-                      accessible={false}
-                      name="search"
-                      size={opticalSize('search', SEARCH_GLYPH)}
-                      style={styles.bottomTabIcon}
-                    />
-                  </PressScale>
-                )}
-              </Pressable>
+              <SearchEnd onSearch={onSearch} />
             </Glass>
           </Animated.View>
         )}
@@ -415,23 +403,21 @@ function GlassBar({
   );
 }
 
-/** The current tab alone, in a glass circle. */
-function TabCircle({
-  tab,
-  label,
-  onPress,
-  blurTarget,
-}: {
-  tab: (typeof TABS)[number];
-  label: string;
-  onPress: () => void;
-  blurTarget: BlurTarget;
-}) {
+const unfoldBar = () => setBarMinimized(false);
+
+/**
+ * The current tab at a capsule's start: tap to unfold the bar or to leave
+ * search. Only the accent icon at rest: it is the one tab shown, so a
+ * "selected" pill under it would only add a layer. The pill shows while
+ * pressed, as touch feedback.
+ */
+function TabEnd({ tab, label, onPress }: { tab: (typeof TABS)[number]; label: string; onPress: () => void }) {
   const styles = useAppStyles();
   return (
-    <Glass blurTarget={blurTarget} radius={SLOT / 2} style={styles.bottomSearch}>
-      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.bottomSearchButton}>
-        {({ pressed }) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={localStyles.end}>
+      {({ pressed }) => (
+        <>
+          <PressPill pressed={pressed} />
           <PressScale pressed={pressed}>
             <TabGlyph
               name={tab.iconSelected}
@@ -439,9 +425,63 @@ function TabCircle({
               style={styles.bottomTabIconActive}
             />
           </PressScale>
-        )}
-      </Pressable>
-    </Glass>
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+function SearchEnd({ onSearch }: { onSearch: () => void }) {
+  const styles = useAppStyles();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Search your music" onPress={onSearch} style={localStyles.end}>
+      {({ pressed }) => (
+        <PressScale pressed={pressed}>
+          <Ionicons
+            accessible={false}
+            name="search"
+            size={opticalSize('search', SEARCH_GLYPH)}
+            style={styles.bottomTabIcon}
+          />
+        </PressScale>
+      )}
+    </Pressable>
+  );
+}
+
+/** A thin line engraved in the glass between a capsule's parts: a groove with a light edge beside it. */
+function Divider() {
+  const glass = useGlassColors();
+  return <View style={[localStyles.divider, { borderLeftColor: glass.groove, borderRightColor: glass.grooveHi }]} />;
+}
+
+/** Joined: the song's progress is the seam between the card's two shelves, engraved like the dividers. */
+function SeamLine({ track, isPlaying, isCovered }: Pick<NowPlaying, 'track' | 'isPlaying' | 'isCovered'>) {
+  const glass = useGlassColors();
+  return (
+    <View pointerEvents="box-none" style={localStyles.seam}>
+      <View style={[localStyles.seamEdge, { backgroundColor: glass.grooveHi }]} />
+      <MiniProgressLine
+        fallbackDuration={track.duration}
+        isPlaying={isPlaying}
+        live={!isCovered}
+        trackStyle={{ backgroundColor: glass.groove }}
+      />
+    </View>
+  );
+}
+
+/** The selected pill under the finger: quick in, a soft fade out on release. Opacity only. */
+function PressPill({ pressed }: { pressed: boolean }) {
+  const shown = useSharedValue(0);
+  useEffect(() => {
+    shown.set(withTiming(pressed ? 1 : 0, { duration: pressed ? 90 : 220 }));
+  }, [pressed, shown]);
+  const style = useAnimatedStyle(() => ({ opacity: shown.get() }));
+  return (
+    <Animated.View pointerEvents="none" style={[localStyles.endPill, style]}>
+      <SelectedPill width={END_PILL} height={END_PILL} />
+    </Animated.View>
   );
 }
 
@@ -453,6 +493,129 @@ function PressScale({ pressed, children }: { pressed: boolean; children: ReactNo
   }, [pressed, scale]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
   return <Animated.View style={style}>{children}</Animated.View>;
+}
+
+/**
+ * Down to whole screen pixels. An SVG is cut to its view's pixels, so a
+ * fractional size (75 dp is 196.9 px) loses the outline's last sliver on the right.
+ */
+const wholePixels = (size: number) => Math.floor(size * PixelRatio.get()) / PixelRatio.get();
+
+/** A rounded rectangle as an SVG path, for the pill's and lens's offset copies. */
+const roundRect = (x: number, y: number, w: number, h: number, r: number) =>
+  `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}` +
+  `H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+
+/**
+ * The selected tab's pill: white with a 1 dp top rim in Light; in Dark, a
+ * faint body lit the way the lens is. A static drawing that only ever moves
+ * by transform, so it costs nothing per frame.
+ */
+function SelectedPill(size: { width: number; height: number }) {
+  const glass = useGlassColors();
+  const width = wholePixels(size.width);
+  const height = wholePixels(size.height);
+  const r = height / 2;
+  const shape = roundRect(0, 0, width, height, r);
+  return (
+    <View style={[localStyles.shadowShape, { width, height, borderRadius: r, boxShadow: glass.pillShadow }]}>
+      <Svg width={width} height={height} style={localStyles.shadowDrawing}>
+        <Defs>
+          <LinearGradient id="pill" x1="0" y1="0" x2="0" y2="1">
+            {glass.pill.map(([color, alpha], at) => (
+              <Stop key={at} offset={at / 2} stopColor={color} stopOpacity={alpha} />
+            ))}
+          </LinearGradient>
+          <ClipPath id="pillShape">
+            <Path d={shape} />
+          </ClipPath>
+        </Defs>
+        <Path d={shape} fill="url(#pill)" />
+        {glass.pillLens ? (
+          lensLight(width, height, glass.pillLens)
+        ) : (
+          <>
+            {/* The pill minus itself 1 dp lower: a crescent along the top. */}
+            <Path
+              d={shape + roundRect(0, 1, width, height, r)}
+              fill={glass.pillRim}
+              fillRule="evenodd"
+              clipPath="url(#pillShape)"
+            />
+            <Path
+              d={roundRect(0.5, 0.5, width - 1, height - 1, r - 0.5)}
+              fill="none"
+              stroke={glass.pillEdge}
+              strokeWidth={1}
+            />
+          </>
+        )}
+      </Svg>
+    </View>
+  );
+}
+
+/**
+ * The lens's light: a highlight inside the top, a caustic inside the bottom,
+ * and a line that is bright along the top and bottom and fades at the sides,
+ * the way a curved drop catches light. Shared by the lens and the Dark pill.
+ */
+function lensLight(
+  width: number,
+  height: number,
+  lens: { spec: number; caustic: number; line: number; line2: number; edge: string },
+) {
+  const r = height / 2;
+  const inset = (by: number, dy = 0) => roundRect(by, by + dy, width - by * 2, height - by * 2, r - by);
+  return (
+    <>
+      <Defs>
+        <LinearGradient id="light" x1="0" y1="0" x2="0" y2={height} gradientUnits="userSpaceOnUse">
+          <Stop offset="0" stopColor="#FFFFFF" stopOpacity={lens.spec} />
+          <Stop offset="0.22" stopColor="#FFFFFF" stopOpacity={0} />
+          <Stop offset="0.78" stopColor="#FFFFFF" stopOpacity={0} />
+          <Stop offset="1" stopColor="#FFFFFF" stopOpacity={lens.caustic} />
+        </LinearGradient>
+        <LinearGradient id="line" x1="0" y1="0" x2="0" y2={height} gradientUnits="userSpaceOnUse">
+          <Stop offset="0" stopColor="#FFFFFF" stopOpacity={lens.line} />
+          <Stop offset="0.5" stopColor="#FFFFFF" stopOpacity={lens.line2} />
+          <Stop offset="1" stopColor="#FFFFFF" stopOpacity={lens.line} />
+        </LinearGradient>
+        <ClipPath id="drop">
+          <Path d={inset(0)} />
+        </ClipPath>
+      </Defs>
+      <G clipPath="url(#drop)">
+        <Path d={inset(1.5) + inset(1.5, 4)} fill="url(#light)" fillRule="evenodd" />
+        <Path d={inset(1.5, -4) + inset(1.5)} fill="url(#light)" fillRule="evenodd" opacity={0.8} />
+      </G>
+      <Path d={inset(1.25)} fill="none" stroke="url(#line)" strokeWidth={1.5} />
+      <Path d={inset(0.25)} fill="none" stroke={lens.edge} strokeWidth={0.5} />
+    </>
+  );
+}
+
+/**
+ * The pressed lens: a clear droplet with a thin bright edge, a soft band
+ * where its edge bends the light, a highlight along the top and a caustic
+ * along the bottom. In Dark its body stays fainter than the pill's. No blur,
+ * and drawn once: it pops, moves and stretches by transform only.
+ */
+function LensDrop(size: { width: number; height: number }) {
+  const lens = useGlassColors().lens;
+  const width = wholePixels(size.width);
+  const height = wholePixels(size.height);
+  const r = height / 2;
+  return (
+    <View style={[localStyles.shadowShape, { width, height, borderRadius: r, boxShadow: lens.shadow }]}>
+      <Svg width={width} height={height} style={localStyles.shadowDrawing}>
+        <Path d={roundRect(0, 0, width, height, r)} fill={lens.fill} />
+        {/* The band where the edge bends the light: a 7 dp stroke that ends at the edge. */}
+        <Path d={roundRect(3.5, 3.5, width - 7, height - 7, r - 3.5)} fill="none" stroke={lens.band} strokeWidth={7} />
+        {lensLight(width, height, lens)}
+      </Svg>
+    </View>
+  );
 }
 
 /**
@@ -509,7 +672,7 @@ function SongInBar({
   }, [measure]);
   const artist = shown.artist || shown.albumArtist || shown.album || shown.folderTitle || 'Unknown artist';
   return (
-    <Animated.View ref={cardRef} collapsable={false} style={[localStyles.fill, handOffStyle]}>
+    <Animated.View ref={cardRef} collapsable={false} style={[localStyles.songRoot, handOffStyle]}>
       <View style={localStyles.song}>
         <GestureDetector gesture={swipe.gesture}>
           <AnimatedPressable
@@ -565,42 +728,45 @@ function SongInBar({
 }
 
 /**
- * The tab pill. A tap is a plain press, as before: the tinted capsule
- * glides to the new tab. Dragging sideways lifts a lens past the bar that
- * magnifies the icons under it; let go to open the tab under it.
+ * The tab row. A tap is a plain press: the selected pill glides to the new tab.
+ * Dragging sideways pops a clear lens up under the icons: it follows the
+ * finger, stretches a little with speed and swells the icons near it, while
+ * the pill steps aside. Let go to open the tab under it; the pill glides
+ * there from where you let go. The lens and pill are static drawings that
+ * move by transform and opacity only.
  */
 function TabPillBase({
   activeTab,
   onSelectTab,
   onSearch,
-  blurTarget,
-  joined,
 }: {
   activeTab: Tab;
   onSelectTab: (tab: Tab) => void;
-  /** Search as the row's fifth item (Joined); null when it is the round button beside the pill. */
+  /** Search as the row's fifth item; null when it is the round button beside the pill. */
   onSearch: (() => void) | null;
-  blurTarget: BlurTarget;
-  joined: boolean;
 }) {
   const styles = useAppStyles();
-  const glass = useGlassColors();
   const shownTab = shownTabFor(activeTab);
   const index = Math.max(0, TABS.findIndex((item) => item.id === shownTab));
   const [rowWidth, setRowWidth] = useState(0);
   const tabWidth = rowWidth / TABS.length;
+  const lensWidth = Math.round(tabWidth * LENS_WIDE);
 
-  /** Left edge of the capsule; -1 until first placed. */
+  /** Left edge of the pill; -1 until first placed. While dragging, half a tab left of the finger. */
   const capsuleX = useSharedValue(-1);
-  /** 0 at rest, 1 lifted. */
-  const press = useSharedValue(0);
+  /** The lens: 0 gone, 1 up. The pill fades the other way. */
+  const lensShown = useSharedValue(0);
+  const lensScale = useSharedValue(LENS_FROM);
+  /** How far the lens stretches with the finger's speed. */
+  const stretch = useSharedValue(0);
   const dragging = useSharedValue(false);
   const under = useSharedValue(index);
-  const [lensTab, setLensTab] = useState(index);
+  /** The tab under the lens while dragging, lit in place of the open one. */
+  const [lensTab, setLensTab] = useState<number | null>(null);
 
-  /** Where the capsule was last sent, so the same target is never restarted. */
+  /** Where the pill was last sent, so the same target is never restarted. */
   const placed = useRef<number | null>(null);
-  // Called straight from a tap, so the capsule glides on the UI thread at
+  // Called straight from a tap, so the pill glides on the UI thread at
   // once, while the new page is still rendering, instead of waiting for it.
   const moveCapsule = useCallback(
     (next: number) => {
@@ -625,7 +791,7 @@ function TabPillBase({
   // right after, so the bar never waits for the page. Forgotten as soon as
   // the real tab changes, so no effect is needed to clear it.
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null);
-  const litIndex = pending && pending.from === index ? pending.to : index;
+  const litIndex = lensTab ?? (pending && pending.from === index ? pending.to : index);
   const select = useCallback(
     (next: number) => {
       setPending({ from: index, to: next });
@@ -633,13 +799,20 @@ function TabPillBase({
     },
     [index, onSelectTab],
   );
-  // After a drag the capsule already springs to `next` on the UI thread.
-  const selectAfterDrag = useCallback(
+  // After a drag the pill already glides to `next` on the UI thread. -1: the
+  // drag was cancelled, so it glides back to the open tab.
+  const endDrag = useCallback(
     (next: number) => {
+      setLensTab(null);
+      if (next < 0) {
+        placed.current = index * tabWidth;
+        capsuleX.set(withSpring(placed.current, CAPSULE_SPRING));
+        return;
+      }
       placed.current = next * tabWidth;
       select(next);
     },
-    [select, tabWidth],
+    [capsuleX, index, select, tabWidth],
   );
   const follow = (x: number) => {
     'worklet';
@@ -660,12 +833,15 @@ function TabPillBase({
     onActivate: (event) => {
       'worklet';
       dragging.set(true);
-      press.set(withSpring(1, LIFT_SPRING));
+      lensShown.set(withTiming(1, { duration: 130 }));
+      lensScale.set(LENS_FROM);
+      lensScale.set(withSpring(1, LENS_POP_SPRING));
       under.set(-1);
       follow(event.x);
     },
     onUpdate: (event) => {
       'worklet';
+      stretch.set(Math.min(Math.abs(event.velocityX) / 2400, 0.1));
       if (follow(event.x)) {
         scheduleOnRN(hapticSelection);
       }
@@ -673,12 +849,14 @@ function TabPillBase({
     onDeactivate: (event) => {
       'worklet';
       dragging.set(false);
-      const next = under.get();
-      press.set(withSpring(0, CAPSULE_SPRING));
-      capsuleX.set(withSpring(Math.max(0, next) * tabWidth, CAPSULE_SPRING));
-      if (!event.canceled && next >= 0) {
-        scheduleOnRN(selectAfterDrag, next);
+      const next = event.canceled ? -1 : under.get();
+      lensShown.set(withTiming(0, { duration: 200 }));
+      lensScale.set(withTiming(LENS_GONE, { duration: 240, easing: EASE_OUT }));
+      stretch.set(withTiming(0, { duration: 200 }));
+      if (next >= 0) {
+        capsuleX.set(withSpring(next * tabWidth, CAPSULE_SPRING));
       }
+      scheduleOnRN(endDrag, next);
     },
   });
 
@@ -686,46 +864,27 @@ function TabPillBase({
   // transform and opacity. Those reach the screen straight from the UI
   // thread (ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS in package.json), while
   // size or position props wait behind React drawing the new page, which
-  // made the capsule jump instead of glide. Size changes only while dragging.
+  // made the pill jump instead of glide.
   const capsuleStyle = useAnimatedStyle(() => ({
+    opacity: 1 - lensShown.get(),
     transform: [{ translateX: Math.max(0, capsuleX.get()) }],
   }));
-  // The lens's middle follows the capsule (transform only)...
-  const lensAnchorStyle = useAnimatedStyle(() => ({
-    opacity: clamp(press.get() * 2 - 0.2, 0, 1),
-    transform: [{ translateX: Math.max(0, capsuleX.get()) + tabWidth / 2 }],
-  }));
-  // ...and its size reads only the lift, so a plain tab change never resizes
-  // it. Real size, not scale: Android tears a scaled border and shadow.
-  const lensBodyStyle = useAnimatedStyle(() => {
-    const lift = press.get();
-    const width = tabWidth * (1 + LENS_GROW * lift);
-    const height = ROW_HEIGHT + LENS_RISE * 2 * lift;
-    return { left: -width / 2, top: -LENS_RISE * lift, width, height, borderRadius: height / 2 };
-  });
-  // The icons drawn again inside the lens, larger: the magnifying glass.
-  // Moved over the real row, then scaled about the lens's middle.
-  const magnifyStyle = useAnimatedStyle(() => {
-    const lift = press.get();
-    const width = tabWidth * (1 + LENS_GROW * lift);
-    const left = Math.max(0, capsuleX.get()) + tabWidth / 2 - width / 2;
-    const top = -LENS_RISE * lift;
-    const pivot = width / 2 + left - rowWidth / 2;
+  const lensStyle = useAnimatedStyle(() => {
+    const scale = lensScale.get();
+    const speed = stretch.get();
     return {
+      opacity: lensShown.get(),
       transform: [
-        { translateX: -left },
-        { translateY: -top },
-        { translateX: pivot },
-        { scale: 1 + MAGNIFY * lift },
-        { translateX: -pivot },
+        { translateX: Math.max(0, capsuleX.get()) + tabWidth / 2 - lensWidth / 2 },
+        { scaleX: scale * (1 + speed) },
+        { scaleY: scale * (1 - speed * 0.6) },
       ],
     };
   });
 
   return (
-    <Glass blurTarget={blurTarget} radius={SLOT / 2} seam={joined ? 'top' : undefined} style={styles.bottomTabs}>
-      <View style={localStyles.pillRow}>
-      {/* The four tabs, where the capsule and the lens live; Search sits after them. */}
+    <View style={localStyles.pillRow}>
+      {/* The four tabs, where the pill and the lens live; Search sits after them. */}
       <GestureDetector gesture={lens}>
         <View
           accessibilityRole="tablist"
@@ -733,22 +892,15 @@ function TabPillBase({
           onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
         >
           {tabWidth > 0 && (
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.bottomTabCapsule,
-                {
-                  top: 0,
-                  width: tabWidth,
-                  height: ROW_HEIGHT,
-                  borderRadius: ROW_HEIGHT / 2,
-                  backgroundColor: glass.capsule,
-                  borderColor: glass.capsuleEdge,
-                  boxShadow: glass.capsuleShadow,
-                },
-                capsuleStyle,
-              ]}
-            />
+            <>
+              <Animated.View pointerEvents="none" style={[localStyles.pillSpot, capsuleStyle]}>
+                <SelectedPill width={tabWidth} height={ROW_HEIGHT} />
+              </Animated.View>
+              {/* Under the icons, so they stay sharp and only swell. */}
+              <Animated.View pointerEvents="none" style={[localStyles.lens, lensStyle]}>
+                <LensDrop width={lensWidth} height={LENS_HEIGHT} />
+              </Animated.View>
+            </>
           )}
           {TABS.map((item, tabIndex) => {
             const selected = tabIndex === litIndex;
@@ -764,35 +916,20 @@ function TabPillBase({
                 }}
                 style={styles.bottomTab}
               >
-                {({ pressed }) => <TabFace tab={item} lit={selected} pressed={pressed} />}
+                {({ pressed }) => (
+                  <Magnify
+                    index={tabIndex}
+                    tabWidth={tabWidth}
+                    lensWidth={lensWidth}
+                    capsuleX={capsuleX}
+                    lensShown={lensShown}
+                  >
+                    <TabFace tab={item} lit={selected} pressed={pressed} />
+                  </Magnify>
+                )}
               </Pressable>
             );
           })}
-          {tabWidth > 0 && (
-            <Animated.View pointerEvents="none" style={[localStyles.lensAnchor, lensAnchorStyle]}>
-              <Animated.View
-                style={[
-                  localStyles.lens,
-                  {
-                    backgroundColor: glass.lensFill,
-                    borderColor: glass.lensEdge,
-                    borderTopColor: glass.lensRim,
-                    boxShadow: glass.lensShadow,
-                  },
-                  lensBodyStyle,
-                ]}
-              >
-                <Animated.View style={[localStyles.magnified, { width: rowWidth }, magnifyStyle]}>
-                  {TABS.map((item, tabIndex) => (
-                    <View key={item.id} style={styles.bottomTab}>
-                      <TabFace tab={item} lit={tabIndex === lensTab} />
-                    </View>
-                  ))}
-                </Animated.View>
-                <View style={[localStyles.sheen, { backgroundColor: glass.lensSheen }]} />
-              </Animated.View>
-            </Animated.View>
-          )}
         </View>
       </GestureDetector>
       {onSearch && (
@@ -800,9 +937,36 @@ function TabPillBase({
           {({ pressed }) => <TabFace tab={SEARCH_ITEM} lit={false} pressed={pressed} />}
         </Pressable>
       )}
-      </View>
-    </Glass>
+    </View>
   );
+}
+
+/** Swells a tab's face as the lens passes: most right under its middle, none past about half its width. */
+function Magnify({
+  index,
+  tabWidth,
+  lensWidth,
+  capsuleX,
+  lensShown,
+  children,
+}: {
+  index: number;
+  tabWidth: number;
+  lensWidth: number;
+  capsuleX: SharedValue<number>;
+  lensShown: SharedValue<number>;
+  children: ReactNode;
+}) {
+  const style = useAnimatedStyle(() => {
+    const shown = lensShown.get();
+    if (shown === 0) {
+      return { transform: [{ scale: 1 }] };
+    }
+    const middle = Math.max(0, capsuleX.get()) + tabWidth / 2;
+    const distance = Math.abs((index + 0.5) * tabWidth - middle) / (lensWidth * 0.55);
+    return { transform: [{ scale: 1 + MAGNIFY * Math.max(0, 1 - distance * distance) * shown }] };
+  });
+  return <Animated.View style={style}>{children}</Animated.View>;
 }
 
 /** Search, drawn like a tab so the row reads as five equal places. */
@@ -934,13 +1098,6 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     gap: GAP,
   },
-  fill: {
-    flex: 1,
-  },
-  songPill: {
-    flex: 1,
-    height: SLOT,
-  },
   // The folded row keeps room for the search circle, which floats over it.
   searchSpace: {
     width: SLOT,
@@ -961,33 +1118,102 @@ const localStyles = StyleSheet.create({
     justifyContent: 'center',
     gap: 1,
   },
-  /** A zero-width point at the lens's middle; the lens hangs around it. */
-  lensAnchor: {
+  /** The tab pill at rest: the row of tabs, centred in the slot. */
+  pill: {
+    flex: 1,
+    height: SLOT,
+    justifyContent: 'center',
+    paddingHorizontal: PILL_PAD,
+  },
+  /** Folded and searching: one capsule, its parts side by side. */
+  capsule: {
+    flex: 1,
+    height: SLOT,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  /** Joined: one card, from the top of the mini player down to the bar's bottom edge. */
+  slab: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: JOINED_MINI_HEIGHT + SLOT,
+    justifyContent: 'flex-end',
+    padding: JOINED_PAD,
+  },
+  /** The top shelf plus 2 dp: the progress line, 5 dp up from this box's bottom, lands 63 dp down. */
+  seam: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: JOINED_MINI_HEIGHT + 2,
+  },
+  /** The groove's light edge, 1 dp under it. */
+  seamEdge: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 4,
+    height: 1,
+  },
+  divider: {
+    width: 2,
+    alignSelf: 'stretch',
+    marginVertical: 14,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+  },
+  /** A capsule's round end (or a whole circle): the current tab, or Search. */
+  end: {
+    width: SLOT,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  endPill: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  /**
+   * React Native on Android drew a shadow as a square around the rounded
+   * pill: with no border, the view's corner radius never reached its shadow.
+   * A clear hairline border fixes that; the drawing inside covers the border.
+   */
+  shadowShape: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
+  },
+  /** Over the border too, so the drawing lines up with the shadow. */
+  shadowDrawing: {
+    position: 'absolute',
+    left: -StyleSheet.hairlineWidth,
+    top: -StyleSheet.hairlineWidth,
+  },
+  pillSpot: {
     position: 'absolute',
     left: 0,
     top: 0,
-    width: 0,
-    height: ROW_HEIGHT,
   },
+  /** Centred on the row, so it reaches past it above and below. */
   lens: {
     position: 'absolute',
-    overflow: 'hidden',
-    borderWidth: 1,
-  },
-  magnified: {
-    position: 'absolute',
     left: 0,
-    top: 0,
-    height: ROW_HEIGHT,
-    flexDirection: 'row',
+    top: (ROW_HEIGHT - LENS_HEIGHT) / 2,
   },
-  sheen: {
-    position: 'absolute',
-    left: '14%',
-    right: '14%',
-    top: 3,
-    height: '36%',
-    borderRadius: 999,
+  songRoot: {
+    flex: 1,
+    alignSelf: 'stretch',
+  },
+  songPill: {
+    flex: 1,
+    height: SLOT,
   },
   song: {
     flex: 1,

@@ -78,6 +78,8 @@ type MuseAudioMetadataModule = {
   closeApp?(): void;
   // Missing from builds made before it.
   isSystemDark?(): boolean;
+  // Missing from builds made before Home's lighter look.
+  isLowEndDevice?(): boolean;
   // Missing from builds made before crash reports.
   takeLastCrash?(): string | null;
   addListener(
@@ -86,6 +88,8 @@ type MuseAudioMetadataModule = {
   ): { remove(): void };
   getVolume(): number | null;
   setVolume(volume: number): void;
+  // Missing from builds made before the volume number followed the finger.
+  getVolumeSteps?(): number | null;
   getLyrics(trackId: string): Promise<string | null>;
   // Missing from builds made before the Lens player.
   getWaveform?(trackId: string, bars: number): Promise<number[] | null>;
@@ -254,6 +258,15 @@ export function systemColorScheme(): 'dark' | 'light' | null {
   }
 }
 
+/** A phone with little memory (2-3 GB); false in Expo Go and older builds. */
+export function isLowEndDevice(): boolean {
+  try {
+    return nativeModule?.isLowEndDevice?.() ?? false;
+  } catch {
+    return false;
+  }
+}
+
 /** Why Muse crashed last time, once: reading deletes it. Null when it did not crash. */
 export function takeLastCrash(): string | null {
   try {
@@ -298,6 +311,15 @@ export async function getArtworkColor(trackId: string): Promise<CoverColor | nul
 export function getMediaVolume(): number | null {
   try {
     return nativeModule?.getVolume() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** How many steps the phone's media volume has (often 15 to 30), or null without the native module. */
+export function getMediaVolumeSteps(): number | null {
+  try {
+    return nativeModule?.getVolumeSteps?.() ?? null;
   } catch {
     return null;
   }

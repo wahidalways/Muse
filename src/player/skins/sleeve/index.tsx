@@ -55,7 +55,7 @@ function SleevePreview({
   seekBar: SeekBar;
   volume: VolumeBar | null;
 }) {
-  const bars = useStillBars(track, seekBar === 'waveform');
+  const bars = useStillBars(track);
   const accentPlay = usePlayerPlayButton();
   const inAccent = usePreferences().playButton === 'accent';
   const edition = editionFor(useCoverColor(track, true), theme);

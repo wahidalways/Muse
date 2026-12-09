@@ -1,9 +1,10 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { SettingsRow, SettingsSection } from '../components/SettingsList';
-import { setPreference, usePreferences } from '../settings/preferences';
+import { isSaveBattery, setPreference, usePreferences } from '../settings/preferences';
+import { useGlassChoice } from '../theme/glassStyle';
+import { isLowEndDevice } from '../../modules/muse-audio-metadata';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import Animated, {
@@ -42,10 +43,10 @@ import { ProfileSheet } from './pulse/ProfileSheet';
 import { ShareSheet } from './pulse/ShareSheet';
 import { Avatar } from '../components/Avatar';
 import { BrandMark } from '../components/Brand';
-import { RollingLine, RollingText } from '../components/RollingText';
+import { RollingLine } from '../components/RollingText';
 import { greetingParts } from '../utils/greeting';
 import { useProfile } from '../settings/profile';
-import { RevealContext, RevealView, RiseIn } from './pulse/reveal';
+import { RevealContext, RevealView, RiseIn, useLite } from './pulse/reveal';
 
 /**
  * Home: your listening at a glance, as a board of widgets you can show,
@@ -61,33 +62,42 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
 /** A load quicker than this never shows the skeleton. */
 const SKELETON_DELAY_MS = 300;
+/** Built once: a new transition each render (every live tick) is re-sent to the UI thread. */
+const FOOTER_LAYOUT = LinearTransition.duration(320).easing(EASE_OUT);
 /** How often live numbers step while a song plays. */
 const LIVE_STEP_MS = 15_000;
+/** The lighter Home reads the live seconds once a minute. */
+const LITE_STEP_MS = 60_000;
+/** Read once: a phone's memory doesn't change. */
+const LOW_END = isLowEndDevice();
 /** The large title folds into the compact bar over this stretch of scroll. */
 const COLLAPSE_FROM = 60;
 const COLLAPSE_OVER = 50;
 
-// Memoized: the app's other state (search, library, player sheet) does not redraw Home.
-/** Settings › Listening › Pause history leaves a reminder here, so it is never forgotten. */
+/** Settings › Listening › Pause history leaves a ruled note here, so it is never forgotten. */
 function HistoryPausedNote() {
+  const styles = useAppStyles();
   const { historyPaused } = usePreferences();
   if (!historyPaused) {
     return null;
   }
   return (
-    <SettingsSection large>
-      <SettingsRow
-        icon="pause"
-        tint="#8E8E93"
-        title="History is paused"
-        subtitle="Plays are not counted toward stats, your goal or mixes. Tap to resume."
-        chevron={false}
-        onPress={() => setPreference('historyPaused', false)}
-        accessibilityHint="Turns listening history back on"
-      />
-    </SettingsSection>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint="Turns listening history back on"
+      onPress={() => setPreference('historyPaused', false)}
+      style={({ pressed }) => [styles.lnPaused, pressed && { opacity: 0.7 }]}
+    >
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.lnTitle}>History is paused</Text>
+        <Text style={styles.lnMeta}>Plays are not counted toward stats, your goal or mixes. Tap to resume.</Text>
+      </View>
+      <Text style={styles.lnPausedGo}>Resume</Text>
+    </Pressable>
   );
 }
+
+// Memoized: the app's other state (search, library, player sheet) does not redraw Home.
 
 export const HomeTab = memo(function HomeTab({
   trackCount,
@@ -96,7 +106,7 @@ export const HomeTab = memo(function HomeTab({
   blockedFolderIds,
   tracksById,
   history: liveHistory,
-  historyLoaded,
+  historyLoaded: liveLoaded,
   historyError,
   playbackError,
   currentTrack,
@@ -150,6 +160,9 @@ export const HomeTab = memo(function HomeTab({
 }) {
   const styles = useAppStyles();
   const [playIntro] = useState(() => !hasPlayedIntro);
+  const preferences = usePreferences();
+  const glass = useGlassChoice();
+  const lite = LOW_END || isSaveBattery(glass, preferences);
   const scrollY = useSharedValue(0);
   const isRevealed = useSharedValue(revealed);
   useEffect(() => {
@@ -158,7 +171,8 @@ export const HomeTab = memo(function HomeTab({
       hasPlayedIntro = true;
     }
   }, [isRevealed, revealed]);
-  const reveal = useMemo(() => ({ scrollY, revealed: isRevealed, playIntro }), [isRevealed, playIntro, scrollY]);
+  // The lighter Home has no entrances: everything is just there.
+  const reveal = useMemo(() => ({ scrollY, revealed: isRevealed, playIntro: playIntro && !lite, lite }), [isRevealed, lite, playIntro, scrollY]);
 
   // Scroll runs on the UI thread (the compact bar follows it); the glass bar
   // only hears about it every few points.
@@ -186,6 +200,9 @@ export const HomeTab = memo(function HomeTab({
   // Stats rebuild at low priority, so a new song's title and button show
   // first and the numbers catch up a moment later.
   const history = useDeferredValue(liveHistory);
+  // Deferred with the history, so the board never draws once with the empty
+  // history from before loading (a "0m" week, missing mixes, then a jump).
+  const historyLoaded = useDeferredValue(liveLoaded);
   const goalSeconds = goalMinutes * 60;
   // Rebuilds the stats when the day turns, even with no new play.
   const today = useToday();
@@ -219,9 +236,10 @@ export const HomeTab = memo(function HomeTab({
   // Apart from the stats, so liking a song only rebuilds the mixes.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `today`, as above.
   const mixes = useMemo(() => getMixes(history, tracks, favorites), [favorites, history, today, tracks]);
-  const boardData = useMemo(() => ({ ...data, mixes }), [data, mixes]);
+  // The lighter Home's shelf stops at 8.
+  const boardData = useMemo(() => ({ ...data, mixes, recent: lite ? data.recent.slice(0, 8) : data.recent }), [data, lite, mixes]);
 
-  const live = useLiveSeconds(liveHistory, currentTrack, isPlaying, active);
+  const live = useLiveSeconds(liveHistory, currentTrack, isPlaying, active, lite ? LITE_STEP_MS : LIVE_STEP_MS);
 
   // The goal moment: once a day, when the goal is reached while Home is open.
   const [goalMoment, setGoalMoment] = useState(0);
@@ -272,8 +290,10 @@ export const HomeTab = memo(function HomeTab({
   }, [historyLoaded, revealed]);
 
   const hiddenFolderCount = folders.filter((folder) => blockedFolderIds.includes(folder.id)).length;
-  // The mini player has no room for errors, so Home says them here instead of the date.
-  const notice = playbackError || (!historyLoaded ? 'Loading your listening...' : historyError);
+  // The mini player has no room for errors, so Home says them under the greeting.
+  // The live flag: the words go the moment history is read; the board follows with its numbers.
+  const notice = playbackError || (!liveLoaded ? 'Loading your listening...' : historyError);
+  const noticeIsError = Boolean(playbackError) || (liveLoaded && Boolean(historyError));
   const openProfile = useCallback(() => setIsProfileOpen(true), []);
   // Stable, so the memoized cards only redraw when their own numbers change.
   const openCustomize = useCallback(() => setIsCustomizing(true), []);
@@ -319,20 +339,14 @@ export const HomeTab = memo(function HomeTab({
           scrollEventThrottle={16}
         >
           <View style={[styles.screenBody, styles.tabBody]}>
-            {/* The logo row: the mark and your picture. Customize lives in your profile and at the end. */}
-            <View style={styles.header}>
-              <BrandMark />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Your profile"
-                onPress={openProfile}
-                hitSlop={4}
-                style={styles.pulseAvatarButton}
-              >
-                <Avatar profile={profile} size={44} />
+            {/* The masthead: the mark in ink and your picture. Customize lives in your profile and at the end. */}
+            <View style={styles.lnMastRow}>
+              <BrandMark ink />
+              <Pressable accessibilityRole="button" accessibilityLabel="Your profile" onPress={openProfile} style={styles.lnAvatarButton}>
+                <Avatar profile={profile} size={40} />
               </Pressable>
             </View>
-            <Hello name={name} notice={notice} />
+            <Hello name={name} notice={notice} isError={noticeIsError} />
             <HistoryPausedNote />
 
             {historyLoaded ? (
@@ -357,21 +371,14 @@ export const HomeTab = memo(function HomeTab({
                   onOpenRecap={openRecap}
                   onFoldRecap={onFoldRecap}
                 />
-                <Animated.View layout={LinearTransition.duration(320).easing(EASE_OUT)}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={openCustomize}
-                    style={({ pressed }) => [styles.pulseCustomizeButton, pressed && { opacity: 0.7 }]}
-                  >
-                    <Ionicons accessible={false} name="options-outline" size={18} color={String(styles.pulseCustomizeText.color)} />
-                    <Text style={styles.pulseCustomizeText}>Customize Home</Text>
-                  </Pressable>
-                  <Footer
+                <Animated.View layout={FOOTER_LAYOUT}>
+                  <Colophon
                     trackCount={trackCount}
                     folderCount={folders.length - hiddenFolderCount}
                     hiddenFolderCount={hiddenFolderCount}
                     isLoading={isLoading}
                     onRefresh={onRefresh}
+                    onCustomize={openCustomize}
                   />
                 </Animated.View>
               </>
@@ -429,7 +436,7 @@ export const HomeTab = memo(function HomeTab({
  * the goal, today's bar and This week move while you listen. Read every 15 s
  * while a song plays and Home is on screen, and once whenever anything changes.
  */
-function useLiveSeconds(history: ListeningEvent[], currentTrack: MusicTrack | null, isPlaying: boolean, active: boolean): number {
+function useLiveSeconds(history: ListeningEvent[], currentTrack: MusicTrack | null, isPlaying: boolean, active: boolean, step: number): number {
   const [live, setLive] = useState(0);
   useEffect(() => {
     const read = () => {
@@ -442,12 +449,12 @@ function useLiveSeconds(history: ListeningEvent[], currentTrack: MusicTrack | nu
       setLive(Math.max(0, Math.floor(getPlaybackController().getListenSeconds() - (latest.listenedSeconds ?? 0))));
     };
     const first = setTimeout(read, 0);
-    const timer = isPlaying && active ? setInterval(read, LIVE_STEP_MS) : undefined;
+    const timer = isPlaying && active ? setInterval(read, step) : undefined;
     return () => {
       clearTimeout(first);
       clearInterval(timer);
     };
-  }, [active, currentTrack, history, isPlaying]);
+  }, [active, currentTrack, history, isPlaying, step]);
   return live;
 }
 
@@ -459,56 +466,56 @@ function greetingText(name: string, hour = new Date().getHours()) {
     : { first: `${hello.before}${hello.after}`, second: '', full: `${hello.before}${hello.after}` };
 }
 
-/** 9:41 PM */
-function clockTime(date: Date): string {
-  const hours = date.getHours();
-  return `${hours % 12 || 12}:${String(date.getMinutes()).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
-}
+/** The greeting stops growing with the phone's text size here, so "Good afternoon," keeps to one line. */
+const GREET_SCALE = 1.15;
 
 /**
- * The big two-line greeting, then the date and a 12-hour clock whose minutes
- * roll. On launch the lines rise in one after another; when the time of day
- * changes on screen the words roll and the name stays put. It ticks on the
- * minute by itself, so only these lines redraw.
+ * The masthead's words: the date as a quiet overline (the status bar already
+ * shows the time), then the greeting in two weights of one face, the name in
+ * the accent. The size fits the screen: "Good afternoon," at the largest text
+ * size still clears both 24 dp margins. On launch the lines rise in one after
+ * another; when the time of day changes on screen the words roll and the name
+ * stays put. One timer an hour. A notice (an error, loading) sits under it.
  */
-const Hello = memo(function Hello({ name, notice }: { name: string; notice: string }) {
+const Hello = memo(function Hello({ name, notice, isError }: { name: string; notice: string; isError: boolean }) {
   const styles = useAppStyles();
+  const { width } = useWindowDimensions();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      setNow(new Date());
-      timer = setTimeout(tick, 60_000 - (Date.now() % 60_000));
-    };
-    timer = setTimeout(tick, 60_000 - (Date.now() % 60_000));
+    // The next local hour: the greeting and the date only change on the hour.
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1).getTime();
+    const timer = setTimeout(() => setNow(new Date()), next - Date.now() + 500);
     return () => clearTimeout(timer);
-  }, []);
+  }, [now]);
   const hello = greetingText(name, now.getHours());
-  const dateLine = [styles.homeHeroLine, { marginTop: 0 }];
+  const after = greetingParts(now.getHours()).after;
+  // "Good afternoon," is about 6.7 em wide in this face; at the largest text size it must still fit the page.
+  const size = Math.min(Number(styles.lnGreet.fontSize), Math.floor((width - 2 * Number(styles.content.paddingHorizontal)) / (6.7 * GREET_SCALE)));
+  const fit = { fontSize: size, lineHeight: Math.round(size * 1.1) };
   return (
-    <RevealView order={0} frame={false} style={styles.pulseHelloRow}>
-      <View accessible accessibilityRole="header" accessibilityLabel={hello.full}>
-        <RiseIn delay={150}>
-          <RollingLine text={hello.first} style={styles.pulseGreeting} />
+    <RevealView order={0} frame={false}>
+      <RiseIn delay={150} style={styles.lnOverline}>
+        <Text style={styles.lnOverlineText}>{`${DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]}`}</Text>
+      </RiseIn>
+      <View accessible accessibilityRole="header" accessibilityLabel={hello.full} style={{ marginTop: 8 }}>
+        <RiseIn delay={230}>
+          <RollingLine text={hello.first} maxScale={GREET_SCALE} style={[styles.lnGreet, fit, !hello.second && styles.lnGreetOne]} />
         </RiseIn>
         {hello.second ? (
-          <RiseIn delay={240}>
-            <Text style={[styles.pulseGreeting, styles.pulseGreetingName]}>{hello.second}</Text>
+          <RiseIn delay={320}>
+            <Text numberOfLines={2} maxFontSizeMultiplier={GREET_SCALE} style={[styles.lnGreet, fit]}>
+              <Text style={styles.lnGreetName}>{name}</Text>
+              {after}
+            </Text>
           </RiseIn>
         ) : null}
       </View>
-      <RiseIn delay={410}>
-        <View style={styles.pulseDateRow}>
-          {notice ? (
-            <Text style={dateLine}>{notice}</Text>
-          ) : (
-            <>
-              <Text style={dateLine}>{`${DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]} · `}</Text>
-              <RollingText text={clockTime(now)} style={dateLine} />
-            </>
-          )}
+      {notice ? (
+        <View style={styles.lnMastNote} accessibilityRole={isError ? 'alert' : undefined}>
+          {isError && <Ionicons accessible={false} name="alert-circle-outline" size={18} color={String(styles.lnNoticeError.color)} />}
+          <Text style={[styles.lnNotice, isError && styles.lnNoticeError]}>{notice}</Text>
         </View>
-      </RiseIn>
+      ) : null}
     </RevealView>
   );
 });
@@ -545,11 +552,11 @@ const CompactBar = memo(function CompactBar({
       importantForAccessibility="no-hide-descendants"
       style={[styles.pulseCompact, { paddingTop: insets.top, height: insets.top + 56 }, barStyle]}
     >
-      <BrandMark size={14} withName={false} />
+      <BrandMark size={14} withName={false} ink />
       <Animated.Text numberOfLines={1} style={[styles.pulseCompactTitle, titleStyle]}>
         {second ? (
           <>
-            {first} <Text style={styles.pulseGreetingName}>{second}</Text>
+            {first} <Text style={styles.lnAcc}>{second}</Text>
           </>
         ) : (
           first
@@ -562,101 +569,97 @@ const CompactBar = memo(function CompactBar({
   );
 });
 
-function Footer({
+/** The colophon: Customize Home, the library line with Scan, the copyright. */
+function Colophon({
   trackCount,
   folderCount,
   hiddenFolderCount,
   isLoading,
   onRefresh,
+  onCustomize,
 }: {
   trackCount: number;
   folderCount: number;
   hiddenFolderCount: number;
   isLoading: boolean;
   onRefresh: () => void;
+  onCustomize: () => void;
 }) {
   const styles = useAppStyles();
   return (
-    <>
-      <View style={styles.pulseFooterRow}>
-        <Text style={styles.pulseFooter}>
-          {trackCount} {trackCount === 1 ? 'song' : 'songs'} · {folderCount} folders
-          {hiddenFolderCount > 0 ? ` · ${hiddenFolderCount} hidden` : ''} ·{' '}
-        </Text>
-        {/* Its own button, so it is big enough to tap and screen readers can reach it. */}
+    <View style={styles.lnSection}>
+      <View style={styles.lnSectionRule} />
+      <View style={styles.lnColophon}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={isLoading ? 'Scanning for new music' : 'Scan for new music'}
-          accessibilityState={{ busy: isLoading, disabled: isLoading }}
-          disabled={isLoading}
-          onPress={onRefresh}
-          hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}
+          onPress={onCustomize}
+          style={({ pressed }) => [styles.lnButtonLine, { alignSelf: 'center' }, pressed && { opacity: 0.7 }]}
         >
-          <Text style={[styles.pulseFooter, styles.homeLinkLabel]}>{isLoading ? 'Scanning...' : 'Scan'}</Text>
+          <Ionicons accessible={false} name="options-outline" size={18} color={String(styles.lnButtonLineText.color)} />
+          <Text style={styles.lnButtonLineText}>Customize Home</Text>
         </Pressable>
+        <View style={styles.lnColophonLine}>
+          <Text style={[styles.lnMeta, { textAlign: 'center' }]}>
+            {trackCount} {trackCount === 1 ? 'song' : 'songs'} · {folderCount} {folderCount === 1 ? 'folder' : 'folders'}
+            {hiddenFolderCount > 0 ? ` · ${hiddenFolderCount} hidden` : ''} ·
+          </Text>
+          {/* Its own button, so it is big enough to tap and screen readers can reach it. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isLoading ? 'Scanning for new music' : 'Scan for new music'}
+            accessibilityState={{ busy: isLoading, disabled: isLoading }}
+            disabled={isLoading}
+            onPress={onRefresh}
+            style={styles.lnScan}
+          >
+            <Text style={[styles.lnMeta, styles.lnAccStrong]}>{isLoading ? 'Scanning...' : 'Scan'}</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.lnMicro}>© {new Date().getFullYear()} Muse</Text>
       </View>
-      <Text style={styles.pulseCopyright}>© {new Date().getFullYear()} Muse</Text>
-    </>
+    </View>
   );
 }
 
 /**
  * The page's shapes while a slow load runs: the recap, mixes, the shelf and
  * the first cards. One soft breathing fade for the whole thing (no shimmer),
- * still under Reduce Motion, and gone the moment the data is in.
+ * still under Reduce Motion and in the lighter Home, and gone the moment the data is in.
  */
 function Skeleton() {
   const styles = useAppStyles();
+  const { width } = useWindowDimensions();
+  const lite = useLite();
   const breath = useSharedValue(1);
   useEffect(() => {
-    breath.set(withRepeat(withTiming(0.5, { duration: 1100 }), -1, true, undefined, ReduceMotion.System));
-  }, [breath]);
+    if (!lite) {
+      breath.set(withRepeat(withTiming(0.5, { duration: 1100 }), -1, true, undefined, ReduceMotion.System));
+    }
+  }, [breath, lite]);
   const breathe = useAnimatedStyle(() => ({ opacity: breath.get() }));
-  const line = (width: `${number}%` | number, card = false) => (
-    <View style={[card ? styles.pulseSkelCard : styles.pulseSkel, styles.pulseSkelLine, { width }]} />
-  );
+  const mix = Math.floor((width - 2 * Number(styles.content.paddingHorizontal) - 2 * Number(styles.lnMixGrid.columnGap)) / 3);
+  const head = (size: number) => <View style={[styles.pulseSkel, { width: size, height: 20, borderRadius: 8 }]} />;
   return (
-    <Animated.View
-      exiting={FadeOut.duration(180)}
-      accessible
-      accessibilityLabel="Loading your listening"
-      accessibilityState={{ busy: true }}
-      style={[styles.pulseBoard, breathe]}
-    >
-      <View style={[styles.pulseTile, styles.pulseRecap]}>
-        <View style={styles.pulseStorySegs}>
-          {Array.from({ length: 7 }, (_, index) => (
-            <View key={index} style={[styles.pulseStorySeg, { opacity: 0.25 }]} />
-          ))}
-        </View>
-        <View style={{ flexDirection: 'row', gap: 16, marginTop: 16 }}>
-          <View style={{ flex: 1 }}>
-            {line('56%', true)}
-            <View style={[styles.pulseSkelCard, { width: '62%', height: 34, marginTop: 12 }]} />
-            {line('80%', true)}
-          </View>
-          <View style={[styles.pulseSkelCard, { width: 84, height: 84, borderRadius: 14 }]} />
-        </View>
-      </View>
-      <View style={styles.pulseOpen}>
-        <Text style={styles.pulseSectionTitle}>Mixes for you</Text>
-        <View style={styles.pulseMixGrid}>
+    <Animated.View exiting={FadeOut.duration(180)} accessible accessibilityLabel="Loading your listening" accessibilityState={{ busy: true }} style={breathe}>
+      <View style={styles.lnBlock}>
+        <View style={styles.lnBlockHead}>{head(140)}</View>
+        <View style={styles.lnMixGrid}>
           {Array.from({ length: 6 }, (_, index) => (
-            <View key={index} style={{ width: '31%' }}>
-              <View style={[styles.pulseSkel, { aspectRatio: 1, borderRadius: 14 }]} />
-              {line('72%')}
-              {line('46%')}
-            </View>
+            <View key={index} style={[styles.pulseSkel, { width: mix, height: mix, borderRadius: 10 }]} />
           ))}
         </View>
       </View>
-      <View>
-        <Text style={[styles.pulseSectionTitle, styles.pulseSectionGap]}>Today &amp; this week</Text>
-        <View style={[styles.pulseTile, { marginTop: 12 }]}>
-          {line(72, true)}
-          <View style={[styles.pulseSkelCard, { width: 128, height: 28, marginTop: 12 }]} />
-          <View style={[styles.pulseSkelCard, { height: 96, marginTop: 20, borderRadius: 10 }]} />
+      <View style={styles.lnBlock}>
+        <View style={styles.lnBlockHead}>{head(120)}</View>
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          {Array.from({ length: 3 }, (_, index) => (
+            <View key={index} style={[styles.pulseSkel, { width: 116, height: 116, borderRadius: 8 }]} />
+          ))}
         </View>
+      </View>
+      <View style={styles.lnSection}>
+        <View style={styles.lnSectionHead}>{head(160)}</View>
+        <View style={[styles.pulseSkelCard, { height: 246, borderRadius: 24 }]} />
       </View>
     </Animated.View>
   );

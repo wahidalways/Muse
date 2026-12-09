@@ -6,7 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ACCENT_KEY, AMOLED_KEY, FULL_SCREEN_KEY, THEME_KEY } from './src/constants';
-import { ACCENT_OPTIONS, type Accent, type Appearance, ThemeContext } from './src/theme/theme';
+import { ACCENT_OPTIONS, parseAccent, type Accent, type Appearance, ThemeContext } from './src/theme/theme';
 import { MuseApp } from './src/MuseApp';
 import { preloadSkinFonts } from './src/player/skins/fonts';
 import { useCurrentTrackId } from './src/playback/usePlayback';
@@ -95,14 +95,8 @@ export default function App() {
           savedTheme === 'sunset'
             ? savedTheme
             : 'lime';
-        const savedAccentOption = ACCENT_OPTIONS.find(
-          (option) => option.id === savedAccent,
-        );
-        if (savedAccentOption) {
-          setAccent(savedAccentOption.id);
-        } else {
-          setAccent(accentFromLegacyTheme);
-        }
+        // A preset, a palette colour, or Rose (since removed), kept as the same pink on the palette.
+        setAccent(parseAccent(savedAccent) ?? accentFromLegacyTheme);
       })
       .catch((error: unknown) => {
         setThemeError(

@@ -438,9 +438,12 @@ function SeekLive({
 /** Stand-in bars for a still when the song has no measured waveform (the sample song, Expo Go): song-like, not the song. */
 const SAMPLE_BARS = Array.from({ length: WAVEFORM_BARS }, (_, index) => 0.28 + 0.62 * Math.abs(Math.sin(index * 0.45) * Math.sin(index * 0.105 + 1)));
 
-/** The bars a still of `track` shows: its waveform once measured, the stand-in otherwise. */
-export function useStillBars(track: MusicTrack, enabled: boolean): number[] {
-  return useWaveform(track, enabled) ?? SAMPLE_BARS;
+/**
+ * The bars a still of `track` shows: its waveform once measured, the stand-in otherwise. Measured whatever
+ * seek bar is chosen, so picking Waveform in a picker finds the player's song ready rather than a line.
+ */
+export function useStillBars(track: MusicTrack): number[] {
+  return useWaveform(track, true) ?? SAMPLE_BARS;
 }
 
 /** The waveform seek as a still, for the skin picker: played in the accent up to the playhead at `ratio`, and the times. Drawn once. */
