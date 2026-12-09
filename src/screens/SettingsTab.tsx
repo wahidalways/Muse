@@ -16,7 +16,7 @@ import { Pressable } from '../components/Pressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
-import { ACCENT_OPTIONS, ThemeContext, type Accent, type Appearance, type Theme } from '../theme/theme';
+import { ACCENT_OPTIONS, ThemeContext, accentOption, type Accent, type Appearance, type Theme } from '../theme/theme';
 import { opticalSize } from '../components/icons';
 import { GoalPicker } from '../components/GoalPicker';
 import { SearchInput } from '../components/SearchInput';
@@ -40,6 +40,7 @@ import {
   LIBRARY_TAB_CHOICES,
   MUSE_LOOK,
   SAVER_LOOK,
+  isSaveBattery,
   SHORT_AUDIO_OPTIONS,
   SLEEP_FADE_SECONDS,
   setPreference,
@@ -58,6 +59,7 @@ import { coverColor } from '../library/covers';
 import { hapticSelection } from '../utils/haptics';
 import { ArtStyleSheet } from '../components/ArtStyleSheet';
 import { AppIconMark, AppIconSheet, appIconName } from '../components/AppIconSheet';
+import { PaletteSheet, PaletteSwatch } from '../components/PaletteSheet';
 import { PageBar } from '../components/PageBar';
 import { PLAYER_SKINS, PlayerSkinSheet, SEEK_BARS, SKIN_SAMPLE, SkinPreview, seekBarHint } from '../player/PlayerSkinSheet';
 import { MIN_TINT_COLORFULNESS } from '../player/FullPlayer';
@@ -307,7 +309,7 @@ function SettingsTabBase(props: Props) {
   const [target, setTarget] = useState<string | null>(null);
   const preferences = usePreferences();
   const glassChoice = useGlassChoice();
-  const swatch = (ACCENT_OPTIONS.find((option) => option.id === props.accent) ?? ACCENT_OPTIONS[0]).swatch;
+  const swatch = accentOption(props.accent).swatch;
   const find = useMemo(
     () => ({ target, glow: `${swatch}33`, scrollRef: props.scrollRef, onFound: () => setTarget(null) }),
     [props.scrollRef, swatch, target],
@@ -490,7 +492,7 @@ function PageBody(props: Props & { page: Exclude<SettingsPage, 'search'> }): Rea
 }
 
 function useSwitchColor(accent: Accent) {
-  return (ACCENT_OPTIONS.find((option) => option.id === accent) ?? ACCENT_OPTIONS[0]).swatch;
+  return accentOption(accent).swatch;
 }
 
 function LookPage({
@@ -512,11 +514,9 @@ function LookPage({
   const glassChoice = useGlassChoice();
   const preferences = usePreferences();
   const switchColor = useSwitchColor(accent);
-  const selectedAccent = ACCENT_OPTIONS.find((option) => option.id === accent) ?? ACCENT_OPTIONS[0];
-  const [sheet, setSheet] = useState<'art' | 'icon' | null>(null);
-  const isSaver =
-    glassChoice === 'solid' &&
-    (Object.keys(SAVER_LOOK) as (keyof typeof SAVER_LOOK)[]).every((key) => preferences[key] === SAVER_LOOK[key]);
+  const selectedAccent = accentOption(accent);
+  const [sheet, setSheet] = useState<'art' | 'icon' | 'palette' | null>(null);
+  const isSaver = isSaveBattery(glassChoice, preferences);
   const setSaver = (on: boolean) => {
     setPreferences(on ? SAVER_LOOK : MUSE_LOOK);
     setGlassChoice(on ? 'solid' : 'blur');
@@ -572,6 +572,8 @@ function LookPage({
                   </Pressable>
                 );
               })}
+              {/* Last: any colour from the palette, tuned by the accent engine. Shows the colour once picked. */}
+              <PaletteSwatch accent={accent} onPress={() => setSheet('palette')} />
             </View>
           </SettingsBlock>
         </Find>
@@ -682,6 +684,7 @@ function LookPage({
         </Find>
       </SettingsSection>
       <AppIconSheet visible={sheet === 'icon'} onClose={() => setSheet(null)} />
+      <PaletteSheet visible={sheet === 'palette'} accent={accent} onSelectAccent={onSelectAccent} onClose={() => setSheet(null)} />
 
       <SettingsSection
         large
@@ -690,7 +693,7 @@ function LookPage({
         footer={
           isSaver
             ? 'Turn it off to bring back the full Muse look.'
-            : 'Changes the bar, covers and cover colors above, and the color wash in Player.'
+            : 'Changes the bar, covers and cover colors above, the color wash in Player, and calms Home: no entrances or spinning.'
         }
       >
         <Find id="saver">

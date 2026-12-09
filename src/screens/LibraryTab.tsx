@@ -93,7 +93,7 @@ import { AlphabetIndex, letterPositions } from '../components/AlphabetIndex';
 import { LIBRARY_SORT_OPTIONS } from '../constants';
 import { useAppStyles } from '../theme/styles';
 import { hapticImpact, hapticSelection } from '../utils/haptics';
-import { setDockHidden, useBarScroll } from '../motion/barScroll';
+import { holdBar, setDockHidden, useBarScroll } from '../motion/barScroll';
 import { PageVisible } from '../components/TabLayer';
 import { sidewaysDragLock } from '../motion/gestureLock';
 import { addToQueue, playNext } from '../playback/queueActions';
@@ -880,8 +880,13 @@ function LibraryTabBase({
     // Once per launch: later visits keep wherever you scrolled.
     hasLanded.current = true;
     if (view === 'songs' && !searching && currentIndex >= 0) {
-      // After the list's first layout.
-      timers.current.push(setTimeout(() => goToCurrent(false), 120));
+      // After the list's first layout. The app opens with the full bar, so the landing must not fold it.
+      timers.current.push(
+        setTimeout(() => {
+          holdBar(600);
+          goToCurrent(false);
+        }, 120),
+      );
     }
   }, [currentIndex, goToCurrent, pageVisible, searching, view]);
 

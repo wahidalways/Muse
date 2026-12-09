@@ -96,15 +96,14 @@ export function DockPreview({
   const tokens = useTokens();
   const glass = useGlassColors();
   const song = songLine(track, 0);
-  const pane = (round: 'all' | 'top' | 'bottom') => ({
-    backgroundColor: solid ? tokens.card : glass.fill,
+  const pane = {
+    backgroundColor: glass.fill,
     borderColor: glass.edge,
-    borderWidth: solid ? 0 : StyleSheet.hairlineWidth,
-    borderTopLeftRadius: solid || round === 'bottom' ? 0 : 24,
-    borderTopRightRadius: solid || round === 'bottom' ? 0 : 24,
-    borderBottomLeftRadius: solid || round === 'top' ? 0 : 24,
-    borderBottomRightRadius: solid || round === 'top' ? 0 : 24,
-  });
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 24,
+  };
+  // The bar's selected pill, flattened to its top color.
+  const pillColor = `rgba(255, 255, 255, ${glass.pill[0][1]})`;
   const mini = (
     <View style={local.mini}>
       <Cover track={track} index={0} size={34} radius={8} />
@@ -133,7 +132,7 @@ export function DockPreview({
               key={tab.id}
               style={[
                 local.tab,
-                lit && !solid && { backgroundColor: glass.capsule, borderColor: glass.capsuleEdge, borderWidth: StyleSheet.hairlineWidth },
+                lit && !solid && { backgroundColor: pillColor, borderColor: glass.pillEdge, borderWidth: StyleSheet.hairlineWidth },
               ]}
             >
               <TabGlyph name={lit ? tab.iconSelected : tab.icon} size={opticalSize(tab.icon, 18)} style={{ color }} />
@@ -155,25 +154,31 @@ export function DockPreview({
     );
   }
   // One piece of glass: real when there is something to blur, else its colors.
-  const piece = (round: 'all' | 'top' | 'bottom', children: ReactNode, style?: StyleProp<ViewStyle>) =>
+  const piece = (children: ReactNode, style?: StyleProp<ViewStyle>) =>
     blurTarget ? (
-      <Glass blurTarget={blurTarget} radius={24} seam={round === 'top' ? 'bottom' : round === 'bottom' ? 'top' : undefined} style={style}>
+      <Glass blurTarget={blurTarget} radius={24} style={style}>
         {children}
       </Glass>
     ) : (
-      <View style={[pane(round), style]}>{children}</View>
+      <View style={[pane, style]}>{children}</View>
     );
+  // Joined: one card, the song's line engraved between the song and the tabs.
   return joined ? (
     <View style={local.dock}>
-      {piece('top', mini, !blurTarget && { borderBottomColor: glass.edge })}
-      {piece('bottom', tabs, !blurTarget && { borderTopWidth: 0 })}
+      {piece(
+        <>
+          {mini}
+          <View style={[local.groove, { backgroundColor: glass.groove, borderBottomColor: glass.grooveHi }]} />
+          {tabs}
+        </>,
+      )}
     </View>
   ) : (
     <View style={[local.dock, local.dockGap]}>
-      {piece('all', mini)}
+      {piece(mini)}
       <View style={local.floatRow}>
-        {piece('all', tabs, local.flex)}
-        {piece('all', <Ionicons name="search" size={18} color={tokens.text} />, local.searchCircle)}
+        {piece(tabs, local.flex)}
+        {piece(<Ionicons name="search" size={18} color={tokens.text} />, local.searchCircle)}
       </View>
     </View>
   );
@@ -505,6 +510,7 @@ const local = StyleSheet.create({
   miniTitle: { fontSize: 13, fontWeight: '600' },
   miniSub: { fontSize: 12, marginTop: 1 },
   tabs: { flexDirection: 'row', padding: 3 },
+  groove: { height: 3, marginHorizontal: 14, borderBottomWidth: 1 },
   tab: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: 22 },
   tabLabel: { fontSize: 9, fontWeight: '600' },
   // Pick your look: the pinned phone.

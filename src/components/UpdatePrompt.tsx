@@ -50,47 +50,44 @@ type IconName = ComponentProps<typeof Ionicons>['name'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 const shortDate = (time: number) => new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
-/** The next minor version after this app's, for the preview. */
-function nextVersion(version: string): string {
+/** The minor version before this app's: the preview shows the popup people on it get for this version. */
+function previousVersion(version: string): string {
   const [major = 1, minor = 0] = version.split('.').map((part) => Number.parseInt(part, 10) || 0);
-  return `${major}.${minor + 1}.0`;
+  return `${major}.${Math.max(0, minor - 1)}.0`;
 }
 
-/** A made-up release for the Expo Go preview (Settings › Updates). */
+/** This version's release as people on the version before meet it, for the Expo Go preview (Settings › Updates). */
 export const DEMO_UPDATE: AvailableUpdate = {
   status: 'available',
-  version: nextVersion(APP_VERSION),
+  version: APP_VERSION,
   url: 'https://github.com/wahidalways/Muse/releases',
   apkUrl: null,
   apkName: 'Muse-next.apk',
-  apkSize: 16_000_000,
+  apkSize: 17_500_000,
   apkSha256: null,
-  // Muse 1.7's notes, as on its GitHub release (from 1.5: 1.6 was a pre-release).
+  // Muse 1.9's notes, as on its GitHub release.
   notes: [
-    'Everything new since Muse 1.5: three new player designs and a smoother, lighter app.',
-    '## ![Lens, Sleeve and Instrument](https://raw.githubusercontent.com/wahidalways/Muse/v1.7/docs/releases/muse-1.7.png)',
+    'A pre-release of Muse 1.9, for testing: a new Home, any accent colour, and frosted glass for the bar.',
+    '## ![The new Home in light and dark](https://raw.githubusercontent.com/wahidalways/Muse/v1.9/docs/releases/muse-1.9.png)',
     '## New',
-    '- Three new player designs: Lens, Sleeve and Instrument, each with its own song change',
-    "- A Waveform seek bar with each song's real shape, under a lens",
-    '- Pick the seek bar for each design: Wave, Straight or Waveform',
-    '- The play button in your accent colour, or a neutral one',
-    '- Violet joins the accents, in place of Muse Green',
+    '- A new Home, like liner notes: your mixes, Jump back in and your listening at a glance',
+    '- This week beside last week, a daily goal dial and a 7-day streak',
+    '- On repeat, top artist and album, peak hour, longest session, genre mix and library explored',
+    "- Customize Home: turn parts on or off, pick sizes, reorder, choose your week's first day",
+    '- Any accent colour: pick one or type its hex code',
     '## Better',
-    '- Songs change the moment you tap',
-    "- Vinyl's black record glows in the cover's colour",
-    '- A quieter cover colour wash',
-    '- Big previews to swipe through in the design picker',
-    '- Song rows show favourites, the length, and a clear playing row',
-    '- Up Next opens on the song playing; played songs fold away',
-    '- Smoother scrolling, gentler long titles and faster search',
+    '- A frosted glass bar: mini player and tabs in one piece, with a clearer lens',
+    '- Home opens whole, with no jump as stats load',
+    '- A calmer Home on low-memory phones and with Save battery',
+    '- Audio details show the moment the player opens',
+    '- The Bar volume slider is solid and shows its number as you drag',
+    '- Darker cards with AMOLED black',
     '- Lighter on the battery while music plays',
-    '- Saved covers stay under 300 MB',
     '## Fixed',
-    '- Quick taps on Next or Previous no longer slow down',
-    '- The seek bar no longer vanishes when you switch designs',
-    '- No dark line beside the cover as songs change',
-    '- A saved Light theme no longer turns Dark when AMOLED black is on',
-    '- The Library title no longer freezes after a quick scroll',
+    '- No more crash when skipping quickly',
+    '- Fast skips no longer let the old song play on',
+    '- Muse no longer slows down after many skips',
+    '- Opening Library on the playing song no longer folds the bar',
   ].join('\n'),
   publishedAt: new Date().toISOString(),
 };
@@ -701,7 +698,8 @@ export function UpdatePopup({
         ...(shown.apkSize ? [{ icon: 'arrow-down' as const, text: formatBytes(shown.apkSize) }] : []),
         ...(shown.publishedAt ? [{ icon: 'calendar-clear-outline' as const, text: `Out ${shortDate(Date.parse(shown.publishedAt))}` }] : []),
       ];
-  const from = shortVersion(APP_VERSION);
+  // The preview shows this version's popup as people on the one before see it.
+  const from = shortVersion(demo ? previousVersion(APP_VERSION) : APP_VERSION);
   const factsLabel = [installed ? null : `Version ${from} to ${version}`, ...facts.map((fact) => fact.text)].filter(Boolean).join(', ');
 
   const header =

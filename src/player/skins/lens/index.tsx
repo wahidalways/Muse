@@ -43,7 +43,7 @@ function LensPreview({
   volume: VolumeBar | null;
 }) {
   const c = lensColors(theme, accent);
-  const bars = useStillBars(track, seekBar === 'waveform');
+  const bars = useStillBars(track);
   const art = lensArt(width - 48, Math.round(Math.max(160, Math.min(width - 48, 520, height - 470 - (canShowVolumeSlider() ? VOLUME_ROOM : 0)))));
   // As in the player: the cover area's room beyond the cover opens the deck's gaps.
   const [room, setRoom] = useState(0);

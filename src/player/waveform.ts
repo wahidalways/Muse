@@ -35,6 +35,20 @@ function measure(trackId: string): Promise<number[] | null> {
   });
 }
 
+/** A song asked for this soon after another is part of a run of quick skips: it waits SETTLE_MS, so only the one the run stops on is measured. */
+const BURST_MS = 600;
+const SETTLE_MS = 400;
+let asked = { trackId: '', at: 0, waits: false };
+
+/** Whether to wait before measuring this song; every caller showing the same song gets the same answer. */
+function waitsBeforeMeasuring(trackId: string) {
+  if (trackId !== asked.trackId) {
+    const now = Date.now();
+    asked = { trackId, at: now, waits: now - asked.at < BURST_MS };
+  }
+  return asked.waits;
+}
+
 /**
  * Measures a song ahead of a skip (the songs either side), so its waveform is ready on the skip's first frame.
  * Muse's one waveform thread takes them after the song playing, which was asked first.
@@ -69,9 +83,13 @@ export function useWaveform(track: MusicTrack, enabled: boolean): number[] | nul
       });
     // Not with the screen off (the open player stays "open" there): songs that change unseen are measured on return.
     if (AppState.currentState === 'active') {
-      measureNow();
+      const waiting = waitsBeforeMeasuring(trackId) ? setTimeout(measureNow, SETTLE_MS) : undefined;
+      if (!waiting) {
+        measureNow();
+      }
       return () => {
         isActive = false;
+        clearTimeout(waiting);
       };
     }
     const subscription = AppState.addEventListener('change', (state) => {

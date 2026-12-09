@@ -51,6 +51,16 @@ export function useBarMinimized(): boolean {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+/**
+ * For a moment, scrolls only record where a list is: call it just before the
+ * app moves a list itself, so the bar stays as it is.
+ * shortcut: a time window, not a finger check; a fling inside it won't fold the bar.
+ */
+let heldUntil = 0;
+export function holdBar(ms: number): void {
+  heldUntil = Date.now() + ms;
+}
+
 /** How far a scroll must keep going one way before the bar follows. */
 const TRAVEL = 48;
 /** Near the top the bar is always full. */
@@ -87,8 +97,9 @@ export function useBarScrollAt() {
       setBarMinimized(false);
       return;
     }
-    // The bounce at the end of a list is not a real scroll up or down.
-    if (y + viewHeight >= contentHeight - 4) {
+    // The app moving a list (see holdBar) or the bounce at the end of a list
+    // is not a real scroll up or down.
+    if (Date.now() < heldUntil || y + viewHeight >= contentHeight - 4) {
       travel.current = 0;
       return;
     }

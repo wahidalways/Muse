@@ -3,7 +3,7 @@ import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ScrollView } from 'react-native-gesture-handler';
-import { ACCENT_OPTIONS, type Accent } from '../theme/theme';
+import { accentOption, type Accent } from '../theme/theme';
 import { useAppStyles } from '../theme/styles';
 import { opticalSize } from '../components/icons';
 import { SettingsRow, SettingsSection, SettingsSwitchRow, TILE } from '../components/SettingsList';
@@ -30,7 +30,7 @@ export function EqualizerTab({
   const barScroll = useBarScroll();
   const { enabled, sound } = useEqualizer();
   const [presetsOpen, setPresetsOpen] = useState(false);
-  const switchColor = (ACCENT_OPTIONS.find((option) => option.id === accent) ?? ACCENT_OPTIONS[0]).swatch;
+  const switchColor = accentOption(accent).swatch;
   const presetLabel = sound.presetName ?? 'Custom';
   const flat = sound.gains.every((gain) => gain === 0);
 

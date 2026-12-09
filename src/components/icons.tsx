@@ -2,7 +2,8 @@ import { useContext, type ComponentProps } from 'react';
 import { Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { usePreferences } from '../settings/preferences';
-import { ACCENT_OPTIONS, ThemeContext, type Accent, type Theme } from '../theme/theme';
+import { ThemeContext, accentOption, isPresetAccent, type Accent, type Theme } from '../theme/theme';
+import { accentTones } from '../theme/accentEngine';
 import { useAppStyles } from '../theme/styles';
 
 type IconTone = 'text' | 'muted' | 'accent';
@@ -11,13 +12,13 @@ type IconTone = 'text' | 'muted' | 'accent';
 function useIconColor(tone: IconTone): string {
   const { theme, accent } = useContext(ThemeContext);
   if (tone === 'accent') {
+    if (!isPresetAccent(accent)) return theme === 'light' ? accentOption(accent).lightText : accentOption(accent).darkText;
     return theme === 'light'
       ? {
           lime: '#4F7A12',
           violet: '#6644C4',
           ocean: '#17678F',
           sunset: '#9B5B12',
-          rose: '#B0275B',
           coral: '#A64643',
           teal: '#28766E',
           red: '#C3121C',
@@ -27,7 +28,6 @@ function useIconColor(tone: IconTone): string {
           violet: '#C5B3FF',
           ocean: '#8BD7FF',
           sunset: '#FFD18A',
-          rose: '#FF8FB8',
           coral: '#FFB0A8',
           teal: '#8DE1D5',
           red: '#FF4D4D',
@@ -307,12 +307,13 @@ export function PlaybackGlyph({
   const actionColor =
     theme === 'light'
       ? '#FFFFFF'
-      : {
+      : !isPresetAccent(accent)
+        ? accentTones(accent).dark.onAction
+        : {
           lime: '#24331A',
           violet: '#271D45',
           ocean: '#173247',
           sunset: '#3B2A18',
-          rose: '#4A1028',
           coral: '#4A2423',
           teal: '#173E3A',
           red: '#FFFFFF',
@@ -343,7 +344,7 @@ export function PlaybackGlyph({
  * reads at 5:1 or more in both modes.
  */
 function accentPlay(theme: Theme, accent: Accent): { background: string; glyph: string } {
-  const option = ACCENT_OPTIONS.find((item) => item.id === accent) ?? ACCENT_OPTIONS[0];
+  const option = accentOption(accent);
   return theme === 'light' ? { background: option.lightText, glyph: '#FFFFFF' } : { background: option.darkText, glyph: option.darkSurface };
 }
 

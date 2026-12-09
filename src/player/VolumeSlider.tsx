@@ -1,10 +1,10 @@
-import { memo, useContext } from 'react';
+import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import type { PlayerSkin, VolumeBar } from '../settings/preferences';
 import { useAppStyles } from '../theme/styles';
-import { ThemeContext } from '../theme/theme';
-import { FaderRail, LampRow, Speaker, speakerLevel, VolumeTouch, WithVolume, type VolumeControl, type VolumeTone } from './volumeControl';
+import { contrast } from './skins/sleeve/edition';
+import { LampRow, Speaker, speakerLevel, useVolumeDetents, VolumeTouch, WithVolume, type VolumeControl, type VolumeTone } from './volumeControl';
 
 export { STILL_VOLUME, VOLUME_DEMO, VOLUME_ROOM, canShowVolumeSlider, type VolumeTone } from './volumeControl';
 
@@ -21,7 +21,7 @@ export function volumeBarHint(bar: VolumeBar, skin: PlayerSkin): string {
     return skin === 'instrument' ? "Instrument's row of lamps in a sunk well, lit in your accent" : 'A row of lamps in a soft well, lit in your accent';
   }
   if (bar === 'bar') {
-    return skin === 'instrument' ? 'A fader with a key cap, the level lit in your accent' : 'A desk fader: a slim groove lit in your accent, a dark cap that clicks every 10%';
+    return skin === 'instrument' ? 'A fader with a key cap, the level lit in your accent' : 'A solid bar in your accent; the number shows while you drag';
   }
   return skin === 'sleeve' ? "The sleeve's printed ruler, a tick every 10%" : 'A thin line; the number shows while you drag';
 }
@@ -38,7 +38,7 @@ function VolumeSliderBase({ active = true, look, tone, still }: { active?: boole
   return (
     <WithVolume active={active} still={still}>
       {(control) =>
-        look === 'lamps' ? <Lamps control={control} tone={tone} /> : look === 'bar' ? <Fader control={control} tone={tone} /> : <QuietLine control={control} tone={tone} />
+        look === 'lamps' ? <Lamps control={control} tone={tone} /> : look === 'bar' ? <SolidBar control={control} tone={tone} /> : <QuietLine control={control} tone={tone} />
       }
     </WithVolume>
   );
@@ -52,15 +52,16 @@ type LookProps = { control: VolumeControl; tone?: VolumeTone };
 /** Line: the seek bar's quiet twin. Under a finger the line thickens, a handle grows from its end and the number rides above it. */
 function QuietLine({ control, tone }: LookProps) {
   const styles = useAppStyles();
-  const { volume, held, width, percent } = control;
+  const { volume, held, reading, width, percent } = control;
   const lineStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: 1 + held.get() }] }));
   const fillStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (volume.get() - 1) * width.get() }] }));
   const thumbStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: volume.get() * width.get() - THUMB / 2 }, { scale: held.get() }],
+    // With the number: a tap's handle stays under it while it is read.
+    transform: [{ translateX: volume.get() * width.get() - THUMB / 2 }, { scale: reading.get() }],
   }));
   const bubbleStyle = useAnimatedStyle(() => ({
-    opacity: held.get(),
-    transform: [{ translateX: volume.get() * width.get() - BUBBLE_ROOM / 2 }, { translateY: (1 - held.get()) * 6 }],
+    opacity: reading.get(),
+    transform: [{ translateX: volume.get() * width.get() - BUBBLE_ROOM / 2 }, { translateY: (1 - reading.get()) * 6 }],
   }));
   const fill = tone && { backgroundColor: tone.fill };
   return (
@@ -104,40 +105,35 @@ function Lamps({ control, tone }: LookProps) {
 }
 
 /**
- * Bar: Instrument's fader in the skin's own dress, in Line and Lamps' row box (so changing look moves nothing). The
- * slot in its track colour, the level and the lit index in the accent, the cap in its page colour; the number in a
- * cell matching the cap (light mode: the skin's text colour; dark: the cap's grey key).
+ * Bar: a solid pill in the accent, where Line is a thin line in the text colour. No handle and no number at rest: the
+ * fill is the level. Under a finger it grows from 12 to 18 and the number rides over the level in Line's bubble, in
+ * the accent; it clicks every 10% as you drag.
  */
-function Fader({ control, tone }: LookProps) {
+function SolidBar({ control, tone }: LookProps) {
   const styles = useAppStyles();
-  const light = useContext(ThemeContext).theme === 'light';
-  const track = tone?.track ?? String(styles.volumeLine.backgroundColor);
-  const fill = tone?.fill ?? String(styles.volumeFill.backgroundColor);
-  const page = tone?.onFill ?? String(styles.volumeBubbleText.color);
-  const lit = { backgroundColor: styles.libraryTrackTitleCurrent.color as string };
-  const muted = tone?.muted ?? (styles.volumeIcon.color as string);
-  const corner = { borderRadius: tone?.round ? 12 : 6 };
+  const { volume, held, reading, width, percent } = control;
+  useVolumeDetents(control);
+  const accent = styles.libraryTrackTitleCurrent.color as string;
+  const onAccent = contrast('#FFFFFF', accent) >= contrast('#11130F', accent) ? '#FFFFFF' : '#11130F';
+  const barStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: 1 + 0.5 * held.get() }] }));
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (volume.get() - 1) * width.get() }] }));
+  const bubbleStyle = useAnimatedStyle(() => ({
+    opacity: reading.get(),
+    transform: [{ translateX: volume.get() * width.get() - BUBBLE_ROOM / 2 }, { translateY: (1 - reading.get()) * 6 }],
+  }));
   return (
     <View style={styles.volumeRow}>
-      <Speaker level={speakerLevel(control.percent)} size={18} color={muted} />
-      {/* Console: the cap as dark as the number cell, the pair of them. */}
-      <FaderRail
-        control={control}
-        shape="console"
-        look={{
-          slot: { backgroundColor: track },
-          level: lit,
-          tick: { backgroundColor: track },
-          tickLong: { backgroundColor: muted },
-          cap: [{ borderRadius: tone?.round ? 7 : 4 }, light ? { backgroundColor: fill, boxShadow: '0px 2px 4px rgba(0, 0, 0, 0.28)' } : styles.volumeFaderCapDark],
-          index: lit,
-          indexLit: lit,
-        }}
-      />
-      {/* Dark: the cap's key, since a well sunk below a black page doesn't show. */}
-      <View style={[styles.volumeFaderCell, corner, light ? { backgroundColor: fill } : styles.volumeFaderCapDark]}>
-        <Text style={[styles.playerTimeText, tone?.number, { color: light ? page : fill }]}>{control.percent}</Text>
-      </View>
+      <Speaker level={speakerLevel(percent)} size={22} color={tone?.muted ?? (styles.volumeIcon.color as string)} />
+      <VolumeTouch control={control} style={styles.volumeTouch}>
+        <Animated.View style={[styles.volumeSolid, tone && { backgroundColor: tone.track }, barStyle]}>
+          <Animated.View style={[styles.volumeSolidFill, { backgroundColor: accent }, fillStyle]} />
+        </Animated.View>
+        <Animated.View pointerEvents="none" style={[styles.volumeBubbleRoom, bubbleStyle]}>
+          <View style={[styles.volumeBubble, { backgroundColor: accent }]}>
+            <Text style={[styles.volumeBubbleText, { color: onAccent }]}>{percent}</Text>
+          </View>
+        </Animated.View>
+      </VolumeTouch>
     </View>
   );
 }

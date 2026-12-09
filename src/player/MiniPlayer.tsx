@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, type ComponentProps, type ComponentRef, type RefObject } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { Glass } from '../components/Glass';
 import { useGlassStyle } from '../theme/glassStyle';
@@ -24,6 +24,8 @@ export const MINI_ART_SIZE = 48;
 export const MINI_ART_RADIUS = 12;
 /** The joined card's outer corners: the tab pill's own, so the two read as one piece. */
 export const JOINED_RADIUS = 28;
+/** Joined: the card's top shelf, where this player sits on the bar's glass (its seam line is the bar's). */
+export const JOINED_MINI_HEIGHT = 68;
 /** A floating card's corners, and the full player sheet's, which grows out of the card. */
 export const CARD_RADIUS = 22;
 /** Long enough for a card or pill to finish sliding in before it is measured. */
@@ -47,7 +49,10 @@ export const MiniPlayer = memo(function MiniPlayer({
   joined = false,
 }: {
   blurTarget: RefObject<ComponentRef<typeof View> | null>;
-  /** Joined: the top half of one glass card with the tabs (Settings › Appearance › Mini player). */
+  /**
+   * Joined: the top shelf of one glass card with the tabs (Settings › Appearance › Mini player).
+   * The bar draws that glass and the progress seam, so this draws neither.
+   */
   joined?: boolean;
   track: MusicTrack;
   isPlaying: boolean;
@@ -129,10 +134,10 @@ export const MiniPlayer = memo(function MiniPlayer({
   }, [isBarFolded, measure]);
   // Solid sits flush on the bar as one block; glass styles float as a card.
   const isSolid = useGlassStyle() === 'solid';
-  const Shell = isSolid ? SolidShell : Glass;
+  const Shell = isSolid ? SolidShell : joined ? BareShell : Glass;
   return (
     <Animated.View ref={cardRef} onLayout={measure} collapsable={false} style={handOffStyle}>
-    <Shell blurTarget={blurTarget} radius={joined ? JOINED_RADIUS : CARD_RADIUS} seam={joined ? 'bottom' : undefined} style={styles.miniPlayer}>
+    <Shell blurTarget={blurTarget} radius={CARD_RADIUS} style={[styles.miniPlayer, joined && joinedStyle]}>
       <View style={styles.miniPlayerTop}>
         <GestureDetector gesture={swipe.gesture}>
           <AnimatedPressable
@@ -154,6 +159,8 @@ export const MiniPlayer = memo(function MiniPlayer({
                   style={styles.miniPlayerTitle}
                   // Also while a folded glass bar hides this card (HideWhenBarFolded).
                   paused={!isPlaying || isCovered || (isBarFolded && !isSolid)}
+                  // Then "…": under the glass blur a scrolling title redraws the whole screen every frame.
+                  passes={2}
                 />
               </View>
               {error.length > 0 ? (
@@ -207,12 +214,14 @@ export const MiniPlayer = memo(function MiniPlayer({
           </PressableScale>
         </View>
       </View>
-      <MiniProgressLine
-        fallbackDuration={track.duration}
-        isPlaying={isPlaying}
-        // Hidden under the player or the folded bar: steps once a second instead of every frame.
-        live={!isCovered && !(isBarFolded && !isSolid)}
-      />
+      {!joined && (
+        <MiniProgressLine
+          fallbackDuration={track.duration}
+          isPlaying={isPlaying}
+          // Hidden under the player or the folded bar: steps once a second instead of every frame.
+          live={!isCovered && !(isBarFolded && !isSolid)}
+        />
+      )}
     </Shell>
     </Animated.View>
   );
@@ -227,10 +236,13 @@ export function MiniProgressLine({
   fallbackDuration,
   isPlaying,
   live,
+  trackStyle,
 }: {
   fallbackDuration: number;
   isPlaying: boolean;
   live?: boolean;
+  /** The unplayed part, over the default border color (the joined card's groove). */
+  trackStyle?: StyleProp<ViewStyle>;
 }) {
   const styles = useAppStyles();
   // Not live: covered by the full player (hidden from screen readers then) or folded away.
@@ -247,12 +259,20 @@ export function MiniProgressLine({
       // Dimmed while paused, so paused reads at a glance, not only from the glyph.
       style={[styles.miniPlayerLine, !isPlaying && styles.miniPlayerLinePaused]}
     >
-      <MiniPlayerProgress fallbackDuration={fallbackDuration} live={live} />
+      <MiniPlayerProgress fallbackDuration={fallbackDuration} live={live} trackStyle={trackStyle} />
     </View>
   );
 }
 
-function SolidShell({ style, children }: Pick<ComponentProps<typeof Glass>, 'style' | 'children' | 'seam'>) {
+function SolidShell({ style, children }: Pick<ComponentProps<typeof Glass>, 'style' | 'children'>) {
   const styles = useAppStyles();
   return <View style={[style, styles.miniPlayerSolid]}>{children}</View>;
 }
+
+/** Joined: no glass of its own, it sits on the bar's. */
+function BareShell({ style, children }: Pick<ComponentProps<typeof Glass>, 'style' | 'children'>) {
+  return <View style={style}>{children}</View>;
+}
+
+/** A fixed height, so the bar's glass reaches exactly up to the top of it. */
+const joinedStyle = { height: JOINED_MINI_HEIGHT, paddingTop: 8, paddingBottom: 12 } as const;

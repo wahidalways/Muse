@@ -1,17 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable } from '../../components/Pressable';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
-import Animated, {
-  Extrapolation,
-  ReduceMotion,
-  interpolate,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import type { ListeningEvent, MusicTrack } from '../../types';
 import {
   computeStats,
@@ -32,18 +25,23 @@ import { clearMixCover, setMixCoverPhoto, useMixCover } from '../../library/mixC
 import { EqualizerBars } from '../../components/EqualizerBars';
 import { GoalPicker } from '../../components/GoalPicker';
 import { TimeChart } from '../../components/charts';
-import { CloseIcon, PlaybackGlyph, usePlayButtonColors } from '../../components/icons';
+import { CloseIcon } from '../../components/icons';
 import { formatHour, formatListeningTime, percentChange } from '../../utils/format';
 import { useAppStyles } from '../../theme/styles';
 import { EASE_SHEET, SNAP_BACK_SPRING, project } from '../../motion/motion';
-import { DeltaPill, DoneBars, Gauge, type DetailKey, type DetailRequest, type PulseData } from './PulseBoard';
+import { Delta, DoneBars, TickDial, type DetailKey, type DetailRequest, type PulseData } from './PulseBoard';
+import { useLite } from './reveal';
 
 type Range = 'This week' | '30 days' | 'All time' | 'Today';
 const RANGE_OF: Record<Exclude<Range, 'Today'>, 'week' | '30d' | 'all'> = { 'This week': 'week', '30 days': '30d', 'All time': 'all' };
 const WEEKDAYS = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
 const LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const OPEN = { duration: 460, easing: EASE_SHEET, reduceMotion: ReduceMotion.System };
-const CLOSE = { duration: 340, easing: EASE_SHEET, reduceMotion: ReduceMotion.System };
+const OPEN = { duration: 280, easing: EASE_SHEET, reduceMotion: ReduceMotion.System };
+const CLOSE = { duration: 220, easing: EASE_SHEET, reduceMotion: ReduceMotion.System };
+/** The lighter Home's sheet fades in and out instead of sliding. */
+const FADE = { duration: 120, easing: EASE_SHEET, reduceMotion: ReduceMotion.System };
+/** The sheet's bottom corners hang below the screen, so all four corners stay equal (cheap to draw). */
+const HANG = 32;
 
 /** What each mix is, in the words of its rule (history/mixes.ts). */
 const MIX_ABOUT: Record<Mix['id'], string> = {
@@ -102,9 +100,9 @@ export type DetailContext = {
 };
 
 /**
- * One sheet for every card on Home and every mix. It grows out of the tapped
- * card (transform only, on the UI thread), the card's number flies up into
- * the sheet's title spot, and closing runs the same path back.
+ * One sheet for every card on Home and every mix. It slides up with its
+ * content already in place (transform only, on the UI thread): nothing flies
+ * or moves inside it, so a number is never seen in two places.
  */
 export function DetailSheet({ request, onClose, ctx }: { request: DetailRequest | null; onClose: () => void; ctx: DetailContext }) {
   // Android's back button asks the sheet to close, so it plays the same way back as a tap outside.
@@ -123,55 +121,26 @@ function Frame({ request, onClose, ctx, closeAsk }: { request: DetailRequest; on
   const styles = useAppStyles();
   const { width, height } = useWindowDimensions();
   const panelHeight = Math.round(height * 0.9);
-  const panelTop = height - panelHeight;
-  const { rect, hero } = request;
   const progress = useSharedValue(0);
   const drag = useSharedValue(0);
-  // Where the flying number lands, once the sheet has laid it out.
-  const target = useSharedValue({ x: hero?.rect.x ?? 0, y: hero?.rect.y ?? 0, scale: 1, known: false });
-  // Three layouts place the landing spot; they arrive in any order, so each one re-checks.
-  const spot = useRef<{ body: number | null; row: { x: number; y: number } | null; hero: { x: number; y: number; width: number; height: number } | null }>({
-    body: null,
-    row: null,
-    hero: null,
-  });
-  const sync = () => {
-    const { body, row, hero: laid } = spot.current;
-    if (!hero || body === null || !row || !laid) {
-      return;
-    }
-    target.set({
-      x: row.x + laid.x,
-      y: panelTop + body + row.y + laid.y,
-      scale: hero.mix ? laid.width / Math.max(1, hero.rect.width) : laid.height / Math.max(1, hero.rect.height),
-      known: true,
-    });
-  };
+  const lite = useLite();
 
   // The body (charts, stats for a range) mounts a frame after the sheet starts
-  // moving, so the open animation never waits for it. It fades in late anyway.
+  // moving, so the slide never waits for it.
   const [showBody, setShowBody] = useState(false);
   useEffect(() => {
-    const hide = request.hide;
-    hide?.set(0);
-    progress.set(withTiming(1, OPEN));
+    progress.set(withTiming(1, lite ? FADE : OPEN));
     const frame = requestAnimationFrame(() => setShowBody(true));
-    return () => {
-      cancelAnimationFrame(frame);
-      // However the sheet goes away (back button, drag, action), its card comes back.
-      hide?.set(1);
-    };
-  }, [progress, request.hide]);
+    return () => cancelAnimationFrame(frame);
+    // Opens once; Save battery switching while it is open changes only how it closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress]);
 
-  const finish = () => {
-    request.hide?.set(1);
-    onClose();
-  };
   const close = () => {
     progress.set(
-      withTiming(0, CLOSE, (done) => {
+      withTiming(0, lite ? FADE : CLOSE, (done) => {
         if (done) {
-          scheduleOnRN(finish);
+          scheduleOnRN(onClose);
         }
       }),
     );
@@ -198,9 +167,9 @@ function Frame({ request, onClose, ctx, closeAsk }: { request: DetailRequest; on
       'worklet';
       if (!event.canceled && event.translationY + project(event.velocityY) > panelHeight / 3) {
         drag.set(
-          withTiming(panelHeight, { duration: 200 }, (done) => {
+          withTiming(panelHeight + HANG, { duration: 200 }, (done) => {
             if (done) {
-              scheduleOnRN(finish);
+              scheduleOnRN(onClose);
             }
           }),
         );
@@ -210,125 +179,70 @@ function Frame({ request, onClose, ctx, closeAsk }: { request: DetailRequest; on
     },
   });
 
-  const panelStyle = useAnimatedStyle(() => {
-    const p = progress.get();
-    return {
-      transform: [
-        { translateX: rect.x * (1 - p) },
-        { translateY: (rect.y - panelTop) * (1 - p) + drag.get() },
-        { scaleX: rect.width / width + (1 - rect.width / width) * p },
-        { scaleY: rect.height / panelHeight + (1 - rect.height / panelHeight) * p },
-      ],
-    };
-  });
-  // The card's own content is gone at once; the sheet's fades in late, so the stretch never shows text.
-  const contentStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.get(), [0.45, 1], [0, 1], Extrapolation.CLAMP),
-  }));
+  const panelStyle = useAnimatedStyle(() =>
+    lite
+      ? { opacity: progress.get(), transform: [{ translateY: drag.get() }] }
+      : { transform: [{ translateY: (1 - progress.get()) * (panelHeight + HANG) + drag.get() }] },
+  );
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: progress.get() * (1 - Math.min(1, drag.get() / panelHeight)),
   }));
-  const flyerStyle = useAnimatedStyle(() => {
-    const p = progress.get();
-    const to = target.get();
-    if (!hero || !to.known) {
-      return { opacity: 0 };
-    }
-    return {
-      opacity: interpolate(p, [0, 0.82, 1], [1, 1, 0], Extrapolation.CLAMP) * (drag.get() > 0 ? 0 : 1),
-      transform: [
-        { translateX: (to.x - hero.rect.x) * p },
-        { translateY: (to.y - hero.rect.y) * p },
-        { scale: 1 + (to.scale - 1) * p },
-      ],
-    };
-  });
-  const heroStyle = useAnimatedStyle(() => ({
-    opacity: hero ? interpolate(progress.get(), [0.8, 1], [0, 1], Extrapolation.CLAMP) : 1,
-  }));
-
-  const onRowLayout = (event: LayoutChangeEvent) => {
-    spot.current.row = event.nativeEvent.layout;
-    sync();
-  };
-  const onHeroLayout = (event: LayoutChangeEvent) => {
-    spot.current.hero = event.nativeEvent.layout;
-    sync();
-  };
 
   const isMix = request.key === 'mix';
   // By id, not position: the list re-sorts as you play (a mix shows from 3 songs), and an open
   // sheet must not turn into another mix. One that dropped out keeps showing as it was opened.
-  const mix = isMix ? (ctx.data.mixes.find((item) => item.id === request.hero?.mix?.id) ?? request.hero?.mix ?? null) : null;
+  const mix = isMix ? (ctx.data.mixes.find((item) => item.id === request.mix?.id) ?? request.mix ?? null) : null;
 
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
       <Animated.View style={[styles.pulseSheetBackdrop, backdropStyle]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={StyleSheet.absoluteFill} />
       </Animated.View>
-      <Animated.View style={[styles.pulseSheet, { width, height: panelHeight }, panelStyle]}>
-        <Animated.View style={[{ flex: 1 }, contentStyle]}>
-          <GestureDetector gesture={pan}>
-            <View>
-              <View style={styles.pulseSheetGrab}>
-                <View style={styles.pulseSheetHandle} />
-              </View>
-              <View style={styles.pulseSheetHead}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.pulseSheetEyebrow}>{isMix ? 'Mixes for you' : 'Your listening'}</Text>
-                  <Text accessibilityRole="header" numberOfLines={1} style={styles.pulseSheetTitle}>
-                    {mix ? mix.title : TITLES[request.key]}
-                  </Text>
-                </View>
-                <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={styles.pulseSheetClose}>
-                  <CloseIcon color="text" size={13} />
-                </Pressable>
-              </View>
+      <Animated.View style={[styles.pulseSheet, { width, height: panelHeight + HANG }, panelStyle]}>
+        <GestureDetector gesture={pan}>
+          <View>
+            <View style={styles.pulseSheetGrab}>
+              <View style={styles.pulseSheetHandle} />
             </View>
-          </GestureDetector>
-          <ScrollView
-            onLayout={(event) => {
-              spot.current.body = event.nativeEvent.layout.y;
-              sync();
-            }}
-            contentContainerStyle={styles.pulseSheetBody}
-            showsVerticalScrollIndicator={false}
-          >
-            {!showBody ? null : mix ? (
-              <MixBody mix={mix} ctx={ctx} heroStyle={heroStyle} onRowLayout={onRowLayout} onHeroLayout={onHeroLayout} onDone={close} />
-            ) : (
-              <CardBody keyName={request.key} ctx={ctx} heroStyle={heroStyle} onRowLayout={onRowLayout} onHeroLayout={onHeroLayout} onDone={close} />
-            )}
-          </ScrollView>
-        </Animated.View>
+            <View style={styles.pulseSheetHead}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pulseSheetEyebrow}>{isMix ? 'Mixes for you' : 'Your listening'}</Text>
+                <Text accessibilityRole="header" numberOfLines={1} style={styles.pulseSheetTitle}>
+                  {mix ? mix.title : TITLES[request.key]}
+                </Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={styles.pulseSheetClose}>
+                <CloseIcon color="text" size={13} />
+              </Pressable>
+            </View>
+          </View>
+        </GestureDetector>
+        <ScrollView contentContainerStyle={styles.pulseSheetBody} showsVerticalScrollIndicator={false}>
+          {!showBody ? null : mix ? <MixBody mix={mix} ctx={ctx} onDone={close} /> : <CardBody keyName={request.key} ctx={ctx} onDone={close} />}
+        </ScrollView>
       </Animated.View>
-      {hero && (
-        <Animated.View
-          pointerEvents="none"
-          style={[{ position: 'absolute', left: hero.rect.x, top: hero.rect.y, transformOrigin: 'top left' }, flyerStyle]}
-        >
-          {hero.mix ? (
-            <MixCover mix={hero.mix} size={hero.rect.width} radius={14} />
-          ) : (
-            <Text numberOfLines={1} style={hero.style}>
-              {hero.text}
-            </Text>
-          )}
-        </Animated.View>
-      )}
     </View>
   );
 }
 
 type BodyProps = {
   ctx: DetailContext;
-  heroStyle: object;
-  /** The hero's row and the hero in it, laid out: where the card's number lands. */
-  onRowLayout: (event: LayoutChangeEvent) => void;
-  onHeroLayout: (event: LayoutChangeEvent) => void;
   /** Closes the sheet, after an action such as Play. */
   onDone: () => void;
 };
+
+/** A filled accent button: the sheet's one action (Play, Play album). */
+function PlayButton({ label, onPress, grow = false }: { label: string; onPress: () => void; grow?: boolean }) {
+  const styles = useAppStyles();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.lnButtonAcc, grow && { flex: 1 }]}>
+      <Ionicons accessible={false} name="play" size={18} color={String(styles.lnButtonAccText.color)} />
+      <Text numberOfLines={1} style={styles.lnButtonAccText}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 
 type View_ = {
   hero: string;
@@ -340,9 +254,8 @@ type View_ = {
   extra?: ReactNode;
 };
 
-function CardBody({ keyName, ctx, heroStyle, onRowLayout, onHeroLayout, onDone }: BodyProps & { keyName: DetailKey }) {
+function CardBody({ keyName, ctx, onDone }: BodyProps & { keyName: DetailKey }) {
   const styles = useAppStyles();
-  const play = usePlayButtonColors();
   const ranges = RANGES[keyName];
   const [range, setRange] = useState<Range | null>(ranges ? (keyName === 'week' || keyName === 'goal' ? ranges[0] : ranges.length > 2 ? ranges[1] : ranges[0]) : null);
   // One moment per sheet, so its numbers agree with each other.
@@ -369,11 +282,11 @@ function CardBody({ keyName, ctx, heroStyle, onRowLayout, onHeroLayout, onDone }
           })}
         </View>
       )}
-      <View style={styles.pulseSheetHero} onLayout={onRowLayout}>
-        <Animated.Text numberOfLines={2} onLayout={onHeroLayout} style={[styles.pulseSheetHeroText, heroStyle]}>
+      <View style={styles.pulseSheetHero}>
+        <Text numberOfLines={2} maxFontSizeMultiplier={1.15} style={styles.pulseSheetHeroText}>
           {view.hero}
-        </Animated.Text>
-        {view.delta !== undefined && view.delta !== null && <DeltaPill change={view.delta} />}
+        </Text>
+        {view.delta !== undefined && view.delta !== null && <Delta change={view.delta} />}
       </View>
       {view.caption ? <Text style={styles.pulseSheetCaption}>{view.caption}</Text> : null}
       {view.chart ? <View style={styles.pulseSheetChart}>{view.chart}</View> : null}
@@ -387,16 +300,7 @@ function CardBody({ keyName, ctx, heroStyle, onRowLayout, onHeroLayout, onDone }
         ))}
       </View>
       <View style={styles.pulseSheetActions}>
-        {view.action && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={view.action.run}
-            style={[styles.pulseSheetButton, { backgroundColor: play.background }]}
-          >
-            <PlaybackGlyph mode="play" color="inverse" size={11} />
-            <Text style={[styles.pulseSheetButtonText, { color: play.glyph }]}>{view.action.label}</Text>
-          </Pressable>
-        )}
+        {view.action && <PlayButton label={view.action.label} onPress={view.action.run} />}
         <Pressable
           accessibilityRole="button"
           onPress={() => {
@@ -486,13 +390,13 @@ function useDetailView(key: DetailKey, range: Range | null, ctx: DetailContext, 
           chart:
             goalSeconds > 0 ? (
               <View style={{ alignItems: 'center' }}>
-                <Gauge ratio={today / goalSeconds} size={200} thickness={16}>
+                <TickDial ratio={today / goalSeconds} size={200} tick={{ width: 4, height: 16 }}>
                   {met ? (
-                    <DoneBars moment={ctx.goalMoment} scale={1.6} />
+                    <DoneBars moment={ctx.goalMoment} scale={1.5} />
                   ) : (
                     <Text style={styles.pulseSheetHeroText}>{Math.round((today / goalSeconds) * 100)}%</Text>
                   )}
-                </Gauge>
+                </TickDial>
               </View>
             ) : undefined,
           extra: picker,
@@ -731,7 +635,7 @@ function Ranked({
               <Text numberOfLines={1} style={styles.pulseSongTitle}>
                 {name}
               </Text>
-              <View style={[styles.pulseRankBar, { width: `${(row.plays / top) * 100}%`, opacity: index === 0 ? 1 : 0.45 }]} />
+              <View style={[styles.pulseRankBar, index === 0 && styles.lnInk, { width: `${(row.plays / top) * 100}%` }]} />
             </View>
             <Text style={styles.pulseRankValue}>
               {row.plays}
@@ -771,7 +675,7 @@ function BigWaffle({ percent }: { percent: number }) {
       {Array.from({ length: 10 }, (_, row) => (
         <View key={row} style={styles.pulseBigWaffleRow}>
           {Array.from({ length: 10 }, (_, column) => (
-            <View key={column} style={[styles.pulseBigWaffleCell, row * 10 + column < percent && styles.pulseCalOn]} />
+            <View key={column} style={[styles.pulseBigWaffleCell, row * 10 + column < percent && styles.lnInk]} />
           ))}
         </View>
       ))}
@@ -784,9 +688,8 @@ const SONGS_FIRST = 8;
 const SONGS_ALL = 100;
 
 /** A mix: what it is, Play and Shuffle, and its first songs. A song tap plays the mix from there. */
-function MixBody({ mix, ctx, heroStyle, onRowLayout, onHeroLayout, onDone }: BodyProps & { mix: Mix }) {
+function MixBody({ mix, ctx, onDone }: BodyProps & { mix: Mix }) {
   const styles = useAppStyles();
-  const play = usePlayButtonColors();
   const [showAll, setShowAll] = useState(false);
   const isCurrent = ctx.currentTrack !== null && ctx.queueSource === mix.title;
   const total = mix.tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0);
@@ -810,10 +713,8 @@ function MixBody({ mix, ctx, heroStyle, onRowLayout, onHeroLayout, onDone }: Bod
   };
   return (
     <>
-      <View style={styles.pulseMixHead} onLayout={onRowLayout}>
-        <Animated.View onLayout={onHeroLayout} style={[{ borderRadius: 16, overflow: 'hidden' }, heroStyle]}>
-          <MixCover mix={mix} size={128} radius={16} />
-        </Animated.View>
+      <View style={styles.pulseMixHead}>
+        <MixCover mix={mix} size={112} radius={10} />
         <View style={styles.homeSongCopy}>
           <Text style={styles.pulseMixAbout}>{MIX_ABOUT[mix.id]}</Text>
           <Text style={styles.pulseMixMeta}>
@@ -839,16 +740,11 @@ function MixBody({ mix, ctx, heroStyle, onRowLayout, onHeroLayout, onDone }: Bod
         </View>
       </View>
       <View style={styles.pulseSheetActions}>
-        <Pressable
-          accessibilityRole="button"
+        <PlayButton
+          grow
+          label={isCurrent ? 'Open player' : mix.shuffle ? 'Shuffle play' : 'Play'}
           onPress={isCurrent ? run(ctx.onOpenPlayer) : run(() => ctx.onPlayMix(mix.tracks, mix.shuffle, mix.title))}
-          style={[styles.pulseSheetButton, { backgroundColor: play.background, flex: 1 }]}
-        >
-          <PlaybackGlyph mode="play" color="inverse" size={11} />
-          <Text style={[styles.pulseSheetButtonText, { color: play.glyph }]}>
-            {isCurrent ? 'Open player' : mix.shuffle ? 'Shuffle play' : 'Play'}
-          </Text>
-        </Pressable>
+        />
         {!mix.shuffle && (
           <Pressable
             accessibilityRole="button"
@@ -870,7 +766,7 @@ function MixBody({ mix, ctx, heroStyle, onRowLayout, onHeroLayout, onDone }: Bod
             accessibilityRole="button"
             accessibilityLabel={`Play ${track.title}, from ${mix.title}`}
             onPress={run(() => ctx.onPlayFromList(track, mix.tracks, mix.title))}
-            style={styles.pulseSongRow}
+            style={[styles.pulseSongRow, now && styles.lnSoftRow]}
           >
             <View>
               <AlbumArtwork track={track} size={44} radius={8} />
@@ -881,7 +777,7 @@ function MixBody({ mix, ctx, heroStyle, onRowLayout, onHeroLayout, onDone }: Bod
               )}
             </View>
             <View style={styles.homeSongCopy}>
-              <Text numberOfLines={1} style={[styles.pulseSongTitle, now && styles.pulseLabelAccent]}>
+              <Text numberOfLines={1} style={[styles.pulseSongTitle, now && styles.lnAcc]}>
                 {track.title}
               </Text>
               <Text numberOfLines={1} style={styles.pulseSongArtist}>

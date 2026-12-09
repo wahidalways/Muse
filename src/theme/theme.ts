@@ -1,18 +1,13 @@
 import { createContext } from 'react';
+import { accentTones, isHexColor } from './accentEngine';
 
 export type Theme = 'light' | 'dark';
 /** What the person chose: a theme, or follow the phone. */
 export type Appearance = Theme | 'system';
 
-export type Accent =
-  | 'lime'
-  | 'violet'
-  | 'ocean'
-  | 'sunset'
-  | 'rose'
-  | 'coral'
-  | 'teal'
-  | 'red';
+export type PresetAccent = 'lime' | 'violet' | 'ocean' | 'sunset' | 'coral' | 'teal' | 'red';
+/** A preset, or a colour from Settings › Accent › Palette, kept as its hex seed (#RRGGBB). */
+export type Accent = PresetAccent | `#${string}`;
 
 type ThemeContextValue = { theme: Theme; accent: Accent; isAmoled: boolean };
 
@@ -22,15 +17,19 @@ export const ThemeContext = createContext<ThemeContextValue>({
   isAmoled: false,
 });
 
-export const ACCENT_OPTIONS: {
+export type AccentOption = {
   id: Accent;
   label: string;
+  /** Fills in any theme (switch tracks, the widget). For a palette accent, its id is the colour as picked. */
   swatch: string;
   lightText: string;
   darkText: string;
   lightSurface: string;
   darkSurface: string;
-}[] = [
+};
+
+/** The presets, hand-tuned. Rose left on 2026-12-09 for the Palette (anyone on it keeps it as a palette colour). */
+export const ACCENT_OPTIONS: (AccentOption & { id: PresetAccent })[] = [
   // The default: the lime of the app icon's bars. Deeper in light mode so text stays readable (4.7:1).
   {
     id: 'lime',
@@ -50,7 +49,7 @@ export const ACCENT_OPTIONS: {
     lightSurface: '#E4F2FB',
     darkSurface: '#193247',
   },
-  // Fills the gap between Ocean Blue and Rose (it replaced Muse Green, 2 degrees from Lime); purple covers match it.
+  // Fills the gap between Ocean Blue and the reds (it replaced Muse Green, 2 degrees from Lime); purple covers match it.
   {
     id: 'violet',
     label: 'Violet',
@@ -68,15 +67,6 @@ export const ACCENT_OPTIONS: {
     darkText: '#FFD18A',
     lightSurface: '#FFF0D9',
     darkSurface: '#3B2A18',
-  },
-  {
-    id: 'rose',
-    label: 'Rose',
-    swatch: '#E2558A',
-    lightText: '#B0275B',
-    darkText: '#FF8FB8',
-    lightSurface: '#FFF0F5',
-    darkSurface: '#45192B',
   },
   {
     id: 'coral',
@@ -106,3 +96,28 @@ export const ACCENT_OPTIONS: {
     darkSurface: '#3D1214',
   },
 ];
+
+export const isPresetAccent = (accent: Accent): accent is PresetAccent => !accent.startsWith('#');
+
+const paletteOptions = new Map<string, AccentOption>();
+
+/** Any accent's option: a preset's own tones, or a palette colour's from the accent engine. */
+export function accentOption(accent: Accent): AccentOption {
+  if (isPresetAccent(accent)) return ACCENT_OPTIONS.find((option) => option.id === accent) ?? ACCENT_OPTIONS[0];
+  const key = accent.toUpperCase();
+  let option = paletteOptions.get(key);
+  if (!option) {
+    const tones = accentTones(key);
+    option = { id: key as Accent, label: 'Palette', swatch: tones.fill, lightText: tones.light.primary, darkText: tones.dark.primary, lightSurface: tones.lightSurface, darkSurface: tones.darkSurface };
+    if (paletteOptions.size >= 32) paletteOptions.clear();
+    paletteOptions.set(key, option);
+  }
+  return option;
+}
+
+/** A saved accent: a preset, a palette colour, or Rose, kept as the same pink on the palette. Anything else is null. */
+export function parseAccent(saved: string | null): Accent | null {
+  if (saved === 'rose') return '#E2558A';
+  if (isHexColor(saved)) return saved.toUpperCase() as Accent;
+  return ACCENT_OPTIONS.find((option) => option.id === saved)?.id ?? null;
+}

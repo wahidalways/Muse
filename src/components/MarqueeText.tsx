@@ -21,6 +21,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 /** Reading speed, in points per second. */
 const SCROLL_SPEED = 32;
@@ -48,12 +49,15 @@ export function MarqueeText({
   text,
   style,
   paused = false,
+  passes,
   fadeColor,
 }: {
   text: string;
   style: StyleProp<TextStyle>;
   /** Stops scrolling, for example while the view is hidden, so no frames are drawn. */
   paused?: boolean;
+  /** Rests with "…" after this many passes, until the text changes or it is paused and resumes. Leave out to scroll on. */
+  passes?: number;
   /** The solid colour behind the text: the scrolling line then fades out softly at the edges. Leave out on glass or pictures. */
   fadeColor?: string;
 }) {
@@ -61,8 +65,14 @@ export function MarqueeText({
   const [containerWidth, setContainerWidth] = useState(0);
   const [textWidth, setTextWidth] = useState(0);
   const offset = useSharedValue(0);
+  const [isRested, setRested] = useState(false);
+  const [lastRun, setLastRun] = useState({ text, paused });
+  if (lastRun.text !== text || lastRun.paused !== paused) {
+    setLastRun({ text, paused });
+    setRested(false);
+  }
   const tooLong = containerWidth > 0 && textWidth > containerWidth + 1;
-  const overflows = !paused && !reduceMotion && tooLong;
+  const overflows = !paused && !reduceMotion && tooLong && !isRested;
   const distance = textWidth + GAP;
 
   useEffect(() => {
@@ -94,11 +104,18 @@ export function MarqueeText({
           // invisibly and go again.
           withTiming(0, { duration: 0, reduceMotion: ReduceMotion.Never }),
         ),
-        -1,
+        passes ?? -1,
+        false,
+        (finished) => {
+          // Cancelled runs report false; only a run that used up its passes rests.
+          if (finished) {
+            scheduleOnRN(setRested, true);
+          }
+        },
       ),
     );
     return () => cancelAnimation(offset);
-  }, [distance, offset, overflows, text]);
+  }, [distance, offset, overflows, passes, text]);
 
   // A running animation reports every frame, even through the rest between passes; this only changes when the title moves.
   const x = useDerivedValue(() => offset.get());

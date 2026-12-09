@@ -36,22 +36,29 @@ export const GROUPS: { id: WidgetGroup; title: string | null }[] = [
   { id: 'library', title: 'Your library' },
 ];
 
-/** Default order. The first size is the default; one size means it can't change. */
+/**
+ * Default order, as the Liner Notes design lays it out: every row full, a
+ * wide one between pairs. The first size is the default; one size means it
+ * can't change. Names are the titles Home shows.
+ */
 export const WIDGETS: { id: WidgetId; name: string; group: WidgetGroup; note?: string; sizes: WidgetSize[] }[] = [
-  { id: 'recap', name: 'Weekly recap', group: 'music', note: "On your week's start day", sizes: ['wide'] },
-  { id: 'mixes', name: 'Mixes', group: 'music', sizes: ['wide'] },
+  { id: 'recap', name: 'Your week in music', group: 'music', note: "Arrives on your week's start day", sizes: ['wide'] },
+  { id: 'mixes', name: 'Mixes for you', group: 'music', sizes: ['wide'] },
   { id: 'jump', name: 'Jump back in', group: 'music', sizes: ['wide'] },
   { id: 'week', name: 'This week', group: 'today', sizes: ['wide'] },
   { id: 'goal', name: 'Daily goal', group: 'today', sizes: ['square'] },
   { id: 'streak', name: 'Streak', group: 'today', sizes: ['square'] },
-  { id: 'artist', name: 'Top artist', group: 'month', sizes: ['square', 'wide'] },
-  { id: 'hour', name: 'Peak hour', group: 'month', sizes: ['square', 'wide'] },
   { id: 'repeat', name: 'On repeat', group: 'month', sizes: ['wide', 'square'] },
+  { id: 'artist', name: 'Top artist', group: 'month', sizes: ['square', 'wide'] },
   { id: 'album', name: 'Top album', group: 'month', sizes: ['square'] },
+  { id: 'hour', name: 'Peak hour', group: 'month', sizes: ['wide', 'square'] },
   { id: 'session', name: 'Longest session', group: 'month', sizes: ['square'] },
   { id: 'genre', name: 'Genre mix', group: 'month', sizes: ['square', 'wide'] },
-  { id: 'explore', name: 'Explorer', group: 'library', sizes: ['square', 'wide'] },
+  { id: 'explore', name: 'Explorer', group: 'library', sizes: ['wide', 'square'] },
 ];
+
+/** Bumps when the default layout changes; a board saved before it moves to the new one once. */
+export const LAYOUT = 2;
 
 export function groupOf(id: WidgetId): WidgetGroup {
   return WIDGETS.find((widget) => widget.id === id)?.group ?? 'month';
@@ -64,6 +71,8 @@ export function groupBoard(board: BoardItem[]): { group: (typeof GROUPS)[number]
 
 export type PulseSettings = {
   board: BoardItem[];
+  /** The default layout this board was saved against (LAYOUT). */
+  layout: number;
   weekStart: WeekStart;
   /** Day key of the recap week last opened (its New dot goes). */
   recapSeen: string | null;
@@ -75,6 +84,7 @@ export type PulseSettings = {
 
 export const DEFAULT_PULSE: PulseSettings = {
   board: WIDGETS.map((widget) => ({ id: widget.id, on: true, size: widget.sizes[0] })),
+  layout: LAYOUT,
   weekStart: 6,
   recapSeen: null,
   recapOpen: null,
@@ -85,15 +95,19 @@ const WEEK_STARTS: WeekStart[] = [6, 0, 1];
 
 /**
  * Keeps saved widgets that still exist, with a size they allow. Widgets added
- * in a later version slot in at their default place.
+ * in a later version slot in at their default place. A board saved against an
+ * older layout takes the new order and sizes once, keeping what was turned off.
  */
 export function parsePulse(value: unknown): PulseSettings | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
-  const saved = value as { board?: unknown; weekStart?: unknown; recapSeen?: unknown; recapOpen?: unknown; goalCelebrated?: unknown };
+  const saved = value as { board?: unknown; layout?: unknown; weekStart?: unknown; recapSeen?: unknown; recapOpen?: unknown; goalCelebrated?: unknown };
   const board: BoardItem[] = [];
-  if (Array.isArray(saved.board)) {
+  if (Array.isArray(saved.board) && saved.layout !== LAYOUT) {
+    const off = new Set(saved.board.filter((entry) => entry?.on === false).map((entry) => entry.id));
+    board.push(...DEFAULT_PULSE.board.map((item) => ({ ...item, on: !off.has(item.id) })));
+  } else if (Array.isArray(saved.board)) {
     saved.board.forEach((entry) => {
       const widget = WIDGETS.find((candidate) => candidate.id === entry?.id);
       if (widget && !board.some((item) => item.id === widget.id)) {
@@ -112,6 +126,7 @@ export function parsePulse(value: unknown): PulseSettings | null {
   });
   return {
     board,
+    layout: LAYOUT,
     weekStart: WEEK_STARTS.includes(saved.weekStart as WeekStart) ? (saved.weekStart as WeekStart) : DEFAULT_PULSE.weekStart,
     recapSeen: typeof saved.recapSeen === 'string' ? saved.recapSeen : null,
     recapOpen: typeof saved.recapOpen === 'string' ? saved.recapOpen : null,

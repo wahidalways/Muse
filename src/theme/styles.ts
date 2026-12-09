@@ -1,7 +1,8 @@
 import { useContext } from 'react';
 import { StyleSheet } from 'react-native';
 import { HEART_PULL, PANE_ROW_HEIGHT, PLAYER_HEADER } from '../player/playerFrame';
-import { type Accent, type Theme, ThemeContext } from './theme';
+import { type Accent, type Theme, ThemeContext, isPresetAccent } from './theme';
+import { accentTones } from './accentEngine';
 
 export const colors = {
   background: '#11130F',
@@ -515,19 +516,21 @@ const styleDefinitions = {
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  /** Bar (every skin but Instrument), dark mode: the fader's cap and its number's cell, a dark key lit along its top edge. */
-  volumeFaderCapDark: {
-    // Neutral grey, and one the pure black mode leaves alone (its map turns #2C2C2E nearly black).
-    backgroundColor: '#2E2E30',
-    boxShadow: '0px 2px 4px rgba(0, 0, 0, 0.6), inset 0px 1px 0px rgba(255, 255, 255, 0.16), 0px 0px 0px 1px rgba(255, 255, 255, 0.12)',
+  /** Bar (every skin but Instrument): a 12 dp pill; under a finger it scales to 18. */
+  volumeSolid: {
+    height: 12,
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: colors.border,
   },
-  /** The fader's number, in a dark cell as on Instrument; its colour comes from the skin. */
-  volumeFaderCell: {
-    minWidth: 40,
-    height: 24,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
+  /** Full width, slid left to the level (transform only), so it keeps the pill's round end. */
+  volumeSolidFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: '100%',
+    borderRadius: 6,
   },
   fullPlayerLink: {
     color: colors.text,
@@ -1630,12 +1633,6 @@ const styleDefinitions = {
   goalChipLabelActive: {
     color: colors.lime,
   },
-  homeHeroLine: {
-    color: colors.muted,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 4,
-  },
   homeChip: {
     minHeight: 32,
     justifyContent: 'center',
@@ -1660,25 +1657,158 @@ const styleDefinitions = {
     paddingHorizontal: 7,
     paddingVertical: 6,
   },
-  pulseBoard: {
-    gap: 12,
-    marginTop: 20,
-  },
-  pulseRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  pulseCell: {
-    flex: 1,
-  },
-  pulseTile: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 24,
-    padding: 16,
-    overflow: 'hidden',
-  },
+  // ---------- Home: Liner Notes (2026-12-09) ----------
+  // Two inks: the greys record what happened, the accent marks only what is happening now.
+  // Base codes: '#F3F1E9' = the text colour as a fill or border (ink), '#7E8771' = tertiary fill,
+  // '#454C3F' = ghost, '#2A3123' = hairline, colors.lime = accent, '#2B3821' = soft accent.
+  lnHead: { color: colors.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.2, lineHeight: 24 },
+  lnLabel: { color: colors.muted, fontSize: 13, fontWeight: '500', lineHeight: 18 },
+  lnMeta: { color: colors.muted, fontSize: 12.5, lineHeight: 17.5, fontVariant: ['tabular-nums'] },
+  lnMicro: { color: colors.muted, fontSize: 11, fontWeight: '500', lineHeight: 14, fontVariant: ['tabular-nums'] },
+  lnTitle: { color: colors.text, fontSize: 15, fontWeight: '600', lineHeight: 20 },
+  lnUnit: { color: colors.muted, fontSize: 13, fontWeight: '500' },
+  lnStrong: { color: colors.text, fontWeight: '600' },
+  lnAcc: { color: colors.lime },
+  lnAccStrong: { color: colors.lime, fontWeight: '600' },
+  // Big figures: system Roboto Regular, tracked in a little, tabular.
+  lnFigXL: { color: colors.text, fontSize: 68, fontWeight: '400', letterSpacing: -1.36, lineHeight: 74, fontVariant: ['tabular-nums'] },
+  lnFigL: { color: colors.text, fontSize: 46, fontWeight: '400', letterSpacing: -0.92, lineHeight: 52, fontVariant: ['tabular-nums'] },
+  lnFigM: { color: colors.text, fontSize: 34, fontWeight: '400', letterSpacing: -0.68, lineHeight: 40, fontVariant: ['tabular-nums'] },
+  lnFigS: { color: colors.text, fontSize: 26, fontWeight: '400', letterSpacing: -0.52, lineHeight: 32, fontVariant: ['tabular-nums'] },
+  lnName: { color: colors.text, fontSize: 30, fontWeight: '400', letterSpacing: -0.3, lineHeight: 34, marginTop: 12 },
+  lnInk: { backgroundColor: '#F3F1E9' },
+  lnGhost: { backgroundColor: '#454C3F' },
+  lnFaint: { backgroundColor: '#7E8771' },
+  lnAccFill: { backgroundColor: colors.lime },
+  lnLine: { height: 1, backgroundColor: '#2A3123' },
+  lnAvatar: { backgroundColor: '#2B3821', color: colors.lime },
+
+  // Masthead: the mark and your picture, the date as an overline, the greeting in two weights.
+  lnMastRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 48 },
+  lnAvatarButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -4, borderRadius: 24 },
+  lnOverline: { marginTop: 24 },
+  lnOverlineText: { color: colors.muted, fontSize: 12, fontWeight: '600', letterSpacing: 1.08, textTransform: 'uppercase', fontVariant: ['tabular-nums'] },
+  lnGreet: { color: colors.text, fontSize: 40, fontWeight: '300', letterSpacing: -0.8, lineHeight: 44 },
+  lnGreetName: { color: colors.lime, fontWeight: '600' },
+  lnGreetOne: { fontWeight: '500' },
+  lnMastNote: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginTop: 16 },
+  lnNotice: { flex: 1, color: colors.muted, fontSize: 13.5, fontWeight: '500', lineHeight: 19 },
+  lnNoticeError: { color: '#EAA38E' },
+  lnPaused: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 12, marginTop: 16, borderTopWidth: 1, borderBottomWidth: 1, borderColor: '#2A3123' },
+  lnPausedGo: { color: colors.lime, fontSize: 14, fontWeight: '600', paddingLeft: 8 },
+
+  // Music: open on the page, no card frame.
+  lnBlock: { marginTop: 32 },
+  lnBlockHead: { marginBottom: 16 },
+  lnRecapFold: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 72, marginTop: 32, paddingVertical: 12, borderTopWidth: 1, borderBottomWidth: 1, borderColor: '#2A3123' },
+  lnFan3: { width: 66, height: 44 },
+  lnFanCover: { position: 'absolute', borderRadius: 6, borderWidth: 2, borderColor: '#11130F', overflow: 'hidden' },
+  lnPillButton: { flexDirection: 'row', alignItems: 'center', height: 36, paddingHorizontal: 16, borderRadius: 18, borderWidth: 1, borderColor: '#2A3123' },
+  lnPillButtonText: { color: colors.text, fontSize: 13.5, fontWeight: '600', lineHeight: 18, includeFontPadding: false, textAlignVertical: 'center' },
+  lnRecapOpen: { marginTop: 32, paddingTop: 16, paddingBottom: 20, borderBottomWidth: 1, borderColor: '#2A3123' },
+  lnSegs: { flexDirection: 'row', gap: 4 },
+  lnSeg: { flex: 1, height: 2, borderRadius: 1, backgroundColor: '#2A3123' },
+  lnRecapTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40, marginTop: 8 },
+  lnRecapHide: { minHeight: 48, justifyContent: 'center', paddingLeft: 16 },
+  lnRecapMain: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 4 },
+  lnFigRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 6 },
+  lnDots: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  lnDotDay: { alignItems: 'center', gap: 4 },
+  lnDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5, borderColor: '#F3F1E9' },
+  lnDotNone: { borderColor: '#454C3F' },
+  lnFanBig: { width: 104, height: 116, marginTop: 8 },
+  lnDelta: { alignSelf: 'center', borderWidth: 1, borderColor: colors.lime, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 1 },
+  lnDeltaText: { color: colors.lime, fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  // Icon first: 16 before the icon, 22 after the words, so the pair reads centred.
+  lnButtonAcc: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start', gap: 8, height: 48, paddingLeft: 16, paddingRight: 22, borderRadius: 24, backgroundColor: colors.lime },
+  lnButtonAccText: { color: colors.background, fontSize: 15, fontWeight: '600', lineHeight: 20, includeFontPadding: false, textAlignVertical: 'center' },
+  lnButtonLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start', gap: 8, height: 48, paddingLeft: 16, paddingRight: 22, borderRadius: 24, borderWidth: 1, borderColor: '#2A3123' },
+  lnButtonLineText: { color: colors.text, fontSize: 15, fontWeight: '600', lineHeight: 20, includeFontPadding: false, textAlignVertical: 'center' },
+  lnMixGrid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 20 },
+  lnItemTitle: { color: colors.text, fontSize: 14, fontWeight: '600', lineHeight: 19, marginTop: 8 },
+  lnItemMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 },
+  lnShelf: { marginHorizontal: -24 },
+  lnShelfContent: { gap: 12, paddingHorizontal: 24 },
+  lnShelfItem: { width: 116 },
+
+  // Sections: a 2 dp ink rule opens each, 1 dp rules part the rows, a vertical rule splits a pair.
+  lnSection: { marginTop: 40 },
+  lnSectionRule: { height: 2, backgroundColor: '#F3F1E9' },
+  lnSectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, paddingTop: 12, marginBottom: 16 },
+  lnRow: { paddingVertical: 20 },
+  lnRowRuled: { borderTopWidth: 1, borderColor: '#2A3123' },
+  lnRowFirst: { paddingTop: 4 },
+  lnRowPlate: { paddingBottom: 4 },
+  lnPair: { flexDirection: 'row' },
+  lnCell: { flex: 1, minWidth: 0 },
+  lnRule: { width: 1, marginHorizontal: 16, backgroundColor: '#2A3123' },
+  lnTile: { flexGrow: 1, borderRadius: 12 },
+  lnLab: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, minHeight: 18 },
+
+  // This week: the plate, a card that follows the theme: white in Light; in Dark the card tone with a
+  // hairline, not the raised grey, which read as a slab on the black page.
+  lnPlate: { backgroundColor: colors.surface, borderWidth: 1, borderColor: '#2A3123', borderRadius: 24, padding: 20 },
+  lnWeekPlot: { flexDirection: 'row', height: 112, marginTop: 12, paddingTop: 20 },
+  lnWeekCol: { flex: 1 },
+  lnWeekBar: { position: 'absolute', bottom: 0, left: '32%', right: '32%', borderRadius: 4, backgroundColor: '#F3F1E9', transformOrigin: 'bottom' },
+  lnWeekBarPaired: { left: '52%', right: '21%' },
+  lnWeekLast: { position: 'absolute', bottom: 0, left: '21%', right: '52%', borderRadius: 4, backgroundColor: '#7E8771' },
+  lnWeekStub: { position: 'absolute', bottom: 0, alignSelf: 'center', width: 6, height: 6, borderRadius: 3, backgroundColor: '#454C3F' },
+  lnWeekValue: { position: 'absolute', left: -20, right: -20, paddingBottom: 8, textAlign: 'center', color: colors.text, fontSize: 12.5, fontWeight: '600', lineHeight: 14, fontVariant: ['tabular-nums'] },
+  lnWeekBase: { height: 1, backgroundColor: '#454C3F' },
+  lnWeekDays: { flexDirection: 'row', marginTop: 8 },
+  lnWeekDay: { flex: 1, textAlign: 'center', color: colors.muted, fontSize: 11.5, fontWeight: '500' },
+  lnWeekToday: { color: colors.lime, fontWeight: '700' },
+  lnKey: { flexDirection: 'row', gap: 16, marginTop: 12 },
+  lnKeyItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  lnKeySwatch: { width: 8, height: 8, borderRadius: 2 },
+
+  // Daily goal: a printed dial of 27 ticks, lit by colour, never redrawn as a path.
+  lnDial: { alignSelf: 'center', marginTop: 12 },
+  lnTick: { position: 'absolute', borderRadius: 2 },
+  lnDialMid: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 22, paddingBottom: 6 },
+  lnDialGap: { position: 'absolute', left: -10, right: -10, bottom: 2, alignItems: 'center' },
+
+  // Streak: a tally of the last seven days.
+  lnTally: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', height: 26, marginTop: 16, paddingHorizontal: 2, transformOrigin: 'bottom' },
+  lnTallyPill: { width: 6, height: 26, borderRadius: 3, backgroundColor: '#F3F1E9' },
+  lnTallyWait: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: colors.lime },
+  lnStreakLine: { marginTop: 12, minHeight: 35 },
+
+  // On repeat: the record peeks out of its sleeve; it turns only while that song plays.
+  lnRepeat: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 12 },
+  lnRepeatSquare: { flexDirection: 'column', alignItems: 'flex-start', gap: 12 },
+  lnDisc: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: '#252C20', borderWidth: 1, borderColor: '#454C3F' },
+  lnGroove: { color: '#555B52' },
+  lnDiscHole: { position: 'absolute', width: 6, height: 6, borderRadius: 3, backgroundColor: '#11130F' },
+  lnSoftRow: { backgroundColor: '#2B3821', borderRadius: 10, borderColor: 'transparent' },
+  lnPlay: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.lime },
+
+  // Top artist, Top album, Peak hour, Longest session, Genre mix, Explorer.
+  lnFan2: { height: 84, marginTop: 12 },
+  lnArtistRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16 },
+  lnAlbumRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginTop: 12 },
+  lnBelow: { marginTop: 12 },
+  lnHourTop: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginTop: 12 },
+  lnStrip: { flexDirection: 'row', alignItems: 'flex-end', height: 64, marginTop: 16, transformOrigin: 'bottom' },
+  lnHourCol: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end' },
+  lnHourBar: { width: 4, minHeight: 2, borderRadius: 2, backgroundColor: '#7E8771' },
+  lnAxis: { height: 30, marginTop: 4 },
+  lnAxisLabel: { position: 'absolute', top: 2, width: 44, marginLeft: -22, textAlign: 'center' },
+  lnNow: { position: 'absolute', top: 0, width: 44, marginLeft: -22, alignItems: 'center', gap: 2 },
+  lnNowDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.lime },
+  lnMeter: { flexDirection: 'row', gap: 2, height: 8, marginTop: 16, transformOrigin: 'left' },
+  lnMeterPart: { height: 8, borderRadius: 4, flexShrink: 1 },
+  lnGenreRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderTopWidth: 1, borderColor: '#2A3123' },
+  lnExplorer: { flexDirection: 'row', alignItems: 'flex-start', gap: 20 },
+  lnWaffle: { width: 140, gap: 3, marginTop: 4 },
+  lnWaffleRow: { flexDirection: 'row', gap: 3 },
+  lnWaffleCell: { flex: 1, aspectRatio: 1, borderRadius: 2, backgroundColor: '#454C3F' },
+
+  // The colophon: Customize, the library line with Scan, the copyright.
+  lnColophon: { paddingTop: 24, paddingHorizontal: 16, alignItems: 'center', gap: 12 },
+  lnColophonLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center' },
+  lnScan: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 4, marginVertical: -14 },
   pulseLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1690,251 +1820,19 @@ const styleDefinitions = {
     fontSize: 13,
     fontWeight: '600',
   },
-  pulseBig: {
-    color: colors.text,
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-    lineHeight: 32,
-  },
-  pulseMid: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    lineHeight: 24,
-  },
   pulseSub: {
     color: colors.muted,
     fontSize: 13,
     lineHeight: 18,
     marginTop: 3,
   },
-  pulseGrow: {
-    flex: 1,
-  },
-  pulseValueRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 10,
-    marginTop: 6,
-  },
   pulseFill: {
     backgroundColor: colors.lime,
     transformOrigin: 'bottom',
   },
-  pulseWeekDays: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 8,
-  },
-  pulseDay: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  pulseDayText: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    overflow: 'hidden',
-    color: colors.muted,
-    fontSize: 11,
-    fontWeight: '700',
-    lineHeight: 22,
-    textAlign: 'center',
-  },
-  pulseDayToday: {
-    backgroundColor: '#2B3821',
-    color: colors.lime,
-  },
-  pulseStreakNumber: {
-    color: colors.text,
-    fontSize: 52,
-    fontWeight: '900',
-    letterSpacing: -2,
-    lineHeight: 56,
-  },
-  pulseStreakUnit: {
-    color: colors.muted,
-    fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: 0,
-  },
-  pulseHours: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 2,
-    height: 40,
-    marginTop: 12,
-  },
-  pulseHoursTall: {
-    height: 64,
-  },
-  pulseHourBar: {
-    flex: 1,
-    borderRadius: 2,
-    backgroundColor: '#454C3F',
-    transformOrigin: 'bottom',
-  },
-  pulseHourLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  pulseTinyLabel: {
-    color: colors.muted,
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  pulseMediaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    marginTop: 12,
-  },
-  pulseReps: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 6,
-    marginTop: 6,
-  },
-  pulseRepsNumber: {
-    color: colors.text,
-    fontSize: 26,
-    fontWeight: '900',
-    letterSpacing: -0.8,
-    lineHeight: 28,
-  },
-  pulseRepsUnit: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  pulsePlay: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pulseMeter: {
-    flexDirection: 'row',
-    gap: 3,
-    height: 10,
-    borderRadius: 5,
-    overflow: 'hidden',
-    backgroundColor: '#30372A',
-    marginTop: 12,
-  },
-  pulseLegend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: 12,
-    rowGap: 4,
-    marginTop: 8,
-  },
-  pulseMixGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: 12,
-    rowGap: 16,
-    marginTop: 12,
-  },
-  // Mixes and Jump back in: open on the page, no card.
-  pulseOpen: {
-    paddingTop: 16,
-  },
-  pulseShelf: {
-    marginHorizontal: -24,
-    marginTop: 12,
-  },
-  pulseShelfContent: {
-    gap: 12,
-    paddingHorizontal: 24,
-  },
-  pulseShelfItem: {
-    width: 76,
-  },
-  pulseFooterRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 28,
-  },
-  pulseFooter: {
-    color: colors.muted,
-    fontSize: 12,
-    lineHeight: 19,
-    textAlign: 'center',
-  },
-  pulseCopyright: {
-    color: colors.muted,
-    fontSize: 12,
-    lineHeight: 19,
-    textAlign: 'center',
-  },
-  // A Home tile that grows past its square when text is large, never clipping.
-  pulseTileFill: {
-    flexGrow: 1,
-  },
-  pulseNewDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  pulseCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 18,
-  },
-  pulseCtaText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  pulseFan: {
-    flexDirection: 'row',
-    alignSelf: 'flex-start',
-  },
-  pulseFanCover: {
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-    borderRadius: 10,
-  },
-  // ---- Home: section titles, header, big greeting ----
-  pulseSectionTitle: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-    lineHeight: 24,
-  },
-  pulseSectionGap: {
-    marginTop: 16,
-  },
-  pulseGreeting: {
-    color: colors.text,
-    fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -1.2,
-    lineHeight: 38,
-  },
+  // ---- Home: the compact bar that takes over on scroll ----
   pulseGreetingName: {
     color: colors.lime,
-  },
-  pulseHelloRow: {
-    marginTop: 22,
-  },
-  pulseDateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
   },
   pulseCompact: {
     position: 'absolute',
@@ -1944,8 +1842,7 @@ const styleDefinitions = {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingLeft: 24,
-    paddingRight: 16,
+    paddingHorizontal: 24,
     backgroundColor: colors.background,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -1957,389 +1854,13 @@ const styleDefinitions = {
     fontWeight: '700',
     letterSpacing: -0.3,
   },
-  pulseCustomizeButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'center',
-    gap: 8,
-    height: 44,
-    marginTop: 28,
-    paddingHorizontal: 18,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  pulseCustomizeText: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  // ---- Home cards ----
-  pulseDeltaPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    alignSelf: 'center',
-    height: 24,
-    paddingHorizontal: 9,
-    borderRadius: 12,
-    backgroundColor: '#2B3821',
-  },
-  pulseDeltaPillDown: {
-    backgroundColor: '#30372A',
-  },
-  pulseDeltaPillText: {
-    color: colors.lime,
-    fontSize: 13,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  pulseDeltaPillTextDown: {
-    color: colors.muted,
-  },
-  pulseWeekPlot2: {
-    flexDirection: 'row',
-    height: 96,
-    marginTop: 30,
-  },
-  pulseWeekSlot: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  pulseGhost: {
-    position: 'absolute',
-    bottom: 0,
-    width: 26,
-    borderTopLeftRadius: 7,
-    borderTopRightRadius: 7,
-    borderBottomLeftRadius: 3,
-    borderBottomRightRadius: 3,
-    backgroundColor: '#30372A',
-    transformOrigin: 'bottom',
-  },
-  pulseWeekBarBox: {
-    position: 'absolute',
-    bottom: 0,
-    width: 14,
-    height: '100%',
-    transformOrigin: 'bottom',
-  },
-  pulseWeekBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: '100%',
-    borderTopLeftRadius: 5,
-    borderTopRightRadius: 5,
-    borderBottomLeftRadius: 2,
-    borderBottomRightRadius: 2,
-    backgroundColor: colors.lime,
-    transformOrigin: 'bottom',
-  },
-  pulseWeekValue: {
-    position: 'absolute',
-    bottom: 0,
-    left: -24,
-    right: -24,
-    textAlign: 'center',
-    color: colors.text,
-    fontSize: 12,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  pulseGaugeWrap: {
-    alignItems: 'center',
-  },
-  pulseGaugeCenter: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: '10%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pulseGaugeValue: {
-    color: colors.text,
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-    lineHeight: 36,
-  },
-  pulseGaugeUnit: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  pulseGaugeGap: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-  },
-  pulseGaugeGapText: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '700',
-    lineHeight: 16,
-    textAlign: 'center',
-  },
+  // ---- The goal sheet's days ----
   pulseDoneBars: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 4,
   },
-  pulseDoneBar: {
-    width: 5,
-    borderRadius: 3,
-    backgroundColor: colors.lime,
-    transformOrigin: 'bottom',
-  },
-  pulseSegs: {
-    flexDirection: 'row',
-    gap: 3,
-    height: 10,
-    marginTop: 10,
-  },
-  pulseSeg: {
-    flex: 1,
-    borderRadius: 3,
-    backgroundColor: '#30372A',
-  },
-  pulseSegLit: {
-    backgroundColor: colors.lime,
-  },
-  pulseLabelAccent: {
-    color: colors.lime,
-  },
-  pulseNowDot: {
-    position: 'absolute',
-    top: -9,
-    width: 5,
-    height: 5,
-    marginLeft: -2.5,
-    borderRadius: 3,
-    backgroundColor: colors.text,
-  },
-  pulseAlbumRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    marginTop: 10,
-  },
-  pulseAlbumCount: {
-    color: colors.text,
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-    lineHeight: 34,
-  },
-  pulseAlbumUnit: {
-    color: colors.muted,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  pulsePill: {
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#30372A',
-    marginTop: 12,
-  },
-  pulsePillFill: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: 5,
-    backgroundColor: colors.lime,
-    transformOrigin: 'left',
-  },
-  pulseNotch: {
-    position: 'absolute',
-    top: -4,
-    width: 3,
-    height: 18,
-    marginLeft: -1.5,
-    borderRadius: 2,
-    backgroundColor: colors.text,
-  },
-  pulseMeterPart: {
-    backgroundColor: colors.lime,
-    transformOrigin: 'left',
-  },
-  pulseXHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  pulseWaffle: {
-    width: 58,
-    gap: 1,
-  },
-  pulseWaffleRow: {
-    flexDirection: 'row',
-    gap: 1,
-  },
-  pulseWaffleCell: {
-    width: 4.9,
-    height: 4.9,
-    borderRadius: 1,
-    backgroundColor: '#30372A',
-  },
-  pulseWaffleOn: {
-    backgroundColor: colors.lime,
-  },
-  // ---- Your week in music: a tinted story card that folds ----
-  pulseRecap: {
-    backgroundColor: '#2B3821',
-    borderColor: '#2B3821',
-  },
-  pulseStorySegs: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  pulseStorySeg: {
-    flex: 1,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: colors.lime,
-    opacity: 0.35,
-    transformOrigin: 'left',
-  },
-  pulseRecapTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    minHeight: 18,
-    marginTop: 12,
-  },
-  pulseRecapNew: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  pulseRecapNewText: {
-    color: colors.lime,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  pulseRecapRange: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  pulseTextButton: {
-    minHeight: 40,
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-    marginVertical: -11,
-    marginRight: -8,
-  },
-  pulseTextButtonText: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  pulseRecapBody: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 8,
-  },
-  pulseRecapTitle: {
-    color: colors.text,
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-  },
-  pulseRecapHero: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 2,
-  },
-  pulseRecapTotal: {
-    color: colors.text,
-    fontSize: 36,
-    fontWeight: '800',
-    letterSpacing: -1,
-    lineHeight: 40,
-  },
-  pulseRecapPill: {
-    backgroundColor: colors.surface,
-  },
-  pulseRecapDays: {
-    flexDirection: 'row',
-    gap: 6,
-    marginTop: 10,
-  },
-  pulseRecapDay: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  pulseRecapDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: '#606A54',
-  },
-  pulseRecapDotPlayed: {
-    borderColor: colors.lime,
-  },
-  pulseRecapDotGoal: {
-    borderColor: colors.lime,
-    backgroundColor: colors.lime,
-  },
-  pulseRecapDayLetter: {
-    color: colors.muted,
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  pulseRecapCaption: {
-    color: colors.muted,
-    fontSize: 12,
-    marginTop: 6,
-  },
-  pulseRecapFan: {
-    width: 108,
-    height: 84,
-  },
-  pulseRecapFanCover: {
-    position: 'absolute',
-    top: 10,
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-    borderRadius: 12,
-  },
-  pulseRecapFold: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  pulseRecapMini: {
-    flexDirection: 'row',
-  },
-  pulseRecapFoldTitle: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  pulseRecapFoldSub: {
-    color: colors.muted,
-    fontSize: 12,
-    marginTop: 2,
-  },
-  pulseRecapShow: {
-    color: colors.lime,
-  },
+  pulseDoneBar: { borderRadius: 3, backgroundColor: colors.lime, transformOrigin: 'bottom' },
   // ---- Skeleton: the same frames, while a slow load runs ----
   pulseSkel: {
     backgroundColor: colors.surface,
@@ -2348,11 +1869,6 @@ const styleDefinitions = {
   pulseSkelCard: {
     backgroundColor: '#252C20',
     borderRadius: 8,
-  },
-  pulseSkelLine: {
-    height: 11,
-    borderRadius: 6,
-    marginTop: 8,
   },
   // ---- Detail sheets ----
   pulseSheetBackdrop: {
@@ -2363,234 +1879,61 @@ const styleDefinitions = {
     bottom: 0,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
   },
-  pulseSheet: {
-    position: 'absolute',
-    left: 0,
-    bottom: 0,
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    overflow: 'hidden',
-    transformOrigin: 'top left',
-  },
+  pulseSheet: { position: 'absolute', left: 0, bottom: -32, paddingBottom: 32, backgroundColor: colors.surface, borderRadius: 28, overflow: 'hidden' },
   pulseSheetGrab: {
     paddingTop: 10,
     paddingBottom: 6,
     alignItems: 'center',
   },
-  pulseSheetHandle: {
-    width: 36,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: '#30372A',
-  },
-  pulseSheetHead: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 4,
-  },
-  pulseSheetEyebrow: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  pulseSheetTitle: {
-    color: colors.text,
-    fontSize: 24,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    marginTop: 2,
-  },
-  pulseSheetClose: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#252C20',
-  },
-  pulseSheetBody: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 40,
-  },
-  pulseSegControl: {
-    flexDirection: 'row',
-    gap: 2,
-    padding: 3,
-    borderRadius: 12,
-    backgroundColor: '#252C20',
-  },
-  pulseSegItem: {
-    flex: 1,
-    height: 36,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pulseSegItemOn: {
-    backgroundColor: colors.surface,
-  },
-  pulseSegText: {
-    color: colors.muted,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  pulseSegTextOn: {
-    color: colors.text,
-  },
-  pulseSheetHero: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 20,
-  },
-  pulseSheetHeroText: {
-    color: colors.text,
-    fontSize: 40,
-    fontWeight: '800',
-    letterSpacing: -1.2,
-    lineHeight: 44,
-  },
-  pulseSheetCaption: {
-    color: colors.muted,
-    fontSize: 13,
-    marginTop: 4,
-  },
+  pulseSheetHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#2A3123' },
+  pulseSheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, paddingLeft: 24, paddingRight: 12 },
+  pulseSheetEyebrow: { color: colors.muted, fontSize: 12.5, fontWeight: '500' },
+  pulseSheetTitle: { color: colors.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.2, lineHeight: 24, marginTop: 1 },
+  pulseSheetClose: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  pulseSheetBody: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 40 },
+  pulseSegControl: { flexDirection: 'row', gap: 24, marginBottom: 16, borderBottomWidth: 1, borderColor: '#2A3123' },
+  pulseSegItem: { minHeight: 48, justifyContent: 'center', marginBottom: -1, borderBottomWidth: 2, borderColor: 'transparent' },
+  pulseSegItemOn: { borderColor: colors.lime },
+  pulseSegText: { color: colors.muted, fontSize: 14, fontWeight: '600' },
+  pulseSegTextOn: { color: colors.lime },
+  pulseSheetHero: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 4 },
+  pulseSheetHeroText: { color: colors.text, fontSize: 46, fontWeight: '400', letterSpacing: -0.92, lineHeight: 52, fontVariant: ['tabular-nums'] },
+  pulseSheetCaption: { color: colors.muted, fontSize: 12.5, lineHeight: 17.5, marginTop: 6 },
   pulseSheetChart: {
     marginTop: 20,
   },
-  pulseFacts: {
-    marginTop: 22,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  pulseFact: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 48,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  pulseFactKey: {
-    color: colors.muted,
-    fontSize: 15,
-  },
-  pulseFactValue: {
-    flexShrink: 1,
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'right',
-  },
-  pulseSheetActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 22,
-  },
-  pulseSheetButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 44,
-    paddingHorizontal: 18,
-    borderRadius: 22,
-  },
-  pulseSheetGhost: {
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  pulseSheetButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
+  pulseFacts: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, marginTop: 24 },
+  pulseFact: { flexGrow: 1, flexBasis: '40%', minWidth: 0, paddingTop: 10, paddingBottom: 12, borderTopWidth: 1, borderColor: '#2A3123' },
+  pulseFactKey: { color: colors.muted, fontSize: 12.5, lineHeight: 17 },
+  pulseFactValue: { color: colors.text, fontSize: 16, fontWeight: '600', marginTop: 2, fontVariant: ['tabular-nums'] },
+  pulseSheetActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 16 },
+  pulseSheetButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, paddingHorizontal: 20, borderRadius: 24 },
+  pulseSheetGhost: { borderWidth: 1, borderColor: '#2A3123' },
+  pulseSheetButtonText: { fontSize: 15, fontWeight: '600' },
   pulseSheetGhostText: {
     color: colors.text,
   },
-  pulseRankRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 56,
-  },
-  pulseRankN: {
-    width: 14,
-    color: colors.muted,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  pulseRankBar: {
-    height: 5,
-    borderRadius: 3,
-    marginTop: 7,
-    backgroundColor: colors.lime,
-    transformOrigin: 'left',
-  },
-  pulseRankValue: {
-    color: colors.muted,
-    fontSize: 13,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  pulseCalRow: {
-    flexDirection: 'row',
-    marginTop: 8,
-  },
+  pulseRankRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, borderTopWidth: 1, borderColor: '#2A3123' },
+  pulseRankN: { width: 16, color: colors.muted, fontSize: 12.5, fontWeight: '500', fontVariant: ['tabular-nums'] },
+  pulseRankBar: { height: 4, borderRadius: 2, marginTop: 7, backgroundColor: '#7E8771', transformOrigin: 'left' },
+  pulseRankValue: { color: colors.muted, fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  pulseCalRow: { flexDirection: 'row', marginTop: 10 },
   pulseCalCellBox: {
     flex: 1,
     alignItems: 'center',
   },
-  pulseCalCell: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#30372A',
-  },
-  pulseCalOn: {
-    backgroundColor: colors.lime,
-  },
-  pulseCalHalf: {
-    backgroundColor: colors.lime,
-    opacity: 0.4,
-  },
-  pulseCalLetter: {
-    color: colors.muted,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  pulseCmpTrack: {
-    height: 12,
-    borderRadius: 6,
-    marginTop: 6,
-    overflow: 'hidden',
-    backgroundColor: '#30372A',
-  },
-  pulseCmpFill: {
-    height: '100%',
-    borderRadius: 6,
-    backgroundColor: colors.lime,
-    transformOrigin: 'left',
-  },
-  pulseBigWaffle: {
-    gap: 4,
-  },
+  pulseCalCell: { width: 16, height: 16, borderRadius: 8, borderWidth: 1.5, borderColor: '#454C3F' },
+  pulseCalOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+  pulseCalHalf: { borderColor: '#F3F1E9' },
+  pulseCalLetter: { color: colors.muted, fontSize: 11, fontWeight: '500' },
+  pulseCmpTrack: { height: 8, borderRadius: 4, marginTop: 6, overflow: 'hidden', backgroundColor: '#454C3F' },
+  pulseCmpFill: { height: '100%', borderRadius: 4, backgroundColor: '#F3F1E9', transformOrigin: 'left' },
+  pulseBigWaffle: { gap: 4 },
   pulseBigWaffleRow: {
     flexDirection: 'row',
     gap: 4,
   },
-  pulseBigWaffleCell: {
-    flex: 1,
-    aspectRatio: 1,
-    borderRadius: 4,
-    backgroundColor: '#30372A',
-  },
+  pulseBigWaffleCell: { flex: 1, aspectRatio: 1, borderRadius: 2, backgroundColor: '#454C3F' },
   pulseMixHead: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -2618,17 +1961,8 @@ const styleDefinitions = {
     fontWeight: '700',
     paddingVertical: 6,
   },
-  pulseSongRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 60,
-  },
-  pulseSongTitle: {
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '700',
-  },
+  pulseSongRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 8, marginHorizontal: -8, borderTopWidth: 1, borderColor: '#2A3123' },
+  pulseSongTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
   pulseSongArtist: {
     color: colors.muted,
     fontSize: 13,
@@ -2775,84 +2109,30 @@ const styleDefinitions = {
     borderRadius: 26,
     marginTop: 14,
   },
-  pulseAvatarButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    overflow: 'hidden',
-  },
-  // ---- Customize sheet ----
-  pulseEditList: {
-    borderRadius: 18,
-    backgroundColor: '#252C20',
-    overflow: 'hidden',
-  },
-  pulseEditRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    height: 58,
-    paddingRight: 12,
-    backgroundColor: '#252C20',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  pulseEditHandle: {
-    width: 40,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pulseEditName: {
-    flex: 1,
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  pulseEditNameOff: {
-    color: colors.muted,
-  },
-  pulseEditNote: {
-    color: colors.muted,
-    fontSize: 12,
-  },
-  pulseSize: {
-    flexDirection: 'row',
-    padding: 2,
-    borderRadius: 10,
-    backgroundColor: '#30372A',
-  },
-  pulseSizeOption: {
-    height: 32,
-    paddingHorizontal: 9,
-    borderRadius: 8,
-    justifyContent: 'center',
-  },
-  pulseSizeOptionOn: {
-    backgroundColor: colors.surface,
-  },
-  pulseSizeText: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  pulseSizeTextOn: {
-    color: colors.text,
-  },
+  // ---- Customize sheet: Home's rules and hairlines; each row's size chips sit under its name ----
+  pulseEditSection: { marginTop: 26 },
+  pulseEditHead: { paddingTop: 12, marginBottom: 4 },
+  // Its height is CustomizeSheet's ROW_HEIGHT, which the drag counts in.
+  pulseEditRow: { flexDirection: 'row', alignItems: 'center', gap: 6, borderColor: '#2A3123' },
+  pulseEditRowRuled: { borderTopWidth: 1, borderColor: '#2A3123' },
+  pulseEditHandle: { width: 48, height: 48, marginLeft: -12, alignItems: 'center', justifyContent: 'center' },
+  pulseEditMain: { flex: 1, minWidth: 0, gap: 6 },
+  pulseEditName: { color: colors.text, fontSize: 15, fontWeight: '500', lineHeight: 20 },
+  pulseEditNameOff: { color: colors.muted },
+  pulseEditNote: { color: colors.muted, fontSize: 12.5, lineHeight: 17 },
+  pulseEditWeek: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingVertical: 14, borderTopWidth: 1, borderColor: '#2A3123' },
+  pulseEditWeekTop: { marginTop: 16 },
+  pulseSize: { flexDirection: 'row', gap: 6 },
+  pulseSizeOption: { height: 30, paddingHorizontal: 12, borderRadius: 15, borderWidth: 1, borderColor: '#2A3123', justifyContent: 'center' },
+  pulseSizeOptionOn: { backgroundColor: '#2B3821', borderColor: 'transparent' },
+  pulseSizeText: { color: colors.muted, fontSize: 12.5, fontWeight: '600', lineHeight: 16, includeFontPadding: false, textAlignVertical: 'center' },
+  pulseSizeTextOn: { color: colors.lime },
   pulseSectionLabel: {
     color: colors.muted,
     fontSize: 13,
     fontWeight: '700',
     marginTop: 22,
     marginBottom: 8,
-  },
-  pulseReset: {
-    minHeight: 48,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#252C20',
-    marginTop: 18,
   },
   insightRow: {
     flexDirection: 'row',
@@ -4946,6 +4226,13 @@ const styleDefinitions = {
     height: 26,
     borderRadius: 13,
   },
+  // The Palette swatch before a colour is picked: an outlined circle with the palette glyph.
+  prefPalette: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#606A54',
+  },
   // About: the app, its promises, and who made it.
   // Settings › Updates: the installed version, when it was checked, a status, one button.
   updateCard: {
@@ -5090,10 +4377,14 @@ const styleDefinitions = {
   dockStack: {
     gap: 6,
   },
-  /** Notice and mini player, which float in every glass style. */
+  /**
+   * Notice and mini player, which float in every glass style. Above the bar:
+   * Joined, the bar's glass reaches up behind the mini player.
+   */
   dockFloating: {
     paddingHorizontal: 14,
     gap: 6,
+    zIndex: 1,
   },
   /** Solid: no gaps or margins, so mini player and bar read as one block. */
   dockSolid: {
@@ -5177,18 +4468,8 @@ const styleDefinitions = {
   dockSlot: {
     flex: 1,
   },
-  bottomTabs: {
-    flex: 1,
-    padding: 3,
-  },
   bottomTabRow: {
     flexDirection: 'row',
-  },
-  /** Size and place come from the press animation in BottomTabs. */
-  bottomTabCapsule: {
-    position: 'absolute',
-    left: 0,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   bottomTab: {
     flex: 1,
@@ -5214,16 +4495,6 @@ const styleDefinitions = {
   },
   bottomSearch: {
     width: 56,
-    height: 56,
-  },
-  bottomSearchButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  // The dock's search field, which takes the tab pill's place.
-  searchField: {
-    flex: 1,
     height: 56,
   },
   searchFieldRow: {
@@ -5464,8 +4735,8 @@ const styleDefinitions = {
 } as const;
 
 /** Accent-filled buttons and the text on them: the accent's action color and its readable label color. */
-const ACTION_FILLS = new Set(['primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone', 'updateStepDotOn', 'updateTagNew', 'updateOkMark']);
-const ACTION_LABELS = new Set(['primaryButtonLabel', 'buttonArrow', 'sheetDoneText', 'coverSearchButtonText', 'updateBarFillText', 'updateGoGlyph', 'updateTagNewText']);
+const ACTION_FILLS = new Set(['lnButtonAcc', 'lnPlay', 'primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone', 'updateStepDotOn', 'updateTagNew', 'updateOkMark']);
+const ACTION_LABELS = new Set(['lnButtonAccText', 'primaryButtonLabel', 'buttonArrow', 'sheetDoneText', 'coverSearchButtonText', 'updateBarFillText', 'updateGoGlyph', 'updateTagNewText']);
 
 function buildStyles(theme: Theme, accent: Accent, isAmoled: boolean) {
   return StyleSheet.create(
@@ -5487,6 +4758,8 @@ export function useAppStyles() {
   const key = [theme, theme === 'dark' && isAmoled ? 'amoled' : '', accent].join(':');
   let styles = builtStyles.get(key);
   if (!styles) {
+    // Palette colours are endless: keep only the newest one's looks, so trying colours never piles up styles.
+    if (accent.startsWith('#')) for (const old of builtStyles.keys()) if (old.includes('#')) builtStyles.delete(old);
     styles = buildStyles(theme, accent, isAmoled);
     builtStyles.set(key, styles);
   }
@@ -5498,7 +4771,7 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
   accentTheme: Accent,
   isAmoled: boolean,
 ): T {
-  const accent = {
+  const accent = isPresetAccent(accentTheme) ? {
     // Muse Lime: the app icon's lime.
     lime: {
       primary: '#C4F27A',
@@ -5528,13 +4801,6 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
       muted: '#D49A4A',
       surface: '#3B2A18',
     },
-    rose: {
-      primary: '#FF8FB8',
-      action: '#FF8FB8',
-      onAction: '#4A1028',
-      muted: '#D9608D',
-      surface: '#45192B',
-    },
     coral: {
       primary: '#FFB0A8',
       action: '#FFB0A8',
@@ -5558,7 +4824,7 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
       muted: '#D93A40',
       surface: '#3D1214',
     },
-  }[accentTheme];
+  }[accentTheme] : accentTones(accentTheme).dark;
   // Neutral, iOS-style darks: near-black page, grey cards, bright text. The
   // older olive-tinted greys read as murky and washed out, with low contrast
   // for secondary text and icons. Only the accent carries color now.
@@ -5578,6 +4844,8 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
     '#454C3F': '#48484A',
     '#606A54': '#636366',
     '#818A72': '#8E8E93',
+    '#7E8771': '#8E8E93', // Home's tertiary fill
+    '#F3F1E9': '#F5F5F7', // the text colour as a fill (Home's ink)
     '#2B3821': accent.surface,
     '#382724': '#3A2422',
   };
@@ -5585,10 +4853,10 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
     '#0B0B0C': '#000000',
     '#161618': '#000000',
     '#18181B': '#050505',
-    '#1C1C1E': '#000000',
+    '#1C1C1E': '#0E0E0E', // cards: near-black, so they still show on the true-black page
     '#222225': '#101012',
     '#242427': '#121214',
-    '#2C2C2E': '#1A1A1C',
+    '#2C2C2E': '#181818', // raised
     '#333336': '#222224',
     '#48484A': '#2C2C2E',
     '#3A2422': '#271A17',
@@ -5605,6 +4873,7 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
     '#46513A': '#48484A',
     '#606A54': '#636366',
     '#718B4E': accent.muted,
+    '#F3F1E9': '#F5F5F7',
   };
   // Every secondary text and icon tone reads at 4.5:1 or better on the cards.
   const darkForegrounds: Record<string, string> = {
@@ -5673,7 +4942,7 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
   definitions: T,
   accentTheme: Accent,
 ): T {
-  const accent = {
+  const accent = isPresetAccent(accentTheme) ? {
     // Muse Lime: deeper than the icon's lime so text reads on light backgrounds (4.7:1).
     lime: {
       primary: '#4F7A12',
@@ -5707,14 +4976,6 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
       surface: '#FFF8EC',
       tint: '#FFF0D6',
     },
-    rose: {
-      primary: '#B0275B',
-      action: '#F28AB0',
-      onAction: '#4A1028',
-      border: '#C93D72',
-      surface: '#FFF0F5',
-      tint: '#FFE1EC',
-    },
     coral: {
       primary: '#A64643',
       action: '#F0A09A',
@@ -5739,7 +5000,7 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
       surface: '#FFF1F1',
       tint: '#FFE1E2',
     },
-  }[accentTheme];
+  }[accentTheme] : accentTones(accentTheme).light;
   const transformed = Object.fromEntries(
     Object.entries(definitions).map(([styleName, style]) => [
       styleName,
@@ -5785,13 +5046,12 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
           if (color === '#C4F078') {
             return [property, property === 'borderColor' ? accent.border : accent.primary];
           }
-          // Home: the recap's tint needs more colour than the surface to stand out on a pale page.
-          if (styleName === 'pulseRecap') {
-            return [property, property === 'borderColor' ? `${accent.border}4D` : accent.tint];
+          // Home's plate is a white card with a hairline in light; the record is ink.
+          if (styleName === 'lnPlate') {
+            return [property, property === 'borderColor' ? '#D9DFD1' : '#FFFFFF'];
           }
-          // Dark marks on white cards (the text colour would turn white as a background).
-          if ((styleName === 'pulseNowDot' || styleName === 'pulseNotch') && property === 'backgroundColor') {
-            return [property, '#26302A'];
+          if (styleName === 'lnDisc' && property === 'backgroundColor') {
+            return [property, '#192218'];
           }
           // The volume slider's fill, handle and number bubble are in the text colour, which as a background
           // would turn white (the fill vanished on its pale track); the number on the bubble is in the page colour.
@@ -5868,6 +5128,8 @@ function toLightColor(property: string, value: string): string {
       '#818A72': '#C9D2BC',
       '#F3F4EF': '#FFFFFF',
       '#DDF3B8': '#BCE58A',
+      '#F3F1E9': '#192218',
+      '#7E8771': '#8F9886',
     };
     return backgrounds[color] ?? '#FFFFFF';
   }
@@ -5886,6 +5148,7 @@ function toLightColor(property: string, value: string): string {
       '#2A3024': '#DCE2D4',
       // A ring in the page color (badges that sit on an avatar).
       '#11130F': '#F5F6F0',
+      '#F3F1E9': '#192218',
     };
     if (color === colors.lime.toUpperCase()) {
       return '#527A2C';

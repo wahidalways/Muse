@@ -9,7 +9,7 @@ import {
   type ComponentRef,
   type ReactNode,
 } from 'react';
-import { PixelRatio, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle } from 'react-native';
+import { PixelRatio, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { useFirstLayout } from '../utils/useFirstLayout';
 import { PLAYER_SEEK, useRememberedSize } from '../utils/useRememberedSize';
@@ -183,14 +183,22 @@ export function useFillStyle(ratio: SharedValue<number>, width: SharedValue<numb
   }));
 }
 
-export function MiniPlayerProgress({ fallbackDuration, live = true }: { fallbackDuration: number; live?: boolean }) {
+export function MiniPlayerProgress({
+  fallbackDuration,
+  live = true,
+  trackStyle,
+}: {
+  fallbackDuration: number;
+  live?: boolean;
+  trackStyle?: StyleProp<ViewStyle>;
+}) {
   const styles = useAppStyles();
   const { ratio } = useSmoothProgress(fallbackDuration, undefined, live);
   const width = useSharedValue(0);
   const fillStyle = useFillStyle(ratio, width);
   return (
     <View
-      style={styles.miniPlayerTrack}
+      style={[styles.miniPlayerTrack, trackStyle]}
       onLayout={(event: LayoutChangeEvent) => width.set(event.nativeEvent.layout.width)}
     >
       <Animated.View

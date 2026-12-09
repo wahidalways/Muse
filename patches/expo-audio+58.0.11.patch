@@ -335,10 +335,24 @@ index 53c36f7..20b692f 100644
      clearArtwork()
      scope.cancel()
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
-index ee83be1..c9050c4 100644
+index ee83be1..5cc07b5 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
-@@ -45,6 +45,7 @@ class AudioMediaSessionCallback(
+@@ -32,6 +32,13 @@ class AudioMediaSessionCallback(
+             add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+             add(Player.COMMAND_SEEK_TO_NEXT)
+           }
++          // Muse: Media3's own notification controller throws on the main thread, closing the app, when an update
++          // without the song list names a song past the list it last saw (androidx/media#3239). Quick skips sent
++          // one. The notification draws from the session's player, so this controller needs no list: Media3 then
++          // gives it the current song alone, which still shows the notification.
++          if (session.isMediaNotificationController(controller)) {
++            remove(Player.COMMAND_GET_TIMELINE)
++          }
+         }
+         .build()
+ 
+@@ -45,6 +52,7 @@ class AudioMediaSessionCallback(
            if (service.supportsNextTrack()) {
              add(SessionCommand(AudioControlsService.ACTION_NEXT_TRACK, Bundle.EMPTY))
            }
@@ -346,7 +360,7 @@ index ee83be1..c9050c4 100644
          }
          .build()
  
-@@ -80,6 +81,10 @@ class AudioMediaSessionCallback(
+@@ -80,6 +88,10 @@ class AudioMediaSessionCallback(
          service.previousTrack()
          Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
        }

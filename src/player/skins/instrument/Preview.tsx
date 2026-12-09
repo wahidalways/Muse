@@ -45,7 +45,7 @@ export function InstrumentPreview({
   volume: VolumeBar | null;
 }) {
   const kit = useKit(theme, accent);
-  const bars = useStillBars(track, seekBar === 'waveform');
+  const bars = useStillBars(track);
   const { s, p } = kit;
   const contentWidth = width - 48;
   const size = Math.round(Math.max(140, Math.min(contentWidth - READOUT_WIDTH - DECK_GAP, height - 540 - (canShowVolumeSlider() ? VOLUME_ROOM : 0))));

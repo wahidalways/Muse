@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View, type StyleProp, type TextStyle } from 'react-native';
+import { PixelRatio, StyleSheet, View, type StyleProp, type TextStyle } from 'react-native';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -24,6 +24,7 @@ export function RollingText({
   fromZero = false,
   start = true,
   accessibilityLabel,
+  maxScale,
 }: {
   text: string;
   style: StyleProp<TextStyle>;
@@ -31,9 +32,13 @@ export function RollingText({
   /** When to begin the from-zero roll, such as a tile coming into view. */
   start?: boolean;
   accessibilityLabel?: string;
+  /** The most the phone's text size may grow it (big figures stop at 1.15). */
+  maxScale?: number;
 }) {
   const flat = StyleSheet.flatten(style) ?? {};
-  const height = flat.lineHeight ?? Math.round((flat.fontSize ?? 14) * 1.2);
+  // Android grows the line with the phone's text size, so the clip grows with it.
+  const scale = Math.min(PixelRatio.getFontScale(), maxScale ?? Infinity);
+  const height = Math.ceil((flat.lineHeight ?? Math.round((flat.fontSize ?? 14) * 1.2)) * scale);
   const chars = [...text];
   return (
     <View
@@ -54,9 +59,10 @@ export function RollingText({
             delay={fromRight * 30}
             fromZero={fromZero}
             start={start}
+            maxScale={maxScale}
           />
         ) : (
-          <Animated.Text key={`c${fromRight}-${char}`} style={[style, styles.tabular]}>
+          <Animated.Text key={`c${fromRight}-${char}`} maxFontSizeMultiplier={maxScale} style={[style, styles.tabular]}>
             {char}
           </Animated.Text>
         );
@@ -72,6 +78,7 @@ function Digit({
   delay,
   fromZero,
   start,
+  maxScale,
 }: {
   value: string;
   style: StyleProp<TextStyle>;
@@ -79,6 +86,7 @@ function Digit({
   delay: number;
   fromZero: boolean;
   start: boolean;
+  maxScale?: number;
 }) {
   // What rolls out and what rolls in. They match once nothing is moving.
   const [shown, setShown] = useState({ from: fromZero ? '0' : value, to: value });
@@ -103,9 +111,9 @@ function Digit({
   }));
   return (
     <View style={{ height, overflow: 'hidden' }}>
-      <Animated.Text style={[style, styles.tabular, incoming]}>{shown.to}</Animated.Text>
+      <Animated.Text maxFontSizeMultiplier={maxScale} style={[style, styles.tabular, incoming]}>{shown.to}</Animated.Text>
       {shown.from !== shown.to && (
-        <Animated.Text style={[style, styles.tabular, styles.overlay, outgoing]}>{shown.from}</Animated.Text>
+        <Animated.Text maxFontSizeMultiplier={maxScale} style={[style, styles.tabular, styles.overlay, outgoing]}>{shown.from}</Animated.Text>
       )}
     </View>
   );
@@ -115,9 +123,9 @@ function Digit({
  * A whole line that rolls when its text changes (the greeting at 5 PM,
  * "Best 9" turning into "New best"). Same motion as the digits.
  */
-export function RollingLine({ text, style }: { text: string; style: StyleProp<TextStyle> }) {
+export function RollingLine({ text, style, maxScale }: { text: string; style: StyleProp<TextStyle>; maxScale?: number }) {
   const flat = StyleSheet.flatten(style) ?? {};
-  const height = flat.lineHeight ?? Math.round((flat.fontSize ?? 14) * 1.2);
+  const height = Math.ceil((flat.lineHeight ?? Math.round((flat.fontSize ?? 14) * 1.2)) * Math.min(PixelRatio.getFontScale(), maxScale ?? Infinity));
   const [shown, setShown] = useState({ from: text, to: text });
   if (shown.to !== text) {
     setShown({ from: shown.to, to: text });
@@ -140,11 +148,11 @@ export function RollingLine({ text, style }: { text: string; style: StyleProp<Te
   }));
   return (
     <View style={{ height, overflow: 'hidden' }}>
-      <Animated.Text numberOfLines={1} style={[style, incoming]}>
+      <Animated.Text numberOfLines={1} maxFontSizeMultiplier={maxScale} style={[style, incoming]}>
         {shown.to}
       </Animated.Text>
       {shown.from !== shown.to && (
-        <Animated.Text numberOfLines={1} style={[style, styles.overlay, outgoing]}>
+        <Animated.Text numberOfLines={1} maxFontSizeMultiplier={maxScale} style={[style, styles.overlay, outgoing]}>
           {shown.from}
         </Animated.Text>
       )}

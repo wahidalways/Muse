@@ -45,12 +45,14 @@ import { funkyName } from '../settings/funkyNames';
 import { SurpriseButton } from '../components/SurpriseButton';
 import { NAME_LIMIT, setProfileName, setProfilePhoto, setProfilePreset, clearProfileImage, useProfile } from '../settings/profile';
 import { setGlassChoice, useGlassChoice } from '../theme/glassStyle';
-import { ACCENT_OPTIONS, type Accent, type Appearance, type Theme } from '../theme/theme';
+import { ACCENT_OPTIONS, accentOption, isPresetAccent, type Accent, type Appearance, type PresetAccent, type Theme } from '../theme/theme';
+import { hexToOklch, oklch } from '../theme/accentEngine';
 import { useAppStyles } from '../theme/styles';
 import { hapticSelection } from '../utils/haptics';
 import { formatListeningTime } from '../utils/format';
 import type { MusicFolder, MusicTrack } from '../types';
 import { FolderPicker } from '../components/FolderPicker';
+import { PaletteSheet, PaletteSwatch } from '../components/PaletteSheet';
 import { showToast } from '../components/Toast';
 import { ConfirmSheet, type ConfirmRequest } from '../components/ConfirmSheet';
 import { filesSupported, openAllFilesAccess, useAllFilesAccess } from '../../modules/muse-audio-metadata/files';
@@ -95,16 +97,22 @@ const TOP_BAR = 56;
 const SAVER = SAVER_LOOK;
 const DEFAULT_LOOK = MUSE_LOOK;
 /** The Welcome scene's second color for each accent: [dark theme, light theme]. */
-const SECOND: Record<Accent, [string, string]> = {
+const SECOND: Record<PresetAccent, [string, string]> = {
   lime: ['#4FD1C5', '#1F8A7E'],
   violet: ['#FF8FB8', '#C2416B'],
   ocean: ['#A78BFA', '#6D4FD8'],
   sunset: ['#FF7A9A', '#C2416B'],
-  rose: ['#A78BFA', '#7A4FD0'],
   coral: ['#FFC46B', '#B7791F'],
   teal: ['#7AA2FF', '#3B5BD6'],
   red: ['#FFB347', '#C25B12'],
 };
+
+/** A palette colour's second color: its hue turned 150 degrees, bright in dark and deep in light. */
+function secondColor(accent: Accent): [string, string] {
+  if (isPresetAccent(accent)) return SECOND[accent];
+  const { h } = hexToOklch(accent);
+  return [oklch(0.8, 0.12, h + 150), oklch(0.5, 0.12, h + 150)];
+}
 
 type Props = {
   /** Preview (Expo Go): the first run's steps, closing like replay. */
@@ -611,7 +619,7 @@ function Welcome({
   return (
     <Animated.View entering={FadeIn.duration(320)} style={[local.screen, { backgroundColor: tokens.bg }]}>
       <View style={[local.scene, { height: sceneHeight }]} accessible={false} importantForAccessibility="no-hide-descendants">
-        <WelcomeScene accent={tokens.accent} second={SECOND[accent][tokens.dark ? 0 : 1]} dark={tokens.dark} still={still} layoutWidth={width} />
+        <WelcomeScene accent={tokens.accent} second={secondColor(accent)[tokens.dark ? 0 : 1]} dark={tokens.dark} still={still} layoutWidth={width} />
         <Svg pointerEvents="none" style={local.sceneFade} width="100%" height={sceneHeight * 0.45}>
           <Defs>
             <LinearGradient id="sceneFade" x1="0" y1="0" x2="0" y2="1">
@@ -807,7 +815,7 @@ function AccessStep({
   onRescan: () => void;
 }) {
   const tokens = useTokens();
-  const swatch = ACCENT_OPTIONS.find((option) => option.id === accent)?.swatch ?? tokens.accent;
+  const swatch = accentOption(accent).swatch;
   const [sheet, setSheet] = useState<ConfirmRequest | null>(null);
   const counted = ASKS_NOTIFICATIONS ? 3 : 2;
   const on = [rows.music === 'on', ASKS_NOTIFICATIONS && rows.notify === 'on', rows.files].filter(Boolean).length;
@@ -880,7 +888,8 @@ function LookStep({
   const styles = useAppStyles();
   const { miniDock } = usePreferences();
   const glassChoice = useGlassChoice();
-  const selected = ACCENT_OPTIONS.find((option) => option.id === accent) ?? ACCENT_OPTIONS[0];
+  const selected = accentOption(accent);
+  const [palette, setPalette] = useState(false);
   return (
     <>
       <StartFrom />
@@ -935,9 +944,11 @@ function LookStep({
                 </Pressable>
               );
             })}
+            <PaletteSwatch accent={accent} onPress={() => setPalette(true)} />
           </View>
         </SettingsBlock>
       </SettingsSection>
+      <PaletteSheet visible={palette} accent={accent} onSelectAccent={onSelectAccent} onClose={() => setPalette(false)} />
     </>
   );
 }
@@ -1297,7 +1308,7 @@ function FoldersStep({
  */
 function AllFilesRow({ title, accent, onGranted }: { title: string; accent: Accent; onGranted: () => void }) {
   const on = useAllFilesAccess();
-  const swatch = ACCENT_OPTIONS.find((option) => option.id === accent)?.swatch ?? ACCENT_OPTIONS[0].swatch;
+  const swatch = accentOption(accent).swatch;
   // Turned on in Android's page: scan again so these folders show on the Folders step.
   const wasOn = useRef(on);
   useEffect(() => {

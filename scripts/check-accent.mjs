@@ -1,0 +1,50 @@
+// Self-check for src/theme/accentEngine.ts. Run: node scripts/check-accent.mjs
+import assert from 'node:assert/strict';
+import { DARK_SURFACES, LIGHT_SURFACES, PALETTE, accentTones, contrast, hexToHsv, hexToOklch, hsvToHex, oklch, parseHex } from '../src/theme/accentEngine.ts';
+
+const reads = (fg, bgs, min, what) => bgs.forEach((bg) => assert.ok(contrast(fg, bg) >= min, `${what}: ${fg} on ${bg} is ${contrast(fg, bg).toFixed(2)}`));
+const AMOLED = ['#000000', '#0E0E0E', '#181818'];
+
+// Every hue, at several lightnesses and colourfulnesses, plus greys, black and white.
+const seeds = [...PALETTE, '#000000', '#FFFFFF', '#777777', '#E2558A', '#FFFF00', '#00FFFF', '#0000FF'];
+for (let hue = 0; hue < 360; hue += 15) for (const L of [0.35, 0.6, 0.85]) for (const C of [0.05, 0.12, 0.25]) seeds.push(oklch(L, C, hue));
+
+let pairs = 0;
+for (const seed of seeds) {
+  const t = accentTones(seed);
+  reads(t.light.primary, LIGHT_SURFACES, 4.5, `${seed} light text`);
+  reads(t.light.onAction, [t.light.action], 4.5, `${seed} light button text`);
+  reads(t.light.primary, [t.light.surface, t.light.tint, t.lightSurface], 4.5, `${seed} light text on tint`);
+  reads(t.dark.primary, [...DARK_SURFACES, ...AMOLED], 4.5, `${seed} dark text`);
+  reads(t.dark.onAction, [t.dark.action], 4.5, `${seed} dark button text`);
+  reads(t.dark.primary, [t.dark.surface], 4.5, `${seed} dark text on tint`);
+  reads(t.dark.muted, [DARK_SURFACES[1]], 3, `${seed} dark muted on card`);
+  // A switch track or widget in the fill colour stands apart from the page in both themes, as the presets do.
+  reads(t.fill, ['#FFFFFF'], 1.6, `${seed} fill on light`);
+  reads(t.fill, [DARK_SURFACES[1]], 3.5, `${seed} fill on dark card`);
+  pairs += 17;
+}
+
+// The hue carries over (colourful seeds only), and a grey seed stays grey.
+const lime = accentTones('#A4D65E');
+assert.ok(Math.abs(hexToOklch(lime.dark.primary).h - hexToOklch('#A4D65E').h) < 12);
+assert.equal(accentTones('#808080').light.primary, '#26302A');
+assert.ok(hexToOklch(accentTones('#808080').dark.surface).C < 0.01);
+
+// Built once per seed, whatever the case.
+assert.equal(accentTones('#a4d65e'), accentTones('#A4D65E'));
+assert.equal(new Set(PALETTE).size, PALETTE.length, 'palette has duplicates');
+
+// The picker's HSV round-trips every palette colour, and pasted hex is read like people type it.
+for (const hex of PALETTE) {
+  const { h, s, v } = hexToHsv(hex);
+  assert.equal(hsvToHex(h, s, v), hex);
+}
+assert.equal(hsvToHex(0, 1, 1), '#FF0000');
+assert.equal(hsvToHex(120, 1, 0.5), '#008000');
+assert.equal(parseHex(' a4d65e '), '#A4D65E');
+assert.equal(parseHex('#abc'), '#AABBCC');
+assert.equal(parseHex('#12345'), null);
+assert.equal(parseHex('#GGGGGG'), null);
+
+console.log(`accent engine: ${seeds.length} seeds, ${pairs} contrast pairs, all pass`);

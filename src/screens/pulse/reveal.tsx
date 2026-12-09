@@ -34,6 +34,11 @@ type Reveal = {
   revealed: SharedValue<boolean>;
   /** False on later visits in the same launch: everything starts finished. */
   playIntro: boolean;
+  /**
+   * The lighter Home, on low-end phones and with Save battery: no entrances,
+   * numbers swap instead of rolling, nothing loops, sheets fade.
+   */
+  lite: boolean;
 };
 
 export const RevealContext = createContext<Reveal | null>(null);
@@ -47,6 +52,11 @@ export function useTileClock(): SharedValue<number> | null {
 /** Whether entrances play in this Home (the first visit of a launch). */
 export function useIntro(): boolean {
   return useContext(RevealContext)?.playIntro ?? false;
+}
+
+/** Whether Home draws its lighter look (see Reveal.lite). */
+export function useLite(): boolean {
+  return useContext(RevealContext)?.lite ?? false;
 }
 
 /** Progress 0 to 1 of a part that starts `delay` ms into the clock and lasts `duration`, eased out. */

@@ -86,6 +86,8 @@ const WASH_IN = FadeIn.duration(800).easing(Easing.out(Easing.cubic));
 const WASH_OUT = FadeOut.duration(800).easing(Easing.in(Easing.cubic));
 /** A song's details land after its title (they are read once it shows): they fade in rather than pop. */
 const META_IN = FadeIn.duration(200).easing(EASE_OUT);
+/** The playing song's details are read this long after it starts: long enough that quick skips read only the last. */
+const DETAILS_EARLY_MS = 250;
 /** Below this a cover is close to grey, so the background stays plain. */
 export const MIN_TINT_COLORFULNESS = 0.12;
 // shortcut: one sheet closing and the next opening can clash on Android, so the next waits this long; switch to a single sheet with pages if it ever flickers.
@@ -516,15 +518,15 @@ export const FullPlayer = memo(function FullPlayer({
       return;
     }
     let isActive = true;
-    const cancel = afterOpening(() => {
-      void Promise.all([
-        wantsDetails ? readAudioDetails(shown.id) : null,
-        wantsLyrics ? getLyrics(shown.id).catch(() => null) : null,
-        wantsTint ? coverColor(shown.id).catch(() => null) : null,
-      ]).then(([details, text, color]) => {
-        if (!isActive) {
-          return;
-        }
+    // Read at once (the reads run off the JS thread) while the player opens; land once it has opened.
+    let landing: (() => void) | null = null;
+    let opened = false;
+    void Promise.all([
+      wantsDetails ? readAudioDetails(shown.id) : null,
+      wantsLyrics ? getLyrics(shown.id).catch(() => null) : null,
+      wantsTint ? coverColor(shown.id).catch(() => null) : null,
+    ]).then(([details, text, color]) => {
+      landing = () => {
         if (wantsDetails) {
           setAudioDetails({ trackId: shown.id, summary: summarizeAudio(details, shown.filename) });
         }
@@ -535,13 +537,31 @@ export const FullPlayer = memo(function FullPlayer({
         if (wantsTint) {
           setCoverTint({ key: coverKey, color: color && color.colorfulness >= MIN_TINT_COLORFULNESS ? color : null });
         }
-      });
+      };
+      if (opened && isActive) {
+        landing();
+      }
+    });
+    const cancel = afterOpening(() => {
+      opened = true;
+      if (landing && isActive) {
+        landing();
+      }
     });
     return () => {
       isActive = false;
       cancel();
     };
   }, [afterOpening, audioDetailsFor, coverKey, isOpen, lyricsFor, preferences.coverBackground, showAudioDetails, showsMuseArt, shown.filename, shown.id, tintFor]);
+  // The playing song's details are read as it starts, with the player closed too (a quick read of the file's
+  // header), so opening the player shows them with the title. Quick skips read only where they stop.
+  useEffect(() => {
+    if (!showAudioDetails) {
+      return;
+    }
+    const timer = setTimeout(() => void readAudioDetails(shown.id), DETAILS_EARLY_MS);
+    return () => clearTimeout(timer);
+  }, [showAudioDetails, shown.id]);
   // The songs either side, read ahead: a skip then shows its details, wash and board with the title, not after it.
   const nextId = queue[currentIndex + 1]?.id;
   const previousId = queue[currentIndex - 1]?.id;
@@ -598,10 +618,10 @@ export const FullPlayer = memo(function FullPlayer({
       : aheadDetails !== undefined
         ? summarizeAudio(aheadDetails, shown.filename)
         : null;
-  // Details there as the song shows come with its title; only ones read after it fade in.
-  const [metaStart, setMetaStart] = useState({ id: shown.id, audio: audio !== null, plays: playCount !== null });
-  if (metaStart.id !== shown.id) {
-    setMetaStart({ id: shown.id, audio: audio !== null, plays: playCount !== null });
+  // Details there as the song shows, or as the player opens, come with its title; only ones read after it fade in.
+  const [metaStart, setMetaStart] = useState({ id: shown.id, open: isOpen, audio: audio !== null, plays: playCount !== null });
+  if (metaStart.id !== shown.id || metaStart.open !== isOpen) {
+    setMetaStart({ id: shown.id, open: isOpen, audio: audio !== null, plays: playCount !== null });
   }
   const audioIn = metaStart.id === shown.id && metaStart.audio ? undefined : META_IN;
   const playsIn = metaStart.id === shown.id && metaStart.plays ? undefined : META_IN;
