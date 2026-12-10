@@ -20,7 +20,7 @@ import { Segmented } from '../components/SettingsList';
 import { showToast } from '../components/Toast';
 import { SKIN_SEEK_BAR, SKIN_VOLUME_BAR, setPreference, usePreferences, useSeekBar, useVolumeBar, type PlayerSkin, type SeekBar, type VolumeBar } from '../settings/preferences';
 import { SHEET_RISE_MS } from '../motion/motion';
-import { TINT_FADE } from '../theme/dynamicAccent';
+import { washImage, type tintTones } from '../theme/dynamicAccent';
 import { ThemeContext } from '../theme/theme';
 import { useAppStyles } from '../theme/styles';
 import { formatTrackDuration } from '../utils/format';
@@ -113,7 +113,7 @@ export function PlayerSkinSheet({
   /** The song to preview; a sample when nothing is playing. */
   track: MusicTrack | null;
   /** The player's background tones, top and bottom, if it has them. */
-  tint?: [string, string] | null;
+  tint?: ReturnType<typeof tintTones> | null;
   onClose: () => void;
 }) {
   return (
@@ -124,7 +124,7 @@ export function PlayerSkinSheet({
   );
 }
 
-function Picker({ track, tint, onClose }: { track: MusicTrack; tint: [string, string] | null; onClose: () => void }) {
+function Picker({ track, tint, onClose }: { track: MusicTrack; tint: ReturnType<typeof tintTones> | null; onClose: () => void }) {
   const styles = useAppStyles();
   const { playerSkin: current, seekBars, volumeBars, showVolumeSlider } = usePreferences();
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
@@ -409,7 +409,7 @@ export const SkinPreview = memo(function SkinPreview({
 }: {
   skin: PlayerSkin;
   track: MusicTrack;
-  tint: [string, string] | null;
+  tint: ReturnType<typeof tintTones> | null;
   /** How wide the scaled-down phone is drawn (setup shows it larger). */
   previewWidth?: number;
   /** The seek bar to show; the one chosen for `skin` otherwise. */
@@ -544,7 +544,7 @@ export const SkinPreview = memo(function SkinPreview({
         {tint && (
           // The player's wash, drawn the same way (Android's gradient shader): as an SVG it was a
           // full-screen bitmap painted on the UI thread, about 20 ms for each preview.
-          <View style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(to bottom, ${tint[0]}, ${tint[1]} ${TINT_FADE * 100}%)` }]} />
+          <View style={[StyleSheet.absoluteFill, { backgroundImage: washImage(tint) }]} />
         )}
         <View style={[styles.fullPlayer, styles.playerPreviewBody]}>
           <View style={[styles.fullPlayerHeader, skin === 'bleed' && styles.playerHeaderOver]}>

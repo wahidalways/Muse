@@ -157,8 +157,11 @@ const WidgetSync: typeof WidgetSyncType | null =
 // carries none of assets/demo.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const demo: typeof import('./library/demoTracks') | null = __DEV__ ? require('./library/demoTracks') : null;
-/** Expo Go opens straight on the demo songs, not on setup after every reload (Settings › Preview onboarding shows it). */
-const expoDemo = demo && isRunningInExpoGo() ? demo : null;
+/**
+ * Expo Go and the web preview can't read device music, so they open straight on the demo songs,
+ * not on setup after every reload (Settings › Preview onboarding shows it).
+ */
+const expoDemo = demo && (isRunningInExpoGo() || Platform.OS === 'web') ? demo : null;
 
 // Muse crashed last time: say so once, and offer the report to send.
 // Read at load, outside React, since reading deletes it.
@@ -1095,21 +1098,21 @@ export function MuseApp({
   };
 
   const findMusic = async () => {
-    if (Platform.OS !== 'android') {
-      setScreen('unsupported');
-      return;
-    }
-
-    if (demo && isRunningInExpoGo()) {
-      setFolders([demo.DEMO_FOLDER]);
-      setTracks(demo.DEMO_TRACKS);
+    if (expoDemo) {
+      setFolders([expoDemo.DEMO_FOLDER]);
+      setTracks(expoDemo.DEMO_TRACKS);
       // Played from the phone once downloaded, as a real build would.
-      void demo.loadLocalDemoTracks().then(setTracks);
+      void expoDemo.loadLocalDemoTracks().then(setTracks);
       setBlockedFolderIds([]);
       setHasSavedFolderRules(true);
       setScreen('app');
       setActiveTab('home');
       setFolderReturnTab('home');
+      return;
+    }
+
+    if (Platform.OS !== 'android') {
+      setScreen('unsupported');
       return;
     }
 
@@ -1154,19 +1157,19 @@ export function MuseApp({
    * while setup goes on, so Folders has real counts by the time it shows.
    */
   const requestAccess = useCallback(async (): Promise<AccessResult> => {
-    if (Platform.OS !== 'android') {
-      setScreen('unsupported');
-      return 'unsupported';
-    }
-    if (demo && isRunningInExpoGo()) {
-      const library = { folders: [demo.DEMO_FOLDER], tracks: demo.DEMO_TRACKS };
+    if (expoDemo) {
+      const library = { folders: [expoDemo.DEMO_FOLDER], tracks: expoDemo.DEMO_TRACKS };
       setFolders(library.folders);
       setTracks(library.tracks);
       setScannedLibrary(library);
       scanJob.current = Promise.resolve(library);
       // Played from the phone once downloaded, as a real build would.
-      void demo.loadLocalDemoTracks().then(setTracks);
+      void expoDemo.loadLocalDemoTracks().then(setTracks);
       return 'granted';
+    }
+    if (Platform.OS !== 'android') {
+      setScreen('unsupported');
+      return 'unsupported';
     }
     try {
       const permission = await requestPermissionsAsync(false, ['audio']);
@@ -1238,7 +1241,7 @@ export function MuseApp({
       return;
     }
     setHasSavedFolderRules(true);
-    if (!(demo && isRunningInExpoGo())) {
+    if (!expoDemo) {
       await playbackController.restore(library.tracks, blockedFolderIds);
     }
     setActiveTab('home');
@@ -1887,6 +1890,7 @@ export function MuseApp({
                         onPlayMix={playMix}
                         onPlayFromList={playMixFrom}
                         onOpenPlayer={openFullPlayer}
+                        onTogglePlayback={togglePlayback}
                         onOpenStats={openStats}
                         goalMinutes={goalMinutes}
                         onChangeGoal={changeGoal}

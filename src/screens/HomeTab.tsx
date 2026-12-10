@@ -120,6 +120,7 @@ export const HomeTab = memo(function HomeTab({
   onPlayMix,
   onPlayFromList,
   onOpenPlayer,
+  onTogglePlayback,
   onOpenStats,
   goalMinutes,
   onChangeGoal,
@@ -152,6 +153,7 @@ export const HomeTab = memo(function HomeTab({
   onPlayMix: (tracks: MusicTrack[], shuffle: boolean, source?: string) => void;
   onPlayFromList: (track: MusicTrack, list: MusicTrack[], source: string) => void;
   onOpenPlayer: () => void;
+  onTogglePlayback: () => void;
   onOpenStats: () => void;
   goalMinutes: number;
   onChangeGoal: (minutes: number) => void;
@@ -211,19 +213,9 @@ export const HomeTab = memo(function HomeTab({
     const lookup = (id: string) => tracksById.get(id);
     const month = computeStats(history, '30d', lookup);
     const week = getWeek(history, lookup, weekStart);
-    // The top artist's albums, one cover each, so the tile shows the artist rather than one song.
-    const topArtist = month.topArtists[0]?.name;
-    const albums = new Map<string, MusicTrack>();
-    tracks.forEach((track) => {
-      const album = track.album || track.title;
-      if (topArtist && track.artist === topArtist && !albums.has(album)) {
-        albums.set(album, track);
-      }
-    });
     return {
       week,
       month,
-      artistAlbums: [...albums.values()],
       goalSeconds,
       // Today is the week's last day so far (later days are null).
       todaySeconds: week.days.filter((day) => day.seconds !== null).at(-1)?.seconds ?? 0,
@@ -363,6 +355,7 @@ export const HomeTab = memo(function HomeTab({
                   queueSource={queueSource}
                   onPlayTrack={onPlayTrack}
                   onOpenPlayer={onOpenPlayer}
+                  onTogglePlayback={onTogglePlayback}
                   onOpenDetail={setDetail}
                   onCustomize={openCustomize}
                   recap={recap}
@@ -458,7 +451,7 @@ function useLiveSeconds(history: ListeningEvent[], currentTrack: MusicTrack | nu
   return live;
 }
 
-/** "Good evening," / "Wahid" as the two lines of the title, or one line without a name. */
+/** "Good evening," and "Wahid", the two parts of the one-line title; just the first without a name. */
 function greetingText(name: string, hour = new Date().getHours()) {
   const hello = greetingParts(hour);
   return name
@@ -466,20 +459,19 @@ function greetingText(name: string, hour = new Date().getHours()) {
     : { first: `${hello.before}${hello.after}`, second: '', full: `${hello.before}${hello.after}` };
 }
 
-/** The greeting stops growing with the phone's text size here, so "Good afternoon," keeps to one line. */
+/** The greeting stops growing with the phone's text size here. */
 const GREET_SCALE = 1.15;
 
 /**
  * The masthead's words: the date as a quiet overline (the status bar already
- * shows the time), then the greeting in two weights of one face, the name in
- * the accent. The size fits the screen: "Good afternoon," at the largest text
- * size still clears both 24 dp margins. On launch the lines rise in one after
- * another; when the time of day changes on screen the words roll and the name
- * stays put. One timer an hour. A notice (an error, loading) sits under it.
+ * shows the time), then the greeting on one line, the name in the accent. A long
+ * name or large text moves the name to a second line. On launch the parts rise
+ * in one after another; when the time of day changes on screen the words roll
+ * and the name stays put. One timer an hour. A notice (an error, loading) sits
+ * under it.
  */
 const Hello = memo(function Hello({ name, notice, isError }: { name: string; notice: string; isError: boolean }) {
   const styles = useAppStyles();
-  const { width } = useWindowDimensions();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     // The next local hour: the greeting and the date only change on the hour.
@@ -489,21 +481,18 @@ const Hello = memo(function Hello({ name, notice, isError }: { name: string; not
   }, [now]);
   const hello = greetingText(name, now.getHours());
   const after = greetingParts(now.getHours()).after;
-  // "Good afternoon," is about 6.7 em wide in this face; at the largest text size it must still fit the page.
-  const size = Math.min(Number(styles.lnGreet.fontSize), Math.floor((width - 2 * Number(styles.content.paddingHorizontal)) / (6.7 * GREET_SCALE)));
-  const fit = { fontSize: size, lineHeight: Math.round(size * 1.1) };
   return (
     <RevealView order={0} frame={false}>
       <RiseIn delay={150} style={styles.lnOverline}>
         <Text style={styles.lnOverlineText}>{`${DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]}`}</Text>
       </RiseIn>
-      <View accessible accessibilityRole="header" accessibilityLabel={hello.full} style={{ marginTop: 8 }}>
+      <View accessible accessibilityRole="header" accessibilityLabel={hello.full} style={styles.lnGreetRow}>
         <RiseIn delay={230}>
-          <RollingLine text={hello.first} maxScale={GREET_SCALE} style={[styles.lnGreet, fit, !hello.second && styles.lnGreetOne]} />
+          <RollingLine text={hello.first} maxScale={GREET_SCALE} style={[styles.lnGreet, !hello.second && styles.lnGreetOne]} />
         </RiseIn>
         {hello.second ? (
-          <RiseIn delay={320}>
-            <Text numberOfLines={2} maxFontSizeMultiplier={GREET_SCALE} style={[styles.lnGreet, fit]}>
+          <RiseIn delay={320} style={{ flexShrink: 1 }}>
+            <Text numberOfLines={2} maxFontSizeMultiplier={GREET_SCALE} style={styles.lnGreet}>
               <Text style={styles.lnGreetName}>{name}</Text>
               {after}
             </Text>
@@ -569,7 +558,7 @@ const CompactBar = memo(function CompactBar({
   );
 });
 
-/** The colophon: Customize Home, the library line with Scan, the copyright. */
+/** The colophon: Customize Home and the library line with Scan. The copyright is in Settings › About. */
 function Colophon({
   trackCount,
   folderCount,
@@ -615,7 +604,6 @@ function Colophon({
             <Text style={[styles.lnMeta, styles.lnAccStrong]}>{isLoading ? 'Scanning...' : 'Scan'}</Text>
           </Pressable>
         </View>
-        <Text style={styles.lnMicro}>© {new Date().getFullYear()} Muse</Text>
       </View>
     </View>
   );
@@ -642,18 +630,18 @@ function Skeleton() {
   return (
     <Animated.View exiting={FadeOut.duration(180)} accessible accessibilityLabel="Loading your listening" accessibilityState={{ busy: true }} style={breathe}>
       <View style={styles.lnBlock}>
-        <View style={styles.lnBlockHead}>{head(140)}</View>
-        <View style={styles.lnMixGrid}>
-          {Array.from({ length: 6 }, (_, index) => (
-            <View key={index} style={[styles.pulseSkel, { width: mix, height: mix, borderRadius: 10 }]} />
-          ))}
-        </View>
-      </View>
-      <View style={styles.lnBlock}>
         <View style={styles.lnBlockHead}>{head(120)}</View>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           {Array.from({ length: 3 }, (_, index) => (
             <View key={index} style={[styles.pulseSkel, { width: 116, height: 116, borderRadius: 8 }]} />
+          ))}
+        </View>
+      </View>
+      <View style={styles.lnBlock}>
+        <View style={styles.lnBlockHead}>{head(140)}</View>
+        <View style={styles.lnMixGrid}>
+          {Array.from({ length: 6 }, (_, index) => (
+            <View key={index} style={[styles.pulseSkel, { width: mix, height: mix, borderRadius: 10 }]} />
           ))}
         </View>
       </View>

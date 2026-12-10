@@ -1674,8 +1674,8 @@ const styleDefinitions = {
   lnFigXL: { color: colors.text, fontSize: 68, fontWeight: '400', letterSpacing: -1.36, lineHeight: 74, fontVariant: ['tabular-nums'] },
   lnFigL: { color: colors.text, fontSize: 46, fontWeight: '400', letterSpacing: -0.92, lineHeight: 52, fontVariant: ['tabular-nums'] },
   lnFigM: { color: colors.text, fontSize: 34, fontWeight: '400', letterSpacing: -0.68, lineHeight: 40, fontVariant: ['tabular-nums'] },
-  lnFigS: { color: colors.text, fontSize: 26, fontWeight: '400', letterSpacing: -0.52, lineHeight: 32, fontVariant: ['tabular-nums'] },
-  lnName: { color: colors.text, fontSize: 30, fontWeight: '400', letterSpacing: -0.3, lineHeight: 34, marginTop: 12 },
+  /** Every figure but the two big ones (This week's total, the goal dial): one value size, so covers and the week chart lead. */
+  lnFigV: { color: colors.text, fontSize: 24, fontWeight: '500', letterSpacing: -0.24, lineHeight: 30, fontVariant: ['tabular-nums'] },
   lnInk: { backgroundColor: '#F3F1E9' },
   lnGhost: { backgroundColor: '#454C3F' },
   lnFaint: { backgroundColor: '#7E8771' },
@@ -1688,7 +1688,8 @@ const styleDefinitions = {
   lnAvatarButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -4, borderRadius: 24 },
   lnOverline: { marginTop: 24 },
   lnOverlineText: { color: colors.muted, fontSize: 12, fontWeight: '600', letterSpacing: 1.08, textTransform: 'uppercase', fontVariant: ['tabular-nums'] },
-  lnGreet: { color: colors.text, fontSize: 40, fontWeight: '300', letterSpacing: -0.8, lineHeight: 44 },
+  lnGreet: { color: colors.text, fontSize: 28, fontWeight: '400', letterSpacing: -0.3, lineHeight: 34 },
+  lnGreetRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 7, marginTop: 8 },
   lnGreetName: { color: colors.lime, fontWeight: '600' },
   lnGreetOne: { fontWeight: '500' },
   lnMastNote: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginTop: 16 },
@@ -1776,19 +1777,32 @@ const styleDefinitions = {
   lnStreakLine: { marginTop: 12, minHeight: 35 },
 
   // On repeat: the record peeks out of its sleeve; it turns only while that song plays.
-  lnRepeat: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 12 },
+  lnRepeat: { flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 12 },
   lnRepeatSquare: { flexDirection: 'column', alignItems: 'flex-start', gap: 12 },
-  lnDisc: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: '#252C20', borderWidth: 1, borderColor: '#454C3F' },
+  lnDisc: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: '#252C20' },
   lnGroove: { color: '#555B52' },
   lnDiscHole: { position: 'absolute', width: 6, height: 6, borderRadius: 3, backgroundColor: '#11130F' },
   lnSoftRow: { backgroundColor: '#2B3821', borderRadius: 10, borderColor: 'transparent' },
   lnPlay: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.lime },
+  // #2 and #3 under a block's #1.
+  lnRanks: { marginTop: 16, borderTopWidth: 1, borderColor: '#2A3123' },
+  lnRankRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  lnRankRowTight: { gap: 8, paddingVertical: 8 },
+  lnRankRowRule: { borderTopWidth: 1, borderColor: '#2A3123' },
+  lnRank: { width: 14, color: colors.muted, fontSize: 12.5, fontWeight: '500', lineHeight: 17.5, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  lnRankTitle: { color: colors.text, fontSize: 14, fontWeight: '600', lineHeight: 19 },
+  lnListName: { color: colors.text, fontSize: 14, fontWeight: '500', lineHeight: 19 },
 
-  // Top artist, Top album, Peak hour, Longest session, Genre mix, Explorer.
-  lnFan2: { height: 84, marginTop: 12 },
-  lnArtistRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16 },
-  lnAlbumRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginTop: 12 },
+  // Top artists, Top albums, Peak hour, Longest session, Genre mix, Explorer.
+  lnPodium: { height: 68, marginTop: 12 },
+  lnPodiumCover: { position: 'absolute', bottom: 0, padding: 2, backgroundColor: '#11130F' },
+  lnArtistList: { marginTop: 12, gap: 6 },
+  lnArtistLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  lnArtists: { flexDirection: 'row', gap: 12, marginTop: 12 },
+  lnMosaic: { flexDirection: 'row', gap: 8, marginTop: 12 },
   lnBelow: { marginTop: 12 },
+  lnCmpBars: { gap: 6, marginTop: 14, transformOrigin: 'left' },
+  lnCmpBar: { height: 8, borderRadius: 4 },
   lnHourTop: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginTop: 12 },
   lnStrip: { flexDirection: 'row', alignItems: 'flex-end', height: 64, marginTop: 16, transformOrigin: 'bottom' },
   lnHourCol: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end' },
@@ -1799,11 +1813,20 @@ const styleDefinitions = {
   lnNowDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.lime },
   lnMeter: { flexDirection: 'row', gap: 2, height: 8, marginTop: 16, transformOrigin: 'left' },
   lnMeterPart: { height: 8, borderRadius: 4, flexShrink: 1 },
-  lnGenreRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderTopWidth: 1, borderColor: '#2A3123' },
+  lnMeterThick: { height: 10, marginTop: 14 },
+  lnMeterPartThick: { height: 10, borderRadius: 5 },
+  lnGenreKey: { marginTop: 14, gap: 6 },
+  lnGenreKeyWide: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 0 },
+  lnGenreKeyHalf: { width: '50%', paddingRight: 12 },
+  lnGenreKeyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  lnGenreKeyDot: { width: 8, height: 8, borderRadius: 4 },
   lnExplorer: { flexDirection: 'row', alignItems: 'flex-start', gap: 20 },
   lnWaffle: { width: 140, gap: 3, marginTop: 4 },
   lnWaffleRow: { flexDirection: 'row', gap: 3 },
   lnWaffleCell: { flex: 1, aspectRatio: 1, borderRadius: 2, backgroundColor: '#454C3F' },
+  lnFresh: { backgroundColor: colors.lime },
+  lnFreshNote: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+  lnFreshDot: { width: 8, height: 8, borderRadius: 2 },
 
   // The colophon: Customize, the library line with Scan, the copyright.
   lnColophon: { paddingTop: 24, paddingHorizontal: 16, alignItems: 'center', gap: 12 },
@@ -3547,9 +3570,9 @@ const styleDefinitions = {
     fontSize: 16,
     fontWeight: '600',
   },
+  // Colour only, no bolder weight: a wider word re-measured the tab mid-slide and restarted the line (it stuttered).
   libraryViewTabLabelActive: {
     color: colors.text,
-    fontWeight: '700',
   },
   libraryViewTabLine: {
     position: 'absolute',
@@ -4734,7 +4757,7 @@ const styleDefinitions = {
   },
 } as const;
 
-/** Accent-filled buttons and the text on them: the accent's action color and its readable label color. */
+/** Accent-filled buttons and the text on them: in dark the accent's action colour and its label colour, in light its deep colour and white. */
 const ACTION_FILLS = new Set(['lnButtonAcc', 'lnPlay', 'primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone', 'updateStepDotOn', 'updateTagNew', 'updateOkMark']);
 const ACTION_LABELS = new Set(['lnButtonAccText', 'primaryButtonLabel', 'buttonArrow', 'sheetDoneText', 'coverSearchButtonText', 'updateBarFillText', 'updateGoGlyph', 'updateTagNewText']);
 
@@ -4946,56 +4969,42 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
     // Muse Lime: deeper than the icon's lime so text reads on light backgrounds (4.7:1).
     lime: {
       primary: '#4F7A12',
-      action: '#B5E36F',
-      onAction: '#1C2913',
       border: '#5E8A1C',
       surface: '#F2F8E6',
       tint: '#E9F4D6',
     },
     violet: {
       primary: '#6644C4',
-      action: '#B8A5F5',
-      onAction: '#22184A',
       border: '#7556D0',
       surface: '#F5F2FE',
       tint: '#ECE6FC',
     },
     ocean: {
       primary: '#176A9A',
-      action: '#76C5ED',
-      onAction: '#12354A',
       border: '#2478A8',
       surface: '#F0F7FC',
       tint: '#E3F1FA',
     },
     sunset: {
       primary: '#87520F',
-      action: '#F2C36F',
-      onAction: '#432B0C',
       border: '#9A5E13',
       surface: '#FFF8EC',
       tint: '#FFF0D6',
     },
     coral: {
       primary: '#A64643',
-      action: '#F0A09A',
-      onAction: '#4A201F',
       border: '#C26762',
       surface: '#FFF1EF',
       tint: '#FFE3E0',
     },
     teal: {
       primary: '#28766E',
-      action: '#8ACCC3',
-      onAction: '#143C38',
       border: '#4C9B91',
       surface: '#EAF8F6',
       tint: '#D9F0ED',
     },
     red: {
       primary: '#C3121C',
-      action: '#E11D2A',
-      onAction: '#FFFFFF',
       border: '#D11A26',
       surface: '#FFF1F1',
       tint: '#FFE1E2',
@@ -5013,11 +5022,12 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
             return [property, value];
           }
           const color = value.toUpperCase();
+          // Accent buttons in light: the accent's deep tone with a white label (it reads 4.5:1 on white).
           if (ACTION_FILLS.has(styleName) && property === 'backgroundColor') {
-            return [property, accent.action];
+            return [property, accent.primary];
           }
           if (ACTION_LABELS.has(styleName) && property === 'color') {
-            return [property, accent.onAction];
+            return [property, '#FFFFFF'];
           }
           if (
             styleName === 'libraryTopBarSort' &&

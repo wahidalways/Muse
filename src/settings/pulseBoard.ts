@@ -43,14 +43,14 @@ export const GROUPS: { id: WidgetGroup; title: string | null }[] = [
  */
 export const WIDGETS: { id: WidgetId; name: string; group: WidgetGroup; note?: string; sizes: WidgetSize[] }[] = [
   { id: 'recap', name: 'Your week in music', group: 'music', note: "Arrives on your week's start day", sizes: ['wide'] },
-  { id: 'mixes', name: 'Mixes for you', group: 'music', sizes: ['wide'] },
   { id: 'jump', name: 'Jump back in', group: 'music', sizes: ['wide'] },
+  { id: 'mixes', name: 'Mixes for you', group: 'music', sizes: ['wide'] },
   { id: 'week', name: 'This week', group: 'today', sizes: ['wide'] },
   { id: 'goal', name: 'Daily goal', group: 'today', sizes: ['square'] },
   { id: 'streak', name: 'Streak', group: 'today', sizes: ['square'] },
   { id: 'repeat', name: 'On repeat', group: 'month', sizes: ['wide', 'square'] },
-  { id: 'artist', name: 'Top artist', group: 'month', sizes: ['square', 'wide'] },
-  { id: 'album', name: 'Top album', group: 'month', sizes: ['square'] },
+  { id: 'artist', name: 'Top artists', group: 'month', sizes: ['square', 'wide'] },
+  { id: 'album', name: 'Top albums', group: 'month', sizes: ['square'] },
   { id: 'hour', name: 'Peak hour', group: 'month', sizes: ['wide', 'square'] },
   { id: 'session', name: 'Longest session', group: 'month', sizes: ['square'] },
   { id: 'genre', name: 'Genre mix', group: 'month', sizes: ['square', 'wide'] },
@@ -58,7 +58,7 @@ export const WIDGETS: { id: WidgetId; name: string; group: WidgetGroup; note?: s
 ];
 
 /** Bumps when the default layout changes; a board saved before it moves to the new one once. */
-export const LAYOUT = 2;
+export const LAYOUT = 3;
 
 export function groupOf(id: WidgetId): WidgetGroup {
   return WIDGETS.find((widget) => widget.id === id)?.group ?? 'month';
@@ -82,8 +82,11 @@ export type PulseSettings = {
   goalCelebrated: string | null;
 };
 
+/** Off on a new install, still in Customize, so Home starts about two screens long. Saved boards keep their own choices. */
+const OFF_BY_DEFAULT: WidgetId[] = ['hour', 'session', 'genre', 'explore'];
+
 export const DEFAULT_PULSE: PulseSettings = {
-  board: WIDGETS.map((widget) => ({ id: widget.id, on: true, size: widget.sizes[0] })),
+  board: WIDGETS.map((widget) => ({ id: widget.id, on: !OFF_BY_DEFAULT.includes(widget.id), size: widget.sizes[0] })),
   layout: LAYOUT,
   weekStart: 6,
   recapSeen: null,
@@ -97,6 +100,8 @@ const WEEK_STARTS: WeekStart[] = [6, 0, 1];
  * Keeps saved widgets that still exist, with a size they allow. Widgets added
  * in a later version slot in at their default place. A board saved against an
  * older layout takes the new order and sizes once, keeping what was turned off.
+ * Layout 3 only moved Jump back in above Mixes, so a layout 2 board makes that
+ * one move and keeps everything else.
  */
 export function parsePulse(value: unknown): PulseSettings | null {
   if (typeof value !== 'object' || value === null) {
@@ -104,7 +109,7 @@ export function parsePulse(value: unknown): PulseSettings | null {
   }
   const saved = value as { board?: unknown; layout?: unknown; weekStart?: unknown; recapSeen?: unknown; recapOpen?: unknown; goalCelebrated?: unknown };
   const board: BoardItem[] = [];
-  if (Array.isArray(saved.board) && saved.layout !== LAYOUT) {
+  if (Array.isArray(saved.board) && saved.layout !== LAYOUT && saved.layout !== 2) {
     const off = new Set(saved.board.filter((entry) => entry?.on === false).map((entry) => entry.id));
     board.push(...DEFAULT_PULSE.board.map((item) => ({ ...item, on: !off.has(item.id) })));
   } else if (Array.isArray(saved.board)) {
@@ -124,6 +129,13 @@ export function parsePulse(value: unknown): PulseSettings | null {
       board.splice(Math.min(index, board.length), 0, { ...item });
     }
   });
+  if (saved.layout === 2) {
+    const jump = board.findIndex((item) => item.id === 'jump');
+    const mixes = board.findIndex((item) => item.id === 'mixes');
+    if (jump > mixes && mixes >= 0) {
+      board.splice(mixes, 0, ...board.splice(jump, 1));
+    }
+  }
   return {
     board,
     layout: LAYOUT,

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
 import type { ListeningEvent } from '../types';
 import {
   LISTENING_HISTORY_FILE_NAME,
@@ -97,6 +98,11 @@ export function saveListeningHistory(history: ListeningEvent[]): Promise<void> {
   }
   const text = JSON.stringify(history);
   const save = saveQueue.then(async () => {
+    // shortcut: web has no file system, so the web preview keeps plays in AsyncStorage (browser storage, ~5 MB); fine for demo songs.
+    if (Platform.OS === 'web') {
+      await AsyncStorage.setItem(LISTENING_HISTORY_KEY, text);
+      return;
+    }
     await writeHistoryFile(text);
     if (!hasRemovedLegacyCopy) {
       await AsyncStorage.removeItem(LISTENING_HISTORY_KEY);

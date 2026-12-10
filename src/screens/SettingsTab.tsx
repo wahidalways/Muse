@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ActivityIndicator, BackHandler, Linking, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -93,6 +93,9 @@ import {
   removeMusicFolder,
   useAllFilesAccess,
 } from '../../modules/muse-audio-metadata/files';
+
+/** Expo Go and the web preview run on demo songs, so they also get the preview rows. */
+const IS_PREVIEW = isRunningInExpoGo() || Platform.OS === 'web';
 
 /** The pages under the main Settings list. `search` finds a setting on any of them. */
 export type SettingsPage = 'look' | 'player' | 'sound' | 'library' | 'listening' | 'app' | 'about' | 'search';
@@ -404,17 +407,17 @@ function MainList({ onOpenPage, onPreviewOnboarding }: { onOpenPage: (page: Sett
           subtitle={waiting && isNewer(waiting, APP_VERSION) ? `Version ${shortVersion(APP_VERSION)} · Muse ${shortVersion(waiting)} is ready` : `Version ${shortVersion(APP_VERSION)}`}
           onPress={() => onOpenPage('about')}
         />
-        {isRunningInExpoGo() && (
+        {IS_PREVIEW && (
           <SettingsRow
             icon="sparkles"
             tint={TILE.teal}
             title="Preview update popup"
-            subtitle="Expo Go only: the popup people see, with a pretend download"
+            subtitle="Expo Go and web only: the popup people see, with a pretend download"
             onPress={() => setIsDemoOpen(true)}
           />
         )}
-        {isRunningInExpoGo() && <SettingsRow icon="gift" tint={TILE.teal} title="Preview What's new" subtitle="Expo Go only: the sheet after updating, with the new designs" onPress={() => setIsWhatsNewOpen(true)} />}
-        {isRunningInExpoGo() && <SettingsRow icon="rocket" tint={TILE.teal} title="Preview onboarding" subtitle="Expo Go only: setup from Welcome, as on a first run" onPress={onPreviewOnboarding} />}
+        {IS_PREVIEW && <SettingsRow icon="gift" tint={TILE.teal} title="Preview What's new" subtitle="Expo Go and web only: the sheet after updating, with the new designs" onPress={() => setIsWhatsNewOpen(true)} />}
+        {IS_PREVIEW && <SettingsRow icon="rocket" tint={TILE.teal} title="Preview onboarding" subtitle="Expo Go and web only: setup from Welcome, as on a first run" onPress={onPreviewOnboarding} />}
       </SettingsSection>
     </>
   );
@@ -711,7 +714,7 @@ function LookPage({
 }
 
 /** The player's background tones for the preview, the same way the full player picks them. */
-function usePreviewTint(track: MusicTrack, isSample: boolean): [string, string] | null {
+function usePreviewTint(track: MusicTrack, isSample: boolean): ReturnType<typeof tintTones> | null {
   const { coverBackground, artworkStyle, artSet } = usePreferences();
   const { theme } = useContext(ThemeContext);
   const museArt = isSample || artworkStyle === 'generated';
@@ -920,8 +923,8 @@ function PlayerPage({ accent }: Props) {
 function SoundPage({ accent, equalizerPreset, onOpenEqualizer }: Props) {
   const preferences = usePreferences();
   const switchColor = useSwitchColor(accent);
-  // Headphone events come from Muse's own native code, which Expo Go does not have.
-  const canResume = !isRunningInExpoGo();
+  // Headphone events come from Muse's own native code, which Expo Go and web do not have.
+  const canResume = !IS_PREVIEW;
   return (
     <>
       <SettingsSection large inset={16}>
@@ -1700,6 +1703,7 @@ function AboutPage({ accent }: Props) {
                 chip: String(styles.aboutPill.backgroundColor),
               }}
             />
+            <Text style={styles.aboutTagline}>© {new Date().getFullYear()} Muse</Text>
           </View>
         </View>
       </Find>
