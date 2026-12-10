@@ -24,7 +24,8 @@ export function useChartColors() {
   const styles = useAppStyles();
   return useMemo(
     () => ({
-      accent: String(styles.chartAccent.color),
+      // Bars, lines and cells are fills: the accent's fill colour (Muse Lime stays lime in light).
+      accent: String(styles.lnAccFill.backgroundColor),
       track: String(styles.chartTrack.backgroundColor),
       surface: String(styles.chartSurface.backgroundColor),
       grid: String(styles.chartGrid.borderColor),

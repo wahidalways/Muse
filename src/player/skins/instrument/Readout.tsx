@@ -39,9 +39,9 @@ export function Readout({
   const fields = audio ? readoutFields(audio) : null;
   const format = audio?.format ?? '';
   // A value the file should have but that is not read (yet, or at all) shows an unlit dash, so the cell never looks
-  // broken; bit depth on a lossy file stays blank and unlit, as it does not exist there.
+  // broken. DSD has no bit depth worth printing (it is 1-bit), so there the cell stays blank.
   const rate = fields?.rate?.value ?? NO_READING;
-  const bit = fields?.bit ?? (audio?.quality ? NO_READING : '');
+  const bit = fields?.bit?.value ?? (fields?.rate?.unit === 'DSD' ? '' : NO_READING);
   // Dimmed by colour: Roll animates the text's own opacity, which would override an opacity here.
   const reading = (value: string) => [numStyle(value), value === NO_READING && { color: `${kit.p.wellMuted}99` }];
   const label = [
@@ -88,9 +88,7 @@ export function Readout({
           </View>
           <View style={cell(2)}>
             <Roll text={bit} height={22} delay={180} animate={animate} style={reading(bit)} />
-            <Text maxFontSizeMultiplier={1.15} style={[s.unit, !fields.bit && s.unitOff]}>
-              bit
-            </Text>
+            <Roll text={fields.depthUnit} height={12} delay={180} animate={animate} style={[s.unit, !fields.bit && s.unitOff]} />
           </View>
         </>
       )}

@@ -79,6 +79,8 @@ type BoardProps = {
   queueSource: string | null;
   onPlayTrack: (track: MusicTrack) => void;
   onOpenPlayer: () => void;
+  /** Opens a song in the full player, starting it if it is not the one playing. */
+  onOpenTrack: (track: MusicTrack) => void;
   onTogglePlayback: () => void;
   onOpenDetail: (request: DetailRequest) => void;
   onCustomize: () => void;
@@ -1051,10 +1053,28 @@ function Cover({ track, size, radius }: { track: MusicTrack | undefined; size: n
 }
 
 /** A line under a block's #1: rank, title (and with a cover, the artist), and plays. */
-function RankRow({ rank, title, artist, track, count, ruled }: { rank: number; title: string; artist?: string; track?: MusicTrack; count: number; ruled: boolean }) {
+function RankRow({
+  rank,
+  title,
+  artist,
+  track,
+  count,
+  ruled,
+  onPress,
+}: {
+  rank: number;
+  title: string;
+  artist?: string;
+  track?: MusicTrack;
+  count: number;
+  ruled: boolean;
+  /** A song row opens its song in the player. */
+  onPress?: () => void;
+}) {
   const styles = useAppStyles();
-  return (
-    <View style={[styles.lnRankRow, !artist && styles.lnRankRowTight, ruled && styles.lnRankRowRule]}>
+  const rowStyle = [styles.lnRankRow, !artist && styles.lnRankRowTight, ruled && styles.lnRankRowRule];
+  const content = (
+    <>
       <Text style={styles.lnRank}>{rank}</Text>
       {artist !== undefined && <Cover track={track} size={40} radius={6} />}
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -1068,7 +1088,22 @@ function RankRow({ rank, title, artist, track, count, ruled }: { rank: number; t
         )}
       </View>
       <Text style={styles.lnMeta}>{count}</Text>
-    </View>
+    </>
+  );
+  return onPress ? (
+    <PressableScale
+      // Web: the tile is already a <button> and HTML can't nest one; Android keeps the role.
+      accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
+      accessibilityLabel={`${rank}, ${title}, ${count} plays`}
+      accessibilityHint="Opens it in the player"
+      onPress={onPress}
+      unstable_pressDelay={PRESS_DELAY}
+      style={rowStyle}
+    >
+      {content}
+    </PressableScale>
+  ) : (
+    <View style={rowStyle}>{content}</View>
   );
 }
 
@@ -1225,7 +1260,7 @@ function useHourNow(): number {
  * On repeat: the cover as a sleeve with the record peeking out. The record
  * turns only while that song plays and Home is on screen, and stops where it is.
  */
-function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onPlayTrack, onTogglePlayback }: BoardProps & { wide: boolean }) {
+function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onPlayTrack, onOpenTrack, onTogglePlayback }: BoardProps & { wide: boolean }) {
   const styles = useAppStyles();
   const lite = useLite();
   const top = data.month.topTracks[0];
@@ -1267,24 +1302,38 @@ function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onP
   return (
     <>
       <Label>On repeat</Label>
-      <View style={wide ? styles.lnRepeat : [styles.lnRepeat, styles.lnRepeatSquare]}>
+      {/* The song opens in the full player (started first if another plays); Play/Pause beside it never does. */}
+      <PressableScale
+        // Web: the tile is already a <button> and HTML can't nest one; Android keeps the role.
+        accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
+        accessibilityLabel={`${top.title}, ${top.artist || 'Unknown artist'}, ${top.plays} plays`}
+        accessibilityHint="Opens it in the player"
+        disabled={!track.uri}
+        onPress={() => onOpenTrack(track)}
+        unstable_pressDelay={PRESS_DELAY}
+        style={wide ? styles.lnRepeat : [styles.lnRepeat, styles.lnRepeatSquare]}
+      >
         {/* The lighter Home's record stays still. */}
         <Record track={track} size={wide ? 124 : 96} spinning={playingThis && active && !lite} />
         {text}
-      </View>
+      </PressableScale>
       {next.length > 0 && (
         <View style={styles.lnRanks}>
-          {next.map((song, index) => (
-            <RankRow
-              key={song.id}
-              rank={index + 2}
-              title={song.title}
-              artist={covers ? song.artist || 'Unknown artist' : undefined}
-              track={tracksById.get(song.id)}
-              count={song.plays}
-              ruled={index > 0}
-            />
-          ))}
+          {next.map((song, index) => {
+            const rowTrack = tracksById.get(song.id);
+            return (
+              <RankRow
+                key={song.id}
+                rank={index + 2}
+                title={song.title}
+                artist={covers ? song.artist || 'Unknown artist' : undefined}
+                track={rowTrack}
+                count={song.plays}
+                ruled={index > 0}
+                onPress={rowTrack?.uri ? () => onOpenTrack(rowTrack) : undefined}
+              />
+            );
+          })}
         </View>
       )}
     </>

@@ -25,6 +25,7 @@ import { useSecondsLeft } from '../../useSecondsLeft';
 import { VOLUME_ROOM, VolumeSlider, canShowVolumeSlider } from '../../VolumeSlider';
 import { BarSlot, noop } from '../BarSlot';
 import { PaneLookProvider } from '../PaneLook';
+import { useAccentFill } from '../../../theme/styles';
 import type { PlayerBodyProps } from '../types';
 import { LensIcon, type LensIconName } from './LensIcon';
 import { LensSeek } from './LensSeek';
@@ -116,7 +117,8 @@ export function LensBody({
   thumbStyle,
   pane,
 }: PlayerBodyProps) {
-  const c = useMemo(() => lensColors(theme, accent), [theme, accent]);
+  const fill = useAccentFill();
+  const c = useMemo(() => lensColors(theme, accent, fill), [theme, accent, fill]);
   const volumeTone = useMemo(() => lensVolumeTone(c), [c]);
   // Memoized: a new look would re-render every lyric line and queue row.
   const look = useMemo(() => lensPaneLook(c), [c]);

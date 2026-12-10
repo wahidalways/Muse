@@ -10,6 +10,7 @@ import { AudioSeal } from '../../DetailsMarks';
 import { PREVIEW_AT } from '../../playerFrame';
 import { StillSlider } from '../../progress';
 import { STILL_VOLUME, VOLUME_ROOM, VolumeSlider, canShowVolumeSlider } from '../../VolumeSlider';
+import { useAccentFill } from '../../../theme/styles';
 import type { SkinModule } from '../types';
 import { ART_RADIUS, Bar, Header, LensBody, Transport, b, deckGap, glassFill, lensArt } from './Body';
 import { StillSeek, useStillBars } from './LensSeek';
@@ -42,7 +43,7 @@ function LensPreview({
   seekBar: SeekBar;
   volume: VolumeBar | null;
 }) {
-  const c = lensColors(theme, accent);
+  const c = lensColors(theme, accent, useAccentFill());
   const bars = useStillBars(track);
   const art = lensArt(width - 48, Math.round(Math.max(160, Math.min(width - 48, 520, height - 470 - (canShowVolumeSlider() ? VOLUME_ROOM : 0)))));
   // As in the player: the cover area's room beyond the cover opens the deck's gaps.

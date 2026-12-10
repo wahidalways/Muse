@@ -339,13 +339,13 @@ export function PlaybackGlyph({
 }
 
 /**
- * The play button in the accent, in the shade the player shows it (seek bar, lit controls): deep in light
- * mode under a white glyph, bright in dark mode under the accent's own deep shade. Every accent's glyph
- * reads at 5:1 or more in both modes.
+ * The play button in the accent, as its other fills show it: in light mode the accent's fill (Muse Lime's own
+ * lime, a mid accent's deep tone) under its label colour, in dark mode bright under the accent's own deep shade.
+ * Every accent's glyph reads at 4.5:1 or more in both modes.
  */
 function accentPlay(theme: Theme, accent: Accent): { background: string; glyph: string } {
   const option = accentOption(accent);
-  return theme === 'light' ? { background: option.lightText, glyph: '#FFFFFF' } : { background: option.darkText, glyph: option.darkSurface };
+  return theme === 'light' ? { background: option.lightFill, glyph: option.onLightFill } : { background: option.darkText, glyph: option.darkSurface };
 }
 
 /**

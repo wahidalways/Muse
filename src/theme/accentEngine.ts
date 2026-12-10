@@ -98,7 +98,8 @@ export const DARK_SURFACES = ['#0B0B0C', '#1C1C1E', '#2C2C2E'];
 
 /** The same roles as the hand-tuned accents in styles.ts and theme.ts. */
 export type AccentTones = {
-  light: { primary: string; border: string; surface: string; tint: string };
+  /** action / onAction: accent fills (buttons, bars, dials, sliders) and what sits on them. */
+  light: { primary: string; border: string; surface: string; tint: string; action: string; onAction: string };
   dark: { primary: string; action: string; onAction: string; muted: string; surface: string };
   /** Selected surfaces (theme.ts's lightSurface and darkSurface). */
   lightSurface: string;
@@ -108,6 +109,8 @@ export type AccentTones = {
 };
 
 const built = new Map<string, AccentTones>();
+/** OKLCH lightness from which a colour counts as pale (Muse Lime is 0.82; Ocean, Violet, Red and the other presets 0.58 to 0.68). */
+const PALE = 0.75;
 
 export function accentTones(seed: string): AccentTones {
   const key = seed.toUpperCase();
@@ -117,15 +120,22 @@ export function accentTones(seed: string): AccentTones {
   const C = C0 < 0.02 ? 0 : clamp(C0, 0.045, 0.2);
   const mono = C === 0;
 
-  // Light: text deep enough for 4.6:1 on the page, cards and the accent's own tints; buttons use that deep tone with white text.
+  // Light: text deep enough for 4.6:1 on the page, cards and the accent's own tints.
   const lightSurface = oklch(0.955, Math.min(C * 0.32, 0.04), h);
   const lightTint = oklch(0.945, Math.min(C * 0.3, 0.04), h);
   const lightPrimary = mono ? '#26302A' : reach(h, C, Math.min(L0, 0.64), -1, 4.6, [...LIGHT_SURFACES, lightSurface, lightTint]);
+  const fill = oklch(clamp(L0, 0.58, 0.8), C, h);
+  // Fills: a pale colour (Muse Lime, a pastel) deepened for text no longer looks like itself, so its fills keep the
+  // colour picked under a dark label; a mid or deep colour's text tone still looks like it, under white.
+  const ownFill = !mono && L0 >= PALE;
+  const deepInk = oklch(0.24, Math.min(C, 0.07), h);
   const light = {
     primary: lightPrimary,
-    border: oklch(Math.min(hexToOklch(lightPrimary).L + 0.06, 0.8), C, h),
+    border: ownFill ? fill : oklch(Math.min(hexToOklch(lightPrimary).L + 0.06, 0.8), C, h),
     surface: oklch(0.975, Math.min(C * 0.16, 0.02), h),
     tint: lightTint,
+    action: ownFill ? fill : lightPrimary,
+    onAction: !ownFill ? '#FFFFFF' : contrast(deepInk, fill) >= 4.6 ? deepInk : '#000000',
   };
 
   // Dark: a light pastel (only very vivid seeds keep their depth), 4.6:1 on every surface and 7:1 on the page.
@@ -143,7 +153,6 @@ export function accentTones(seed: string): AccentTones {
     surface: darkSurface,
   };
 
-  const fill = oklch(clamp(L0, 0.58, 0.8), C, h);
   const tones = { light, dark, lightSurface, darkSurface, fill };
   if (built.size >= 32) built.clear(); // a few strings each; the cap only stops a long session of picks from growing it
   built.set(key, tones);

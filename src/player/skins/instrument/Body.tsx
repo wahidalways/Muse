@@ -52,6 +52,7 @@ export function InstrumentBody({
   upNextCount,
   theme,
   accent,
+  coverColor,
   showVolume,
   isOpen,
   reduceMotion,
@@ -86,6 +87,8 @@ export function InstrumentBody({
   pane,
 }: PlayerBodyProps) {
   const kit = useKit(theme, accent);
+  // Long titles fade into the panel at their edges; over the cover wash a flat panel colour would show as patches.
+  const titleFade = coverColor ? undefined : kit.p.face;
   const { s, p } = kit;
   const seekBar = useSeekBar('instrument');
   const volumeBar = useVolumeBar('instrument');
@@ -169,7 +172,7 @@ export function InstrumentBody({
               <SongStage motion={swipe.motion} songKey={track.id} look="rise" style={s.titles}>
                 <View style={s.titleLine}>
                   <View style={s.titleBox}>
-                    <MarqueeText text={track.title} style={s.title} paused={titleResting} fadeColor={p.face} />
+                    <MarqueeText text={track.title} style={s.title} paused={titleResting} fadeColor={titleFade} />
                   </View>
                   <View style={s.heart}>
                     <FavoriteButton trackId={track.id} title={track.title} size={22} />
@@ -226,6 +229,7 @@ export function InstrumentBody({
                     isPlaying={isPlaying}
                     live={isOpen && isCover}
                     animate={isOpen && isCover && !reduceMotion}
+                    fades={!coverColor}
                     onSeek={onSeek}
                   />
                 ) : seekBar === 'wave' ? (
@@ -235,13 +239,13 @@ export function InstrumentBody({
                     variant="full"
                     animate={isOpen && isCover}
                     look="wave"
-                    tint={{ active: p.lit, inactive: p.rule, time: p.muted }}
+                    tint={{ active: p.litFill, inactive: p.rule, time: p.muted }}
                     timeStyle={s.time}
                   />
                 ) : (
                   <LensSeek
                     track={track}
-                    c={{ ...lensColors(theme, p.lit), text: p.ink, waveOff: p.faint, muted: p.muted, lens: p.key }}
+                    c={{ ...lensColors(theme, p.lit, p.litFill), text: p.ink, waveOff: p.faint, muted: p.muted, lens: p.key }}
                     live={isOpen && isCover}
                     decorate={isOpen && isCover && !reduceMotion}
                     onSeek={onSeek}
@@ -291,7 +295,7 @@ export function InstrumentBody({
                 <AlbumArtwork track={track} size={THUMB} radius={thumbRadius} />
               </Animated.View>
               <View style={s.topCopy}>
-                <MarqueeText text={track.title} style={s.topTitle} paused={!isOpen || !isPlaying || isCover} fadeColor={p.face} />
+                <MarqueeText text={track.title} style={s.topTitle} paused={!isOpen || !isPlaying || isCover} fadeColor={titleFade} />
                 <Text numberOfLines={1} style={s.topArtist}>
                   {track.artist ?? 'Unknown artist'}
                 </Text>
@@ -429,7 +433,7 @@ function FnKey({
     >
       {!first && <View style={s.fkRule} />}
       <View style={[s.fkLegend, dim && s.dim]}>
-        <Lamp kit={kit} style={lit && { backgroundColor: p.lit }} />
+        <Lamp kit={kit} style={lit && { backgroundColor: p.litFill }} />
         <Text maxFontSizeMultiplier={1.2} style={s.fkLegendText}>
           {legend}
         </Text>

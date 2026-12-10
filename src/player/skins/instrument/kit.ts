@@ -72,15 +72,17 @@ const LIGHT: typeof DARK = {
 };
 
 export type Palette = typeof DARK & {
-  /** The accent: it only ever means "lit / switched on". */
+  /** The accent: it only ever means "lit / switched on". Words in it. */
   lit: string;
+  /** The same, as a fill (lamps, the fader's level, the pointer): in light mode Muse Lime's own lime. */
+  litFill: string;
   /** The accent's bright shade, for lamps inside the always-dark wells. */
   litWell: string;
 };
 
-function makeKit(theme: Theme, accent: string, litWell: string, play: { background: string; glyph: string }) {
+function makeKit(theme: Theme, accent: string, litFill: string, litWell: string, play: { background: string; glyph: string }) {
   // The play key follows Settings › Player › Play button (accent or neutral), as in every skin.
-  const p: Palette = { ...(theme === 'light' ? LIGHT : DARK), lit: accent, litWell, playKey: play.background, playGlyph: play.glyph };
+  const p: Palette = { ...(theme === 'light' ? LIGHT : DARK), lit: accent, litFill, litWell, playKey: play.background, playGlyph: play.glyph };
   const keyShadow = `inset 0px 1px 0px ${p.keyHi}, 0px 1px 0px ${p.keyLo}, 0px 2px 4px -1px ${p.keyLo}`;
   // Recessed edges as two sharp inset lines: a blurred inset shadow is re-blurred on the CPU on every frame the player draws.
   const wellShadow = `inset 0px 1px 0px rgba(0, 0, 0, 0.55), inset 0px 2px 0px rgba(0, 0, 0, 0.22), 0px 1px 0px ${p.edge}`;
@@ -169,7 +171,7 @@ function makeKit(theme: Theme, accent: string, litWell: string, play: { backgrou
     skipKey: { flex: 1 },
     bigPlayKey: { flex: 1.6 },
     keyLamp: { position: 'absolute', top: 8, right: 8, width: 5, height: 5, borderRadius: 2.5, backgroundColor: p.faint },
-    keyLampOn: { backgroundColor: p.lit },
+    keyLampOn: { backgroundColor: p.litFill },
     keyOne: { position: 'absolute', right: 8, bottom: 6, fontFamily: FONT.mono, fontSize: 9, lineHeight: 11, color: p.lit },
     // Volume (Lamps): a lamp ladder in a well, lit in the accent. 40 tall with its margin (VOLUME_ROOM).
     volume: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 30, marginTop: 10 },
@@ -177,8 +179,8 @@ function makeKit(theme: Theme, accent: string, litWell: string, play: { backgrou
     // Dark: smoked glass like the readouts. Light: a shallow dip like the fader's slot, see-through so it sits on any skin's page.
     volumeWell: { paddingHorizontal: 12, borderRadius: 8, ...(theme === 'light' ? { backgroundColor: 'rgba(28, 34, 38, 0.07)', boxShadow: `inset 0px 1px 0px rgba(0, 0, 0, 0.14), 0px 1px 0px ${p.edge}` } : { backgroundColor: p.well, boxShadow: wellShadow }) },
     ladderLamp: { borderRadius: 1.5, backgroundColor: theme === 'light' ? 'rgba(28, 34, 38, 0.14)' : p.wellKey },
-    // In the dark well the accent's bright shade; on the light one its deep shade, as text in the accent is.
-    ladderLampLit: { backgroundColor: theme === 'light' ? p.lit : p.litWell },
+    // In the dark well the accent's bright shade; on the light one its fill, as the app's other lit fills.
+    ladderLampLit: { backgroundColor: theme === 'light' ? p.litFill : p.litWell },
     ladderUnit: { fontFamily: FONT.legend, fontSize: 10, lineHeight: 12, color: theme === 'light' ? p.muted : p.wellMuted },
     ladderNum: { fontFamily: FONT.mono, fontSize: 12, lineHeight: 14, color: theme === 'light' ? p.ink : p.wellInk },
     // Wide enough for "VOL 100", so the lamps keep their width as the number changes.
@@ -189,12 +191,12 @@ function makeKit(theme: Theme, accent: string, litWell: string, play: { backgrou
     // a tick every 10% and the number in a small well like the readouts'.
     // The fader's colours (its shape is volumeControl's FaderRail).
     faderSlot: { backgroundColor: p.tray, boxShadow: `inset 0px 1px 0px rgba(0, 0, 0, 0.38), inset 0px 2px 0px rgba(0, 0, 0, 0.14), 0px 1px 0px ${p.edge}` },
-    faderLevel: { backgroundColor: p.lit },
+    faderLevel: { backgroundColor: p.litFill },
     faderTick: { backgroundColor: p.faint },
     faderTickLong: { backgroundColor: p.muted },
     faderCap: { backgroundColor: p.key, boxShadow: keyShadow },
     faderIndex: { backgroundColor: p.ink },
-    faderIndexLit: { backgroundColor: p.lit },
+    faderIndexLit: { backgroundColor: p.litFill },
     // The legend and the number take the same width either side, so the slot sits centred under the keys.
     faderSide: { width: 44 },
     faderCell: { width: 44, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: p.well, boxShadow: wellShadow },
@@ -286,6 +288,7 @@ export function useKit(theme: Theme, accent: string): Kit {
   // Inside the dark wells, the accent's bright (dark-theme) shade stays readable in both themes.
   const { accent: accentId } = useContext(ThemeContext);
   const litWell = accentOption(accentId).darkText;
+  const litFill = theme === 'light' ? accentOption(accentId).lightFill : accent;
   const { background, glyph } = usePlayerPlayButton();
-  return useMemo(() => makeKit(theme, accent, litWell, { background, glyph }), [accent, background, glyph, litWell, theme]);
+  return useMemo(() => makeKit(theme, accent, litFill, litWell, { background, glyph }), [accent, background, glyph, litFill, litWell, theme]);
 }
