@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PixelRatio, Pressable, StyleSheet, Text, useWindowDimensions, View, type TextStyle } from 'react-native';
+import { PixelRatio, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type TextStyle } from 'react-native';
 // The gesture library's ScrollView claims sideways drags before the tab swipe.
 import { ScrollView } from 'react-native-gesture-handler';
 import Animated, {
@@ -17,7 +17,7 @@ import Animated, {
 import Svg, { Circle, Path } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ListeningEvent, MusicTrack } from '../../types';
-import { peakIndex, type ListeningStats, type getWeek } from '../../history/stats';
+import { busiestHours, peakIndex, type ListeningStats, type getWeek } from '../../history/stats';
 import type { Mix } from '../../history/mixes';
 import { groupBoard, packRows, WIDGETS, type BoardItem, type WidgetId } from '../../settings/pulseBoard';
 import { AlbumArtwork } from '../../components/AlbumArtwork';
@@ -43,8 +43,6 @@ const MUSE_BARS = [15, 26, 40, 24];
 const RISE = 12;
 /** Big figures stop growing with the phone's text size here, so they never break their cell. */
 const FIG_SCALE = 1.15;
-/** Below this cell width a square's figure steps down a size. */
-const ROOMY = 160;
 /** The goal dial's ticks. */
 const TICKS = 27;
 
@@ -52,8 +50,6 @@ export type PulseData = {
   week: ReturnType<typeof getWeek>;
   /** The last 30 days. */
   month: ListeningStats;
-  /** One song per album of the top artist, for its covers. */
-  artistAlbums: MusicTrack[];
   goalSeconds: number;
   todaySeconds: number;
   /** `last7`: which of the last seven days had a play, today last. */
@@ -83,6 +79,7 @@ type BoardProps = {
   queueSource: string | null;
   onPlayTrack: (track: MusicTrack) => void;
   onOpenPlayer: () => void;
+  onTogglePlayback: () => void;
   onOpenDetail: (request: DetailRequest) => void;
   onCustomize: () => void;
   /** Last week's recap; null when there were no plays. */
@@ -129,7 +126,8 @@ export const PulseBoard = memo(function PulseBoard(props: BoardProps) {
       repeat: Boolean(data.month.topTracks[0] && tracksById.get(data.month.topTracks[0].id)),
       album: data.month.topAlbums.length > 0,
       session: data.month.sessions.count > 0,
-      genre: data.month.topGenres.length > 0,
+      // Plays with no genre tags still show the card, with a line that says so.
+      genre: data.month.plays > 0,
       explore: data.coverage.total > 0,
     };
     // Today is this week's last day so far: the week was read at the same moment as the rest.
@@ -270,15 +268,9 @@ const Widget = memo(function Widget({ item, side, ...props }: WidgetProps) {
       {children}
     </Tile>
   );
-  // A square's figure steps down a size in a narrow cell.
-  const roomy = wide || side >= ROOMY;
   switch (item.id) {
     case 'recap':
-      return (
-        <Tile label={`Your week in music, ${props.recap?.range}. Plays your week as a story`} onPress={props.onOpenRecap} onLongPress={props.onCustomize}>
-          <RecapCard room={room} {...props} />
-        </Tile>
-      );
+      return <RecapCard room={room} {...props} />;
     case 'mixes':
       return <Mixes {...props} />;
     case 'jump':
@@ -296,30 +288,33 @@ const Widget = memo(function Widget({ item, side, ...props }: WidgetProps) {
       );
     }
     case 'streak':
-      return tile('streak', <Streak room={room} {...props} />, `${data.streak.current} days in a row, best ${data.streak.best}`);
+      return tile('streak', <Streak {...props} />, `${data.streak.current} days in a row, best ${data.streak.best}`);
     case 'artist': {
-      const artist = data.month.topArtists[0];
-      return tile('artist', <TopArtist wide={wide} {...props} />, `${artist.name}, ${artist.plays} plays`);
+      const shown = data.month.topArtists.slice(0, wide ? 4 : 3);
+      return tile('artist', <TopArtists wide={wide} room={room} {...props} />, shown.map((artist) => `${artist.name}, ${artist.plays} plays`).join('; '));
     }
-    case 'hour':
-      return tile('hour', <PeakHour wide={wide} roomy={roomy} {...props} />, formatHour(peakIndex(data.month.hours)));
-    case 'repeat': {
-      const top = data.month.topTracks[0];
-      return tile('repeat', <OnRepeat wide={wide} {...props} />, `${top.title}, ${top.plays} plays`);
+    case 'hour': {
+      const busy = busiestHours(data.month.hours, BUSY_SPAN);
+      return tile('hour', <PeakHour wide={wide} {...props} />, `${formatHour(peakIndex(data.month.hours))}. ${busy.share}% of your time is ${hourSpan(busy.start)}`);
     }
-    case 'album': {
-      const album = data.month.topAlbums[0];
-      return tile('album', <TopAlbum {...props} />, `${album.name}, ${album.plays} plays`);
+    case 'repeat':
+      return tile('repeat', <OnRepeat wide={wide} {...props} />, data.month.topTracks.slice(0, 3).map((song) => `${song.title}, ${song.plays} plays`).join('; '));
+    case 'album':
+      return tile('album', <TopAlbums room={room} {...props} />, data.month.topAlbums.slice(0, 3).map((album) => `${album.name}, ${album.plays} plays`).join('; '));
+    case 'session': {
+      const { longestSeconds, averageSeconds } = data.month.sessions;
+      return tile('session', <Session {...props} />, `${formatListeningTime(longestSeconds)}, your longest listen. Your average is ${formatListeningTime(averageSeconds)}`);
     }
-    case 'session':
-      return tile('session', <Session roomy={roomy} room={room} {...props} />, `${formatListeningTime(data.month.sessions.longestSeconds)}, your longest listen`);
-    case 'genre': {
-      const genre = data.month.topGenres[0];
-      return tile('genre', <Genre wide={wide} room={room} {...props} />, `${genre.name}, ${Math.round((genre.plays / data.month.genrePlays) * 100)}% of plays`);
-    }
+    case 'genre':
+      return tile('genre', <Genre wide={wide} {...props} />, genreShares(data.month).map((share) => `${share.name} ${share.percent}%`).join(', ') || NO_GENRE_TAGS);
     case 'explore': {
       const { played, total } = data.coverage;
-      return tile('explore', <Explorer wide={wide} room={room} {...props} />, `${Math.floor((played / total) * 100)}%, ${played} of ${total} songs heard`);
+      const fresh = data.month.firstListens;
+      return tile(
+        'explore',
+        <Explorer wide={wide} {...props} />,
+        `${Math.floor((played / total) * 100)}%, ${played} of ${total} songs heard${fresh > 0 ? `, ${fresh} new to you in 30 days` : ''}`,
+      );
     }
   }
 });
@@ -453,9 +448,15 @@ function weekCompare(total: number, previous: number) {
 }
 
 /** Your week in music: a slim ruled row (folded), or the open spread. */
-function RecapCard({ recap, recapNew, recapFolded, tracksById, onFoldRecap, room }: BoardProps & { room: number }) {
+function RecapCard({ recap, recapNew, recapFolded, tracksById, onFoldRecap, onOpenRecap, onCustomize, room }: BoardProps & { room: number }) {
   const styles = useAppStyles();
-  const { stats, short, days } = recap as Recap;
+  const { stats, short, days, range } = recap as Recap;
+  // Show/Hide sit beside the tile, not in it: web HTML forbids a button inside a button.
+  const tile = (children: ReactNode) => (
+    <Tile label={`Your week in music, ${range}. Plays your week as a story`} onPress={onOpenRecap} onLongPress={onCustomize}>
+      {children}
+    </Tile>
+  );
   const covers = stats.topTracks.map((item) => tracksById.get(item.id)).filter(Boolean).slice(0, 3) as MusicTrack[];
   const change = stats.previous && stats.previous.seconds > 0 ? percentChange(stats.seconds, stats.previous.seconds) : null;
   const playedDays = days.filter((day) => day.played).length;
@@ -470,13 +471,19 @@ function RecapCard({ recap, recapNew, recapFolded, tracksById, onFoldRecap, room
   if (recapFolded) {
     return (
       <View style={styles.lnRecapFold}>
-        <Fan covers={covers} size={40} spots={FAN3} box={styles.lnFan3} />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text style={styles.lnTitle}>Your week in music</Text>
-          <Text numberOfLines={1} style={styles.lnMeta}>
-            {newMark}
-            {short} · {formatListeningTime(stats.seconds)}
-          </Text>
+        <View style={{ flex: 1, minWidth: 0, alignSelf: 'stretch' }}>
+          {tile(
+            <View style={{ flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Fan covers={covers} size={40} spots={FAN3} box={styles.lnFan3} />
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text style={styles.lnTitle}>Your week in music</Text>
+                <Text numberOfLines={1} style={styles.lnMeta}>
+                  {newMark}
+                  {short} · {formatListeningTime(stats.seconds)}
+                </Text>
+              </View>
+            </View>,
+          )}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Show your week in music" onPress={() => onFoldRecap(false)} hitSlop={8} style={styles.lnPillButton}>
           <Text style={styles.lnPillButtonText}>Show</Text>
@@ -497,32 +504,36 @@ function RecapCard({ recap, recapNew, recapFolded, tracksById, onFoldRecap, room
           <Text style={styles.lnPillButtonText}>Hide</Text>
         </Pressable>
       </View>
-      <View style={styles.lnRecapMain}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.lnHead}>Your week in music</Text>
-          <View style={[styles.lnFigRow, { gap: 10, marginTop: 12 }]}>
-            {/* Beside the fan (104) and its gap (12). */}
-            <Fig text={formatListeningTime(stats.seconds)} style={fitFig(formatListeningTime(stats.seconds), room - 116, [styles.lnFigL, styles.lnFigM])} />
-            {change !== null && <Delta change={change} />}
-          </View>
-          <View style={styles.lnDots} accessible={false}>
-            {days.map((day, index) => (
-              <View key={index} style={styles.lnDotDay}>
-                <View style={[styles.lnDot, !day.played && styles.lnDotNone, day.metGoal && styles.lnInk]} />
-                <Text style={styles.lnMicro}>{letters[index]}</Text>
+      {tile(
+        <>
+          <View style={styles.lnRecapMain}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.lnHead}>Your week in music</Text>
+              <View style={[styles.lnFigRow, { gap: 10, marginTop: 12 }]}>
+                {/* Beside the fan (104) and its gap (12). */}
+                <Fig text={formatListeningTime(stats.seconds)} style={fitFig(formatListeningTime(stats.seconds), room - 116, [styles.lnFigL, styles.lnFigM])} />
+                {change !== null && <Delta change={change} />}
               </View>
-            ))}
+              <View style={styles.lnDots} accessible={false}>
+                {days.map((day, index) => (
+                  <View key={index} style={styles.lnDotDay}>
+                    <View style={[styles.lnDot, !day.played && styles.lnDotNone, day.metGoal && styles.lnInk]} />
+                    <Text style={styles.lnMicro}>{letters[index]}</Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={[styles.lnMeta, { marginTop: 12 }]}>
+                Played {playedDays} of 7 days{goalDays > 0 ? ` · goal on ${goalDays}` : ''}
+              </Text>
+            </View>
+            <Fan covers={covers} size={76} spots={FAN_BIG} box={styles.lnFanBig} />
           </View>
-          <Text style={[styles.lnMeta, { marginTop: 12 }]}>
-            Played {playedDays} of 7 days{goalDays > 0 ? ` · goal on ${goalDays}` : ''}
-          </Text>
-        </View>
-        <Fan covers={covers} size={76} spots={FAN_BIG} box={styles.lnFanBig} />
-      </View>
-      <View style={[styles.lnButtonAcc, { marginTop: 20 }]}>
-        <Ionicons accessible={false} name="play" size={18} color={String(styles.lnButtonAccText.color)} />
-        <Text style={styles.lnButtonAccText}>Play story</Text>
-      </View>
+          <View style={[styles.lnButtonAcc, { marginTop: 20 }]}>
+            <Ionicons accessible={false} name="play" size={18} color={String(styles.lnButtonAccText.color)} />
+            <Text style={styles.lnButtonAccText}>Play story</Text>
+          </View>
+        </>,
+      )}
     </View>
   );
 }
@@ -746,9 +757,11 @@ function shortRange(from: number, to: number): string {
  * bar beside the same day last week (grey, on the left). Days still ahead
  * show only last week's. Today's bar is the accent and grows while you listen.
  */
-function Week({ data, live, room }: BoardProps & { room: number }) {
+function Week({ board, data, live, room }: BoardProps & { room: number }) {
   const styles = useAppStyles();
-  const { week } = data;
+  const { week, goalSeconds } = data;
+  // The Daily goal dial already shows today's minutes until the goal is met, so the chart doesn't repeat them.
+  const dialShowsToday = goalSeconds > 0 && data.todaySeconds + live < goalSeconds && board.some((item) => item.id === 'goal' && item.on);
   const todayIndex = week.days.reduce((last, day, index) => (day.seconds !== null ? index : last), 0);
   const values = week.days.map((day, index) => (day.seconds === null ? null : day.seconds + (index === todayIndex ? live : 0)));
   const total = week.seconds + live;
@@ -758,7 +771,8 @@ function Week({ data, live, room }: BoardProps & { room: number }) {
   const compare = weekCompare(total, week.previousSeconds);
   return (
     <>
-      <Label right={shortRange(week.start, week.days[6].time)}>This week</Label>
+      {/* The section title already says "this week", so the card names its dates. */}
+      <Label>{shortRange(week.start, week.days[6].time)}</Label>
       <View style={{ marginTop: 12 }}>
         {/* Inside the plate's padding and border. */}
         <Fig text={formatListeningTime(total)} style={fitFig(formatListeningTime(total), room - 42, [styles.lnFigXL, styles.lnFigL])} />
@@ -779,7 +793,7 @@ function Week({ data, live, room }: BoardProps & { room: number }) {
               ) : day.previous === 0 ? (
                 <View style={[styles.lnWeekStub, isToday && styles.lnAccFill]} />
               ) : null}
-              {isToday && value !== null && <TodayValue ratio={Math.max(value, day.previous) / max} text={formatListeningTime(value)} />}
+              {isToday && value !== null && !dialShowsToday && <TodayValue ratio={Math.max(value, day.previous) / max} text={formatListeningTime(value)} />}
             </View>
           );
         })}
@@ -978,7 +992,7 @@ function Goal({ data, live, goalMoment }: BoardProps) {
 }
 
 /** The run in days, and a tally of the last seven: ink for a day played, the accent for today. */
-function Streak({ data, room }: BoardProps & { room: number }) {
+function Streak({ data }: BoardProps) {
   const styles = useAppStyles();
   const clock = useTileClock();
   const grow = useAnimatedStyle(() => ({ transform: [{ scaleY: clock ? part(clock.get(), 120, 600) : 1 }] }));
@@ -998,7 +1012,7 @@ function Streak({ data, room }: BoardProps & { room: number }) {
         Streak
       </Label>
       <View style={[styles.lnFigRow, { marginTop: 12 }]} accessible accessibilityLabel={`${current} days in a row`}>
-        <Fig text={String(current)} style={fitFig(String(current), room, [styles.lnFigXL, styles.lnFigL])} />
+        <Fig text={String(current)} style={styles.lnFigV} />
         <Text style={styles.lnUnit}>{current === 1 ? 'day' : 'days'}</Text>
       </View>
       <Animated.View style={[styles.lnTally, grow]} accessible={false}>
@@ -1023,44 +1037,105 @@ function Streak({ data, room }: BoardProps & { room: number }) {
   );
 }
 
-/** The artist by their albums, fanned; the name in the display size. */
-function TopArtist({ wide, data, tracksById }: BoardProps & { wide: boolean }) {
+/** The artist by their albums, fanned; the name at the value size (only This week and the goal are big). */
+const plays = (count: number) => `${count} ${count === 1 ? 'play' : 'plays'}`;
+
+/** A cover, or a blank of its size when the song is gone from the library. */
+function Cover({ track, size, radius }: { track: MusicTrack | undefined; size: number; radius: number }) {
   const styles = useAppStyles();
-  const artist = data.month.topArtists[0];
-  const fallback = tracksById.get(artist.trackId);
-  const covers = data.artistAlbums.length > 0 ? data.artistAlbums.slice(0, 2) : fallback ? [fallback] : [];
-  const albums = data.artistAlbums.length;
-  const meta = `${artist.plays} ${artist.plays === 1 ? 'play' : 'plays'}${albums > 0 ? ` · ${albums} ${albums === 1 ? 'album' : 'albums'}` : ''}`;
+  return track ? (
+    <AlbumArtwork track={track} size={size} radius={radius} />
+  ) : (
+    <View style={[styles.homeArtFallback, { width: size, height: size, borderRadius: radius }]} />
+  );
+}
+
+/** A line under a block's #1: rank, title (and with a cover, the artist), and plays. */
+function RankRow({ rank, title, artist, track, count, ruled }: { rank: number; title: string; artist?: string; track?: MusicTrack; count: number; ruled: boolean }) {
+  const styles = useAppStyles();
+  return (
+    <View style={[styles.lnRankRow, !artist && styles.lnRankRowTight, ruled && styles.lnRankRowRule]}>
+      <Text style={styles.lnRank}>{rank}</Text>
+      {artist !== undefined && <Cover track={track} size={40} radius={6} />}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={styles.lnRankTitle}>
+          {title}
+        </Text>
+        {artist !== undefined && (
+          <Text numberOfLines={1} style={styles.lnMeta}>
+            {artist}
+          </Text>
+        )}
+      </View>
+      <Text style={styles.lnMeta}>{count}</Text>
+    </View>
+  );
+}
+
+/** Where the square's stacked covers sit: #1 biggest and in front, all standing on one line. */
+const PODIUM = [
+  { size: 64, left: 0 },
+  { size: 52, left: 50 },
+  { size: 42, left: 90 },
+];
+
+/**
+ * Your top artists. Square: their covers stacked by rank, then a ranked list;
+ * wide: four across. An artist's picture is the cover of their most-played song.
+ */
+function TopArtists({ wide, room, data, tracksById }: BoardProps & { wide: boolean; room: number }) {
+  const styles = useAppStyles();
+  const lite = useLite();
   if (wide) {
+    const size = Math.floor((room - 3 * 12) / 4);
     return (
       <>
-        <Label>Top artist</Label>
-        <View style={styles.lnArtistRow}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={2} maxFontSizeMultiplier={FIG_SCALE} style={styles.lnName}>
-              {artist.name}
-            </Text>
-            <Text style={[styles.lnMeta, { marginTop: 8 }]}>{meta}</Text>
-          </View>
-          <Fan covers={covers} size={92} spots={[{ x: 0, y: 4, rotate: -7 }, { x: 56, y: 4, rotate: 5 }]} box={{ width: 150, height: 104 }} />
+        <Label>Top artists</Label>
+        <View style={styles.lnArtists}>
+          {data.month.topArtists.slice(0, 4).map((artist) => (
+            <View key={artist.name} style={{ width: size }}>
+              <Cover track={tracksById.get(artist.trackId)} size={size} radius={size / 2} />
+              <Text numberOfLines={1} style={[styles.lnRankTitle, { marginTop: 8 }]}>
+                {artist.name}
+              </Text>
+              <Text style={styles.lnMeta}>{plays(artist.plays)}</Text>
+            </View>
+          ))}
         </View>
       </>
     );
   }
+  const three = data.month.topArtists.slice(0, 3);
+  // The lighter Home draws only #1's cover.
+  const stacked = lite ? three.slice(0, 1) : three;
   return (
     <>
-      <Label>Top artist</Label>
-      <Text numberOfLines={2} maxFontSizeMultiplier={FIG_SCALE} style={styles.lnName}>
-        {artist.name}
-      </Text>
-      <Fan covers={covers} size={72} spots={[{ x: 0, y: 4, rotate: -7 }, { x: 46, y: 4, rotate: 5 }]} box={styles.lnFan2} />
-      <Text style={styles.lnMeta}>{meta}</Text>
+      <Label>Top artists</Label>
+      <View style={styles.lnPodium} accessible={false}>
+        {stacked.map((artist, index) => (
+          // A ring of the page's colour parts each cover from the one behind it.
+          <View key={artist.name} style={[styles.lnPodiumCover, { left: PODIUM[index].left, borderRadius: PODIUM[index].size / 2 + 2, zIndex: 3 - index }]}>
+            <Cover track={tracksById.get(artist.trackId)} size={PODIUM[index].size} radius={PODIUM[index].size / 2} />
+          </View>
+        ))}
+      </View>
+      <View style={styles.lnArtistList}>
+        {three.map((artist, index) => (
+          <View key={artist.name} style={styles.lnArtistLine}>
+            <Text style={styles.lnRank}>{index + 1}</Text>
+            <Text numberOfLines={1} style={[styles.lnListName, index === 0 && { fontWeight: '600' }, { flex: 1 }]}>
+              {artist.name}
+            </Text>
+            <Text style={styles.lnMeta}>{artist.plays}</Text>
+          </View>
+        ))}
+      </View>
     </>
   );
 }
 
 /** The hour you listen most, its bar in ink among the day's 24, and where now is. */
-function PeakHour({ wide, roomy, data }: BoardProps & { wide: boolean; roomy: boolean }) {
+function PeakHour({ wide, data }: BoardProps & { wide: boolean }) {
   const styles = useAppStyles();
   const clock = useTileClock();
   const grow = useAnimatedStyle(() => ({ transform: [{ scaleY: clock ? part(clock.get(), 150, 700) : 1 }] }));
@@ -1068,7 +1143,10 @@ function PeakHour({ wide, roomy, data }: BoardProps & { wide: boolean; roomy: bo
   const peak = peakIndex(hours);
   const max = Math.max(...hours, 1);
   const now = useHourNow();
-  const line = now === peak ? "It's your peak hour" : 'When you listen most';
+  const busy = busiestHours(hours, BUSY_SPAN);
+  const span = hourSpan(busy.start);
+  // The square's line is one short row: the strip's shading already shows which hours.
+  const line = now === peak ? "It's your peak hour" : wide ? `${busy.share}% of your time, ${span}` : `${span} · ${busy.share}%`;
   const lineStyle = [styles.lnLabel, now === peak && styles.lnAccStrong];
   const at = (hour: number) => `${((hour + 0.5) / 24) * 100}%` as const;
   // Hour marks step aside for the now mark.
@@ -1077,7 +1155,7 @@ function PeakHour({ wide, roomy, data }: BoardProps & { wide: boolean; roomy: bo
     <>
       <Label>Peak hour</Label>
       <View style={styles.lnHourTop}>
-        <Text maxFontSizeMultiplier={FIG_SCALE} style={wide || roomy ? styles.lnFigL : styles.lnFigM}>
+        <Text maxFontSizeMultiplier={FIG_SCALE} style={styles.lnFigV}>
           {formatHour(peak)}
         </Text>
         {/* The gap goes outside the line's one-line clip, or it would cut the words. */}
@@ -1090,7 +1168,15 @@ function PeakHour({ wide, roomy, data }: BoardProps & { wide: boolean; roomy: bo
       <Animated.View style={[styles.lnStrip, grow]} accessible={false}>
         {hours.map((value, hour) => (
           <View key={hour} style={styles.lnHourCol}>
-            <View style={[styles.lnHourBar, !wide && { width: 3 }, hour === peak && styles.lnInk, { height: `${Math.max(3, (value / max) * 100)}%` }]} />
+            <View
+              style={[
+                styles.lnHourBar,
+                !wide && { width: 3 },
+                // Three tones: the peak in ink, the rest of the busiest hours in the middle tone, the others faint.
+                hour === peak ? styles.lnInk : (hour - busy.start + 24) % 24 < BUSY_SPAN ? null : styles.lnGhost,
+                { height: `${Math.max(3, (value / max) * 100)}%` },
+              ]}
+            />
           </View>
         ))}
       </Animated.View>
@@ -1114,6 +1200,15 @@ function PeakHour({ wide, roomy, data }: BoardProps & { wide: boolean; roomy: bo
   );
 }
 
+/** Peak hour's busiest stretch, in hours. */
+const BUSY_SPAN = 4;
+
+/** "7–11 PM", or "10 PM–2 AM" when the span crosses noon or midnight. */
+function hourSpan(start: number): string {
+  const end = (start + BUSY_SPAN) % 24;
+  return (start < 12) === (end < 12) ? `${start % 12 || 12}–${formatHour(end)}` : `${formatHour(start)}–${formatHour(end)}`;
+}
+
 /** The hour of the day, updated when the hour turns (one timer an hour). */
 function useHourNow(): number {
   const [hour, setHour] = useState(() => new Date().getHours());
@@ -1130,7 +1225,7 @@ function useHourNow(): number {
  * On repeat: the cover as a sleeve with the record peeking out. The record
  * turns only while that song plays and Home is on screen, and stops where it is.
  */
-function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onPlayTrack, onOpenPlayer }: BoardProps & { wide: boolean }) {
+function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onPlayTrack, onTogglePlayback }: BoardProps & { wide: boolean }) {
   const styles = useAppStyles();
   const lite = useLite();
   const top = data.month.topTracks[0];
@@ -1138,11 +1233,15 @@ function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onP
   const playingThis = currentTrack?.id === top.id && isPlaying;
   const button = (
     <PressableScale
-      accessibilityRole="button"
-      accessibilityLabel={playingThis ? `${top.title} is playing. Open the player.` : `Play ${top.title}`}
-      onPress={() => (currentTrack?.id === top.id ? onOpenPlayer() : onPlayTrack(track))}
+      // Web: the tile is already a <button> and HTML can't nest one; Android keeps the role.
+      accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
+      accessibilityLabel={playingThis ? `Pause ${top.title}` : `Play ${top.title}`}
+      // Already the current song: pause or resume in place; otherwise start it.
+      onPress={() => (currentTrack?.id === top.id ? onTogglePlayback() : onPlayTrack(track))}
       unstable_pressDelay={PRESS_DELAY}
-      style={[styles.lnPlay, { marginLeft: 'auto' }]}
+      // The margin goes on the touch area: style only reaches the scaled view inside it.
+      containerStyle={{ marginLeft: 'auto' }}
+      style={styles.lnPlay}
     >
       <Ionicons accessible={false} name={playingThis ? 'pause' : 'play'} size={18} color={String(styles.lnButtonAccText.color)} />
     </PressableScale>
@@ -1156,12 +1255,15 @@ function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onP
         {top.artist || 'Unknown artist'}
       </Text>
       <View style={[styles.lnFigRow, { marginTop: 12, alignItems: 'center', flexWrap: 'nowrap' }]}>
-        <Fig text={String(top.plays)} style={wide ? styles.lnFigL : styles.lnFigM} />
+        <Fig text={String(top.plays)} style={styles.lnFigV} />
         <Text style={styles.lnUnit}>{top.plays === 1 ? 'play' : 'plays'}</Text>
         {button}
       </View>
     </View>
   );
+  // #2 and #3 follow: with covers when wide, as text rows in a square or on the lighter Home.
+  const covers = wide && !lite;
+  const next = data.month.topTracks.slice(1, 3);
   return (
     <>
       <Label>On repeat</Label>
@@ -1170,6 +1272,21 @@ function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onP
         <Record track={track} size={wide ? 124 : 96} spinning={playingThis && active && !lite} />
         {text}
       </View>
+      {next.length > 0 && (
+        <View style={styles.lnRanks}>
+          {next.map((song, index) => (
+            <RankRow
+              key={song.id}
+              rank={index + 2}
+              title={song.title}
+              artist={covers ? song.artist || 'Unknown artist' : undefined}
+              track={tracksById.get(song.id)}
+              count={song.plays}
+              ruled={index > 0}
+            />
+          ))}
+        </View>
+      )}
     </>
   );
 }
@@ -1190,7 +1307,7 @@ function Record({ track, size, spinning }: { track: MusicTrack; size: number; sp
   }, [angle, spinning]);
   const disc = Math.round(size * 0.9);
   const label = Math.round(size * 0.32);
-  const left = Math.round(size * 0.38);
+  const left = Math.round(size * 0.39);
   const discStyle = useAnimatedStyle(() => {
     const enter = clock ? part(clock.get(), 120, 760) : 1;
     return {
@@ -1200,7 +1317,8 @@ function Record({ track, size, spinning }: { track: MusicTrack; size: number; sp
   });
   const groove = String(styles.lnGroove.color);
   return (
-    <View style={{ width: left + disc + 6, height: size }} accessible={false}>
+    // A row: the cover's frame centres itself (alignSelf), which in a column pushed it off the label's edge and over the record.
+    <View style={{ width: left + disc + 8, height: size, flexDirection: 'row' }} accessible={false}>
       <Animated.View style={[styles.lnDisc, { left, top: (size - disc) / 2, width: disc, height: disc, borderRadius: disc / 2 }, discStyle]}>
         {/* Drawn once; the whole disc turns, the drawing never changes. */}
         <Svg width={disc} height={disc} viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
@@ -1218,27 +1336,35 @@ function Record({ track, size, spinning }: { track: MusicTrack; size: number; sp
   );
 }
 
-/** The album you played most: its cover, the plays beside it, the name below. */
-function TopAlbum({ data, tracksById }: BoardProps) {
+/** Your top albums: #1 big, #2 and #3 beside it at a third of the size, #1's name below. */
+function TopAlbums({ room, data, tracksById }: BoardProps & { room: number }) {
   const styles = useAppStyles();
-  const album = data.month.topAlbums[0];
+  const lite = useLite();
+  const [album, ...next] = data.month.topAlbums.slice(0, 3);
   const track = tracksById.get(album.trackId);
+  // #1 is two small covers and the gap tall, so all three stay square.
+  const small = Math.floor((Math.min(room, 156) - 16) / 3);
+  // The lighter Home draws only #1.
+  const solo = lite || next.length === 0;
   return (
     <>
-      <Label>Top album</Label>
-      <View style={styles.lnAlbumRow}>
-        {track ? <AlbumArtwork track={track} size={84} radius={8} /> : <View style={[styles.homeArtFallback, { width: 84, height: 84, borderRadius: 8 }]} />}
-        <View style={{ gap: 4 }}>
-          <Fig text={String(album.plays)} style={styles.lnFigM} />
-          <Text style={styles.lnUnit}>{album.plays === 1 ? 'play' : 'plays'}</Text>
-        </View>
+      <Label>Top albums</Label>
+      <View style={styles.lnMosaic} accessible={false}>
+        <Cover track={track} size={solo ? Math.min(room, 104) : small * 2 + 8} radius={8} />
+        {!solo && (
+          <View style={{ gap: 8 }}>
+            {next.map((other) => (
+              <Cover key={other.name} track={tracksById.get(other.trackId)} size={small} radius={6} />
+            ))}
+          </View>
+        )}
       </View>
       <View style={styles.lnBelow}>
         <Text numberOfLines={1} style={styles.lnTitle}>
           {album.name}
         </Text>
         <Text numberOfLines={1} style={styles.lnMeta}>
-          {track?.artist || 'Unknown artist'}
+          {`${track?.artist || 'Unknown artist'} · ${plays(album.plays)}`}
         </Text>
       </View>
     </>
@@ -1253,18 +1379,25 @@ function clockTime(time: number, suffix = true): string {
   return suffix ? `${base} ${hours < 12 ? 'AM' : 'PM'}` : base;
 }
 
-/** Your longest listen in one go, and when it was. */
-function Session({ roomy, room, data }: BoardProps & { roomy: boolean; room: number }) {
+/** Your longest listen in one go, its bar against your average session's, and when it was. */
+function Session({ data }: BoardProps) {
   const styles = useAppStyles();
-  const { longestSeconds, longestStart, longestEnd } = data.month.sessions;
+  const clock = useTileClock();
+  const draw = useAnimatedStyle(() => ({ transform: [{ scaleX: clock ? part(clock.get(), 100, 640) : 1 }] }));
+  const { longestSeconds, averageSeconds, longestStart, longestEnd } = data.month.sessions;
   const start = new Date(longestStart);
   const sameHalf = start.getHours() < 12 === new Date(longestEnd).getHours() < 12;
   return (
     <>
       <Label>Longest session</Label>
       <View style={{ marginTop: 12 }}>
-        <Fig text={formatListeningTime(longestSeconds)} style={fitFig(formatListeningTime(longestSeconds), room, roomy ? [styles.lnFigL, styles.lnFigM] : [styles.lnFigM])} />
+        <Fig text={formatListeningTime(longestSeconds)} style={styles.lnFigV} />
       </View>
+      <Animated.View style={[styles.lnCmpBars, draw]} accessible={false}>
+        <View style={[styles.lnCmpBar, styles.lnInk]} />
+        <View style={[styles.lnCmpBar, styles.lnHourBar, { width: `${Math.max(4, (averageSeconds / Math.max(1, longestSeconds)) * 100)}%` }]} />
+      </Animated.View>
+      <Text style={[styles.lnMeta, { marginTop: 6 }]}>{`Your average: ${formatListeningTime(averageSeconds)}`}</Text>
       <View style={styles.lnBelow}>
         <Text style={styles.lnTitle}>{`${DAY_SHORT[start.getDay()]} ${start.getDate()} ${MONTHS[start.getMonth()]}`}</Text>
         <Text style={styles.lnMeta}>{`${clockTime(longestStart, !sameHalf)}–${clockTime(longestEnd)}`}</Text>
@@ -1273,57 +1406,74 @@ function Session({ roomy, room, data }: BoardProps & { roomy: boolean; room: num
   );
 }
 
-/** Your top genre, its share, and the mix of the rest in one meter. */
-function Genre({ wide, room, data }: BoardProps & { wide: boolean; room: number }) {
+/** The top 3 genres' tones, darkest first; "The rest" is the ghost tone. */
+const GENRE_TONES = [1, 0.55, 0.3];
+
+/** The top 3 genres' shares of tagged plays, then "The rest" when there are more genres. */
+function genreShares({ topGenres, genrePlays }: ListeningStats): { name: string; percent: number; rest: boolean }[] {
+  const top = topGenres
+    .slice(0, GENRE_TONES.length)
+    .map((genre) => ({ name: genre.name, percent: Math.round((genre.plays / Math.max(1, genrePlays)) * 100), rest: false }));
+  const rest = topGenres.length > top.length ? Math.max(0, 100 - top.reduce((sum, genre) => sum + genre.percent, 0)) : 0;
+  return rest > 0 ? [...top, { name: 'The rest', percent: rest, rest: true }] : top;
+}
+
+const NO_GENRE_TAGS = 'The songs you played lately have no genre tags';
+
+/** Your genres as one bar, and a key that names its parts. */
+function Genre({ wide, data }: BoardProps & { wide: boolean }) {
   const styles = useAppStyles();
   const clock = useTileClock();
   const draw = useAnimatedStyle(() => ({ transform: [{ scaleX: clock ? part(clock.get(), 100, 640) : 1 }] }));
-  const { topGenres, genrePlays } = data.month;
-  const shares = topGenres.slice(0, 5).map((genre) => ({ name: genre.name, percent: Math.round((genre.plays / Math.max(1, genrePlays)) * 100) }));
+  const shares = genreShares(data.month);
+  if (shares.length === 0) {
+    return (
+      <>
+        <Label>Genre mix</Label>
+        <Text style={[styles.lnMeta, { marginTop: 12 }]}>{NO_GENRE_TAGS}</Text>
+      </>
+    );
+  }
+  const tone = (share: (typeof shares)[number], index: number) => (share.rest ? styles.lnGhost : [styles.lnInk, { opacity: GENRE_TONES[index] }]);
   return (
     <>
       <Label right={wide ? 'Share of plays' : undefined}>Genre mix</Label>
-      {/* A genre is a word, often long ("Synthwave"): it steps down to fit, and the share wraps under it if it must. */}
-      <View style={[styles.lnFigRow, { marginTop: 12 }]}>
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={FIG_SCALE}
-          style={[fitFig(shares[0].name, room, wide ? [styles.lnFigL, styles.lnFigM, styles.lnFigS] : [styles.lnFigM, styles.lnFigS]), { flexShrink: 1 }]}
-        >
-          {shares[0].name}
-        </Text>
-        <Text style={styles.lnUnit}>{shares[0].percent}%</Text>
-      </View>
-      <Animated.View style={[styles.lnMeter, draw]} accessible={false}>
-        {shares.map((genre, index) => (
-          <View key={genre.name} style={[styles.lnMeterPart, index === 0 ? styles.lnInk : styles.lnGhost, { width: `${genre.percent}%` }]} />
+      <Animated.View style={[styles.lnMeter, styles.lnMeterThick, draw]} accessible={false}>
+        {shares.map((share, index) => (
+          <View key={share.name} style={[styles.lnMeterPart, styles.lnMeterPartThick, tone(share, index), { width: `${share.percent}%` }]} />
         ))}
       </Animated.View>
-      {wide && shares.length > 1 && (
-        <View style={{ marginTop: 16 }}>
-          {shares.slice(1).map((genre) => (
-            <View key={genre.name} style={styles.lnGenreRow}>
-              <Text numberOfLines={1} style={[styles.lnMeta, { flex: 1 }]}>
-                {genre.name}
-              </Text>
-              <Text style={styles.lnMeta}>{genre.percent}%</Text>
-            </View>
-          ))}
-        </View>
-      )}
+      {/* Wide: two columns. A genre can be long ("Progressive House"), so a name cuts short rather than push its share out. */}
+      <View style={[styles.lnGenreKey, wide && styles.lnGenreKeyWide]}>
+        {shares.map((share, index) => (
+          <View key={share.name} style={[styles.lnGenreKeyRow, wide && styles.lnGenreKeyHalf]}>
+            <View style={[styles.lnGenreKeyDot, tone(share, index)]} />
+            <Text numberOfLines={1} style={[share.rest ? styles.lnMeta : styles.lnListName, index === 0 && { fontWeight: '600' }, { flex: 1 }]}>
+              {share.name}
+            </Text>
+            <Text style={styles.lnMeta}>{share.percent}%</Text>
+          </View>
+        ))}
+      </View>
     </>
   );
 }
 
-/** How much of your library you've heard: a 10x10 grid, one square per 1%, that fills in row by row. */
-function Explorer({ wide, room, data }: BoardProps & { wide: boolean; room: number }) {
+/**
+ * How much of your library you've heard: a 10x10 grid, one square per 1%, that
+ * fills in row by row. The squares of songs new to you in the last 30 days are the accent.
+ */
+function Explorer({ wide, data }: BoardProps & { wide: boolean }) {
   const styles = useAppStyles();
   const { played, total } = data.coverage;
+  const fresh = data.month.firstListens;
   const percent = Math.floor((played / total) * 100);
+  const old = percent - Math.min(percent, Math.round((fresh / total) * 100));
+  const lit = (from: number, row: number) => Math.max(0, Math.min(10, from - row * 10));
   const waffle = (
     <View style={[styles.lnWaffle, !wide && { width: '100%', marginTop: 16 }]} accessible={false}>
       {Array.from({ length: 10 }, (_, row) => (
-        <WaffleRow key={row} row={row} lit={Math.max(0, Math.min(10, percent - row * 10))} />
+        <WaffleRow key={row} row={row} lit={lit(percent, row)} inked={lit(old, row)} />
       ))}
     </View>
   );
@@ -1331,12 +1481,17 @@ function Explorer({ wide, room, data }: BoardProps & { wide: boolean; room: numb
     <>
       <Label>Explorer</Label>
       <View style={{ marginTop: 12 }}>
-        {/* A wide one shares the row with the grid (140) and its gap (20). */}
-        <Fig text={`${percent}%`} style={wide ? fitFig(`${percent}%`, room - 160, [styles.lnFigXL, styles.lnFigL]) : fitFig(`${percent}%`, room, [styles.lnFigL, styles.lnFigM])} />
+        <Fig text={`${percent}%`} style={styles.lnFigV} />
       </View>
       <Text style={[styles.lnMeta, { marginTop: 4 }]}>
         {played.toLocaleString()} of {total.toLocaleString()} songs heard
       </Text>
+      {fresh > 0 && (
+        <View style={styles.lnFreshNote}>
+          <View style={[styles.lnFreshDot, styles.lnFresh]} />
+          <Text style={[styles.lnMeta, { flexShrink: 1 }]}>{`${fresh.toLocaleString()} new to you in 30 days`}</Text>
+        </View>
+      )}
     </>
   );
   return wide ? (
@@ -1352,15 +1507,15 @@ function Explorer({ wide, room, data }: BoardProps & { wide: boolean; room: numb
   );
 }
 
-/** One row of the grid; rows light up one after another (10 views per row, one animation per row). */
-function WaffleRow({ row, lit }: { row: number; lit: number }) {
+/** One row of the grid; rows light up one after another (10 views per row, one animation per row). `lit` squares, the first `inked` in ink, the rest in the accent. */
+function WaffleRow({ row, lit, inked }: { row: number; lit: number; inked: number }) {
   const styles = useAppStyles();
   const clock = useTileClock();
   const fill = useAnimatedStyle(() => ({ opacity: 0.25 + 0.75 * (clock ? part(clock.get(), 150 + row * 45, 260) : 1) }));
   return (
     <Animated.View style={[styles.lnWaffleRow, fill]}>
       {Array.from({ length: 10 }, (_, column) => (
-        <View key={column} style={[styles.lnWaffleCell, column < lit && styles.lnInk]} />
+        <View key={column} style={[styles.lnWaffleCell, column < inked ? styles.lnInk : column < lit && styles.lnFresh]} />
       ))}
     </Animated.View>
   );

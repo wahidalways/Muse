@@ -49,7 +49,7 @@ import { formatPlayCount, formatSleepTimer, summarizeAudio } from '../utils/form
 import { getLyrics } from '../../modules/muse-audio-metadata';
 import { cachedAudioDetails, readAhead, readAudioDetails } from './readAhead';
 import { cachedCoverColor, coverColor, useSongCover } from '../library/covers';
-import { TINT_FADE, tintTones, type CoverColor } from '../theme/dynamicAccent';
+import { tintTones, washImage, type CoverColor } from '../theme/dynamicAccent';
 import { HoldToView } from '../components/HoldToView';
 import { openCoverViewer } from '../components/CoverSheets';
 import { ThemeContext } from '../theme/theme';
@@ -1146,7 +1146,7 @@ export const FullPlayer = memo(function FullPlayer({
             key={wash[0]}
             entering={WASH_IN}
             exiting={WASH_OUT}
-            style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(to bottom, ${wash[0]}, ${wash[1]} ${TINT_FADE * 100}%)` }]}
+            style={[StyleSheet.absoluteFill, { backgroundImage: washImage(wash) }]}
           />
         )}
       </Animated.View>

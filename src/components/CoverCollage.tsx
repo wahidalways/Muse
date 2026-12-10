@@ -57,7 +57,7 @@ export function CoverCollage({
   );
 }
 
-/** A Home mix's cover: the photo picked for it, or its song covers. */
+/** A Home mix's cover: the photo picked for it, or the song covers picked for it (`Mix.covers`). */
 export function MixCover({ mix, size, radius = 14, single = false }: { mix: Mix; size: number; radius?: number; single?: boolean }) {
   const styles = useAppStyles();
   const uri = useMixCover(mix.id);
@@ -73,7 +73,7 @@ export function MixCover({ mix, size, radius = 14, single = false }: { mix: Mix;
       />
     );
   }
-  return <CoverCollage tracks={mix.tracks} size={size} radius={radius} single={single} />;
+  return <CoverCollage tracks={mix.covers} size={size} radius={radius} single={single} />;
 }
 
 /** A playlist's cover: its photo, its chosen song's art, or a collage. */

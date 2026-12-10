@@ -2,6 +2,7 @@
 // Needs Node 22.18+ (runs TypeScript files directly).
 import assert from 'node:assert/strict';
 import {
+  busiestHours,
   computeStats,
   getCalendar,
   getGoalSummary,
@@ -11,7 +12,7 @@ import {
   isSkip,
   withListenedSeconds,
 } from '../src/history/stats.ts';
-import { getMixes } from '../src/history/mixes.ts';
+import { getMixes, pickMixCovers } from '../src/history/mixes.ts';
 import { DEFAULT_PULSE, LAYOUT, groupBoard, packRows, parsePulse } from '../src/settings/pulseBoard.ts';
 import { groupTracks, smartList, sortGroups } from '../src/library/browse.ts';
 import { sortMusicTracks } from '../src/library/sortTracks.ts';
@@ -168,6 +169,23 @@ assert.equal(mixes.has('rediscover'), false, 'only d and e qualify, under the 3-
 assert.equal(mixes.has('unheard'), false, 'every song has been played');
 assert.equal(mixes.get('shuffle').tracks.length, 5);
 assert.equal(mixes.get('shuffle').hint, '5 songs');
+assert.deepEqual(mixes.get('liked').covers.map((t) => t.id), ['b'], 'every shown mix gets covers');
+
+// Mix covers: the smallest mix picks first, later mixes skip albums already shown, reuse the least used last.
+{
+  const disc = (id, album) => ({ id, album });
+  const lib = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((album) => disc(album.toLowerCase(), album));
+  const picked = pickMixCovers([
+    { id: 'shuffle', tracks: lib },
+    { id: 'added', tracks: lib.slice(0, 6) }, // starts like Shuffle all
+    { id: 'repeat', tracks: [disc('a2', 'A'), disc('a3', 'A'), disc('b2', 'B')] },
+  ]);
+  const albums = (id) => picked.get(id).map((t) => t.album).join('');
+  assert.equal(albums('repeat'), 'AB', 'smallest first, one cover per album');
+  assert.equal(albums('added'), 'CDEF', 'skips albums a smaller mix shows');
+  assert.equal(albums('shuffle'), 'GHAB', 'new albums first, then the least used');
+  assert.notEqual(albums('shuffle'), albums('added'), 'mixes that start alike no longer look alike');
+}
 // Settings: audio details, sizes and play counts.
 assert.equal(
   formatAudioDetails({ mimeType: 'audio/flac', codec: 'audio/flac', bitrate: 1_411_200, sampleRate: 44_100, channels: 2 }, 'a.flac'),
@@ -203,11 +221,11 @@ assert.equal(accentForCover({ hue: 205, colorfulness: 0.05 }, 'rose', ACCENTS), 
 assert.equal(accentForCover(null, 'teal', ACCENTS), 'teal', 'no cover');
 
 // Cover color wash: a quiet hint of the main color on top, fading to clear; vivid covers tint a little more.
-assert.deepEqual(tintTones({ hue: 200 }, 'light'), ['hsla(200, 37%, 88%, 1)', 'hsla(200, 37%, 88%, 0)'], 'hue only, light');
-assert.deepEqual(tintTones({ hue: 200 }, 'dark'), ['hsla(200, 33%, 18%, 1)', 'hsla(200, 33%, 18%, 0)'], 'hue only, dark');
-assert.equal(tintTones({ hue: 10, saturation: 1 }, 'light')[0], 'hsla(10, 46%, 88%, 1)', 'vivid stays a hint');
-assert.equal(tintTones({ hue: 10, saturation: 0 }, 'dark')[0], 'hsla(10, 20%, 18%, 1)', 'muted');
-assert.equal(tintTones({ hue: 359.6, saturation: 0.5 }, 'light')[0], 'hsla(0, 37%, 88%, 1)', 'hue wraps at 360');
+assert.deepEqual(tintTones({ hue: 200 }, 'light'), ['hsla(200, 43%, 86%, 1)', 'hsla(200, 43%, 86%, 0.6)', 'hsla(200, 43%, 86%, 0)'], 'hue only, light');
+assert.deepEqual(tintTones({ hue: 200 }, 'dark'), ['hsla(200, 39%, 19%, 1)', 'hsla(200, 39%, 19%, 0.6)', 'hsla(200, 39%, 19%, 0)'], 'hue only, dark');
+assert.equal(tintTones({ hue: 10, saturation: 1 }, 'light')[0], 'hsla(10, 54%, 86%, 1)', 'vivid stays a hint');
+assert.equal(tintTones({ hue: 10, saturation: 0 }, 'dark')[0], 'hsla(10, 24%, 19%, 1)', 'muted');
+assert.equal(tintTones({ hue: 359.6, saturation: 0.5 }, 'light')[0], 'hsla(0, 43%, 86%, 1)', 'hue wraps at 360');
 
 // A-Z index: accents fold, non-letters go under #, each letter's first row.
 assert.equal(indexLetter('Émilie'), 'E');
@@ -425,7 +443,9 @@ assert.equal(titles(sortGroups(artists, 'songCount', 'descending')), 'Bo,Amy,Unk
 // Pulse board: saved layouts are cleaned up; squares pair without holes.
 {
   const ids = (rows) => rows.map((row) => row.map((item) => item.id).join('+')).join(' / ');
-  assert.equal(ids(packRows(DEFAULT_PULSE.board)), 'recap / mixes / jump / week / goal+streak / repeat / artist+album / hour / session+genre / explore', 'every row full');
+  assert.equal(ids(packRows(DEFAULT_PULSE.board)), 'recap / jump / mixes / week / goal+streak / repeat / artist+album', 'every row full');
+  assert.deepEqual(DEFAULT_PULSE.board.filter((item) => !item.on).map((item) => item.id), ['hour', 'session', 'genre', 'explore'], 'a new install starts with a shorter Home');
+  assert.equal(ids(packRows(DEFAULT_PULSE.board.map((item) => ({ ...item, on: true })))), 'recap / jump / mixes / week / goal+streak / repeat / artist+album / hour / session+genre / explore', 'all on: every row full');
   const sq = (id) => ({ id, on: true, size: 'square' });
   assert.equal(ids(packRows([sq('goal'), { id: 'week', on: true, size: 'wide' }, sq('streak')])), 'goal+streak / week');
   assert.equal(ids(packRows([sq('goal'), { ...sq('streak'), on: false }])), 'goal', 'hidden widgets take no space');
@@ -438,12 +458,24 @@ assert.equal(titles(sortGroups(artists, 'songCount', 'descending')), 'Bo,Amy,Unk
   assert.deepEqual([parsed.recapSeen, parsed.recapOpen, parsed.goalCelebrated], [null, null, null]);
   // A board saved before this layout: the new order and sizes once, what was off stays off.
   const old = parsePulse({ board: [{ id: 'explore', on: true, size: 'square' }, { id: 'genre', on: false, size: 'square' }, { id: 'hour', on: true, size: 'square' }] });
-  assert.equal(ids(packRows(old.board)), 'recap / mixes / jump / week / goal+streak / repeat / artist+album / hour / session / explore');
+  assert.equal(ids(packRows(old.board)), 'recap / jump / mixes / week / goal+streak / repeat / artist+album / hour / session / explore');
   assert.equal(old.layout, LAYOUT);
+  // Saved against layout 2: Jump back in moves above Mixes once; order, sizes and on/off stay.
+  const two = parsePulse({ layout: 2, board: [
+    { id: 'recap', on: true }, { id: 'mixes', on: true }, { id: 'goal', on: true }, { id: 'jump', on: true },
+    { id: 'explore', on: false, size: 'square' }, { id: 'hour', on: true, size: 'square' },
+  ] });
+  const twoIds = two.board.map((item) => item.id);
+  assert.deepEqual(twoIds.slice(0, 4), ['recap', 'jump', 'mixes', 'goal'], 'jump moves right above mixes, nothing else moves');
+  assert.deepEqual(['explore', 'hour'].map((id) => { const item = two.board.find((entry) => entry.id === id); return [item.on, item.size]; }), [[false, 'square'], [true, 'square']], 'choices kept');
+  assert.equal(two.layout, LAYOUT);
+  const twoAgain = parsePulse({ ...two, board: two.board.map((item) => (item.id === 'mixes' ? { ...item } : item)).sort((a, b) => (a.id === 'mixes' ? -1 : b.id === 'mixes' ? 1 : 0)) });
+  assert.equal(twoAgain.board[0].id, 'mixes', 'once moved (layout 3), a board keeps Mixes wherever it is put');
   // Saved against this layout: kept as it was.
   const kept = parsePulse({ layout: LAYOUT, board: [{ id: 'explore', on: true, size: 'square' }, { id: 'hour', on: true, size: 'square' }] });
   const keptIds = kept.board.map((item) => item.id);
   assert.ok(keptIds.indexOf('explore') < keptIds.indexOf('hour'), 'saved order kept');
+  assert.ok(['explore', 'hour'].every((id) => kept.board.find((item) => item.id === id).on), 'a saved board keeps what it turned on');
   assert.deepEqual(['explore', 'hour'].map((id) => kept.board.find((item) => item.id === id).size), ['square', 'square'], 'saved sizes kept');
 }
 
@@ -676,6 +708,18 @@ console.log('backup checks passed');
   assert.deepEqual(freshForToday({ ...saved, day: '' }, at), { ...saved, day: '' }, 'older saves without a day are left alone');
 }
 console.log('widget checks passed');
+
+// Peak hour's busiest four hours in a row.
+{
+  const hours = Array(24).fill(0);
+  [[19, 26], [20, 38], [21, 52], [22, 44], [23, 21], [8, 14]].forEach(([hour, value]) => { hours[hour] = value; });
+  assert.deepEqual(busiestHours(hours), { start: 19, share: 82 }, '7–11 PM holds 160 of 195');
+  const late = Array(24).fill(0);
+  [[22, 10], [23, 10], [0, 10], [1, 10], [12, 5]].forEach(([hour, value]) => { late[hour] = value; });
+  assert.deepEqual(busiestHours(late), { start: 22, share: 89 }, 'wraps past midnight');
+  assert.deepEqual(busiestHours(Array(24).fill(0)), { start: 0, share: 0 }, 'no listening');
+}
+console.log('peak hour checks passed');
 
 // The notices Settings shows match the repo's file.
 {

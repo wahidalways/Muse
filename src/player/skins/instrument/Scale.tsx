@@ -420,7 +420,7 @@ export const Scale = memo(function Scale({
       </GestureDetector>
       <View style={s.times}>
         <Text maxFontSizeMultiplier={1.15} style={s.time}>
-          0:00
+          {formatTrackDuration(clock.sec)}
         </Text>
         <Roll text={formatTrackDuration(shownLength)} height={15} delay={160} animate={animate} style={s.time} />
       </View>

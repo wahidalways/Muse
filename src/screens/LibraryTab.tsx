@@ -16,6 +16,7 @@ import {
 } from 'react';
 import {
   BackHandler,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -266,6 +267,9 @@ const seeThrough = (color: unknown, alpha: string) =>
  * right is Play next and left is Add to queue. While `selected` is set the
  * row is in a selection: tap toggles it, and a check replaces the ⋯.
  */
+/** The Playing song chip waits this long after the song changes (a burst of skips is 600 ms apart at most, then 300 to settle). */
+const LOCATE_SETTLE_MS = 450;
+
 /** A row counts as seen when half of it shows. */
 const HALF_VISIBLE = { itemVisiblePercentThreshold: 50 };
 
@@ -433,7 +437,8 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
           </View>
         ) : openMenu ? (
           <Pressable
-            accessibilityRole="button"
+            // Web: the row is already a <button> and HTML can't nest one; the row's "Song options" action covers it.
+            accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
             accessibilityLabel={`More options for ${track.title}`}
             hitSlop={4}
             onPress={() => openMenu(track)}
@@ -713,8 +718,8 @@ function LibraryTabBase({
       return;
     }
     tabFrames.current[index] = { x, width };
-    // The selected tab: first time the line appears in place; later (its bold
-    // label is a little wider) it follows the new width.
+    // The selected tab: first time the line appears in place; later (a new
+    // text size, renamed tabs) it follows the new width.
     if (index === viewIndex) {
       placeLine(index, linePlaced.current);
       linePlaced.current = true;
@@ -901,8 +906,11 @@ function LibraryTabBase({
   }, []);
   useEffect(() => {
     currentIndexRef.current = currentIndex;
-    judgeOffScreen();
+    // Quick skips move the playing row in and out of view: the chip waits until they stop, so it doesn't blink.
+    const settle = setTimeout(judgeOffScreen, LOCATE_SETTLE_MS);
+    return () => clearTimeout(settle);
   }, [currentIndex, judgeOffScreen]);
+  const playingRow = currentIndex >= 0 ? filteredTracks[currentIndex] : null;
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: { index: number | null }[] }) => {
       const indexes = viewableItems.map((token) => token.index).filter((index): index is number => index !== null);
@@ -1298,7 +1306,7 @@ function LibraryTabBase({
       </FoldScrollContext.Provider>
 
       {/* Back to the playing song, only while it is out of view. */}
-      {view === 'songs' && offScreen && !selection ? (
+      {view === 'songs' && offScreen && playingRow && !selection ? (
         <Animated.View
           entering={FadeIn.duration(160)}
           exiting={FadeOut.duration(140)}
@@ -1307,7 +1315,7 @@ function LibraryTabBase({
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Go to the playing song${currentIndex >= 0 ? `, ${filteredTracks[currentIndex].title}` : ''}`}
+            accessibilityLabel={`Go to the playing song, ${playingRow.title}`}
             onPress={() => {
               hapticSelection();
               goToCurrent(true);

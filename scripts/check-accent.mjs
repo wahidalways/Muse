@@ -13,7 +13,7 @@ let pairs = 0;
 for (const seed of seeds) {
   const t = accentTones(seed);
   reads(t.light.primary, LIGHT_SURFACES, 4.5, `${seed} light text`);
-  reads(t.light.onAction, [t.light.action], 4.5, `${seed} light button text`);
+  reads('#FFFFFF', [t.light.primary], 4.5, `${seed} light button text`);
   reads(t.light.primary, [t.light.surface, t.light.tint, t.lightSurface], 4.5, `${seed} light text on tint`);
   reads(t.dark.primary, [...DARK_SURFACES, ...AMOLED], 4.5, `${seed} dark text`);
   reads(t.dark.onAction, [t.dark.action], 4.5, `${seed} dark button text`);

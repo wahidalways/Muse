@@ -20,19 +20,20 @@ export function formatSleepTimer(secondsLeft: number): string {
 
 export function formatTimeAgo(timestamp: number): string {
   const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
+  // Said in full ("12 min ago"): a bare "12m" reads like a song's length.
   if (elapsedMinutes < 1) {
-    return 'Now';
+    return 'Just now';
   }
   if (elapsedMinutes < 60) {
-    return `${elapsedMinutes}m`;
+    return `${elapsedMinutes} min ago`;
   }
   const elapsedHours = Math.floor(elapsedMinutes / 60);
   if (elapsedHours < 24) {
-    return `${elapsedHours}h`;
+    return `${elapsedHours} hr ago`;
   }
   const elapsedDays = Math.floor(elapsedHours / 24);
   if (elapsedDays < 7) {
-    return `${elapsedDays}d`;
+    return elapsedDays === 1 ? 'Yesterday' : `${elapsedDays} days ago`;
   }
   return new Date(timestamp).toLocaleDateString(undefined, {
     month: 'short',

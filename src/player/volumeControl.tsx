@@ -19,6 +19,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { addMediaVolumeListener, getMediaVolume, getMediaVolumeSteps, setMediaVolume } from '../../modules/muse-audio-metadata';
+import { getPlaybackController } from '../playback/PlaybackController';
+import { fineGain, phoneStep } from './fineVolume';
 import { hapticImpact, hapticSelection } from '../utils/haptics';
 
 /** How long the look under a finger takes to come and go. */
@@ -61,11 +63,45 @@ function listenToVolume(listener: (volume: number) => void): { remove(): void } 
   return { remove: () => demoListeners.delete(listener) };
 }
 
+/** How many steps the phone's media volume has (often 15 to 30). */
+const PHONE_STEPS = (VOLUME_DEMO ? null : getMediaVolumeSteps()) || 100;
+/** The level the slider last set (0 to 100), between the phone's steps; null when the phone's own step is the level. */
+// shortcut: not saved, so after Muse restarts it plays at the phone's step (up to one step louder); save it if that is noticed.
+let fineLevel: number | null = null;
+/** Listens while a level is set, so the volume buttons end it even with the player closed. */
+let fineWatch: { remove(): void } | null = null;
+
 /**
- * The phone sets media volume in steps (often 15 to 30). A finger picks a step: the volume is sent and the number
- * shown as it crosses each one, so the number is always the level the phone plays at.
+ * Sets the volume to `percent` (a whole 0 to 100), every one of them: the phone goes to its step at or just above,
+ * and Muse turns its own output down the rest of the way (fineVolume.ts).
  */
-const STEPS = (VOLUME_DEMO ? null : getMediaVolumeSteps()) || 100;
+function setLevel(percent: number) {
+  const step = phoneStep(percent, PHONE_STEPS);
+  fineLevel = percent;
+  getPlaybackController().setFineGain(fineGain(percent, step, PHONE_STEPS));
+  writeVolume(step / PHONE_STEPS);
+  fineWatch ??= listenToVolume(currentLevel);
+}
+
+/**
+ * The volume now (0 to 100), or null where it cannot be read: the slider's own level while the phone is still on
+ * the step it set; once something else moves the phone (the volume buttons, another app), the phone's step, with
+ * nothing turned down. Read from the phone at the time, never from a report, which can trail a quick drag.
+ */
+function currentLevel(): number | null {
+  const volume = readVolume();
+  if (volume === null) {
+    return null;
+  }
+  if (fineLevel !== null && Math.round(volume * PHONE_STEPS) === phoneStep(fineLevel, PHONE_STEPS)) {
+    return fineLevel;
+  }
+  fineLevel = null;
+  fineWatch?.remove();
+  fineWatch = null;
+  getPlaybackController().setFineGain(1);
+  return Math.round(volume * 100);
+}
 
 /** Whether this build can read the phone's volume at all (or, in Expo Go, shows the demo). */
 export function canShowVolumeSlider(): boolean {
@@ -78,15 +114,15 @@ export function canShowVolumeSlider(): boolean {
  * `shown` is false where the volume cannot be read.
  */
 function useVolume(active: boolean): VolumeControl & { shown: boolean } {
-  const [initial] = useState(readVolume);
-  const [percent, setPercent] = useState(Math.round((initial ?? 0) * 100));
-  const volume = useSharedValue(initial ?? 0);
+  const [initial] = useState(currentLevel);
+  const [percent, setPercent] = useState(initial ?? 0);
+  const volume = useSharedValue((initial ?? 0) / 100);
   /** 0 to 1 while a finger is down, eased, for the look under the finger. */
   const held = useSharedValue(0);
   const reading = useSharedValue(0);
   const width = useSharedValue(0);
   const isDragging = useSharedValue(false);
-  /** The step a finger last picked (-1 before it picks one). */
+  /** The level (0 to 100) a finger last picked (-1 before it picks one). */
   const pickedStep = useSharedValue(-1);
   /** When the finger came down (ms since 1970). For GLIDE_MS a moving finger re-aims the tap's glide, then the level is the finger. */
   const touchedAt = useSharedValue(0);
@@ -97,16 +133,17 @@ function useVolume(active: boolean): VolumeControl & { shown: boolean } {
       return;
     }
     // Catches up on changes made while hidden (the volume buttons with the player closed).
-    const now = readVolume();
+    const now = currentLevel();
     if (now !== null) {
-      volume.set(now);
+      volume.set(now / 100);
     }
-    const frame = requestAnimationFrame(() => now !== null && setPercent(Math.round(now * 100)));
-    const subscription = listenToVolume((next) => {
+    const frame = requestAnimationFrame(() => now !== null && setPercent(now));
+    const subscription = listenToVolume(() => {
       // The buttons move the slider and its number, except under a finger: there the phone's reports trail it.
-      if (!isDragging.get()) {
-        setPercent(Math.round(next * 100));
-        volume.set(withTiming(next, GLIDE));
+      const level = isDragging.get() ? null : currentLevel();
+      if (level !== null) {
+        setPercent(level);
+        volume.set(withTiming(level / 100, GLIDE));
       }
     });
     return () => {
@@ -115,9 +152,9 @@ function useVolume(active: boolean): VolumeControl & { shown: boolean } {
     };
   }, [active, isDragging, volume]);
 
-  const pickStep = useCallback((step: number) => {
-    writeVolume(step / STEPS);
-    setPercent(Math.round((step / STEPS) * 100));
+  const pickStep = useCallback((level: number) => {
+    setLevel(level);
+    setPercent(level);
   }, []);
   // The same object every render: the gesture library sends a new one to the phone and rebuilds its handlers,
   // which happened on every step of a drag while the number changed.
@@ -131,8 +168,8 @@ function useVolume(active: boolean): VolumeControl & { shown: boolean } {
       const ratio = Math.min(1, Math.max(0, x / total));
       const left = touchedAt.get() + GLIDE_MS - Date.now();
       volume.set(left > 8 ? withTiming(ratio, { duration: left, easing: GLIDE.easing }) : ratio);
-      // The phone and the number change once per step crossed, never more than once per touch.
-      const step = Math.round(ratio * STEPS);
+      // The volume and the number change once per level crossed (1 to 100), never more than once per touch.
+      const step = Math.round(ratio * 100);
       if (step !== pickedStep.get()) {
         pickedStep.set(step);
         scheduleOnRN(pickStep, step);
@@ -160,15 +197,19 @@ function useVolume(active: boolean): VolumeControl & { shown: boolean } {
         isDragging.set(false);
         held.set(withTiming(0, { duration: HOLD_MS }));
         reading.set(withDelay(Math.max(0, READ_MIN_MS - (Date.now() - touchedAt.get())), withTiming(0, { duration: READ_OUT_MS })));
-        // Settles on the step the phone plays at, which the number already shows.
+        // Settles on the level picked, which the number already shows.
         if (pickedStep.get() >= 0) {
-          volume.set(withTiming(pickedStep.get() / STEPS, GLIDE));
+          volume.set(withTiming(pickedStep.get() / 100, GLIDE));
         }
       },
     };
   }, [held, isDragging, pickStep, pickedStep, reading, touchedAt, volume, width]);
   const drag = usePanGesture(gesture);
-  const step = (delta: number) => writeVolume(Math.min(1, Math.max(0, percent / 100 + delta)));
+  const step = (delta: number) => {
+    const level = Math.min(100, Math.max(0, Math.round(percent + delta * 100)));
+    pickStep(level);
+    volume.set(withTiming(level / 100, GLIDE));
+  };
   return { shown: initial !== null, percent, volume, held, reading, dragging: isDragging, width, drag, step };
 }
 

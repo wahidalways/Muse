@@ -14,7 +14,46 @@ export type Mix = {
   tracks: MusicTrack[];
   /** Play in random order rather than the listed order. */
   shuffle: boolean;
+  /** Up to 4 songs for the cover, one per album, chosen so no two mixes on Home look alike (`pickMixCovers`). */
+  covers: MusicTrack[];
 };
+
+const COVER_COUNT = 4;
+
+/**
+ * Picks each mix's cover songs so mixes on screen look different. The smallest
+ * mix picks first; each takes albums no earlier mix took, and reuses one (the
+ * least used) only when it runs out. A mix is read only until it has 4 new
+ * albums, so a big library costs one pass at most.
+ */
+export function pickMixCovers(mixes: { id: MixId; tracks: MusicTrack[] }[]): Map<MixId, MusicTrack[]> {
+  const used = new Map<string, number>();
+  const picked = new Map<MixId, MusicTrack[]>();
+  const albumOf = (track: MusicTrack) => track.album ?? track.id;
+  [...mixes]
+    .sort((first, second) => first.tracks.length - second.tracks.length)
+    .forEach((mix) => {
+      const fresh: MusicTrack[] = [];
+      const reuse: MusicTrack[] = [];
+      const seen = new Set<string>();
+      for (const track of mix.tracks) {
+        const album = albumOf(track);
+        if (seen.has(album)) {
+          continue;
+        }
+        seen.add(album);
+        (used.has(album) ? reuse : fresh).push(track);
+        if (fresh.length === COVER_COUNT) {
+          break;
+        }
+      }
+      reuse.sort((first, second) => (used.get(albumOf(first)) ?? 0) - (used.get(albumOf(second)) ?? 0));
+      const covers = [...fresh, ...reuse].slice(0, COVER_COUNT);
+      covers.forEach((track) => used.set(albumOf(track), (used.get(albumOf(track)) ?? 0) + 1));
+      picked.set(mix.id, covers);
+    });
+  return picked;
+}
 
 const RECENT_MS = 30 * 86_400_000;
 /** Smart mixes need a few songs before they are worth showing. */
@@ -44,7 +83,7 @@ export function getMixes(
       .map(([trackId]) => byId.get(trackId))
       .filter((track): track is MusicTrack => track !== undefined);
 
-  const mixes: Omit<Mix, 'hint'>[] = [
+  const mixes: Omit<Mix, 'hint' | 'covers'>[] = [
     { id: 'shuffle', title: 'Shuffle all', tracks, shuffle: true },
     {
       id: 'liked',
@@ -79,12 +118,14 @@ export function getMixes(
     },
   ];
 
-  return mixes
-    .filter((mix) =>
-      mix.tracks.length >= (mix.id === 'shuffle' || mix.id === 'liked' ? 1 : MIN_MIX_SIZE),
-    )
-    .map((mix) => ({
-      ...mix,
-      hint: `${mix.tracks.length} ${mix.tracks.length === 1 ? 'song' : 'songs'}`,
-    }));
+  const shown = mixes.filter((mix) =>
+    mix.tracks.length >= (mix.id === 'shuffle' || mix.id === 'liked' ? 1 : MIN_MIX_SIZE),
+  );
+  // Only the mixes Home shows claim albums.
+  const covers = pickMixCovers(shown);
+  return shown.map((mix) => ({
+    ...mix,
+    covers: covers.get(mix.id) ?? [],
+    hint: `${mix.tracks.length} ${mix.tracks.length === 1 ? 'song' : 'songs'}`,
+  }));
 }

@@ -55,20 +55,26 @@ export function accentForCover(
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * The full player's background tones (Cover color wash): a quiet hint of the
- * cover's main color at the top, and the same color fully clear, for the
- * gradient to fade into the player's own background (FullPlayer fades it out
- * by 65% of the height, so the controls sit on the plain background). A vivid cover tints a little more than a muted one,
- * never enough to compete with the cover; the text above it reads as on the
+ * The full player's background tones (Cover color wash): the cover's main color
+ * at the top, the same color half clear, and fully clear, for the gradient to
+ * fade into the player's own background (see washImage, so the controls sit on
+ * the plain background). A vivid cover tints a little more than a muted one,
+ * never enough to compete with the cover; the text above it still reads as on the
  * plain background. A hue alone (Muse art, older builds) tints as a middling cover.
  */
-export function tintTones(color: Pick<CoverColor, 'hue' | 'saturation'>, theme: 'light' | 'dark'): [string, string] {
+export function tintTones(color: Pick<CoverColor, 'hue' | 'saturation'>, theme: 'light' | 'dark'): [string, string, string] {
   const hue = Math.round(color.hue) % 360;
   const saturation = color.saturation ?? 0.5;
-  const [s, l] = theme === 'dark' ? [clamp(20 + 26 * saturation, 20, 40), 18] : [clamp(22 + 30 * saturation, 22, 46), 88];
+  // 2026-12-10: a step stronger than S 22-46 L 88 / S 20-40 L 18 (user: "a little more strength"); dark stays at L 19 so grey header text keeps its contrast.
+  const [s, l] = theme === 'dark' ? [clamp(24 + 30 * saturation, 24, 46), 19] : [clamp(26 + 34 * saturation, 26, 54), 86];
   const tone = (alpha: number) => `hsla(${hue}, ${Math.round(s)}%, ${l}%, ${alpha})`;
-  return [tone(1), tone(0)];
+  return [tone(1), tone(0.6), tone(0)];
 }
 
-/** Where the wash has faded into the player's own background, as a share of its height. */
-export const TINT_FADE = 0.65;
+/**
+ * The wash as a background image: the colour holds through the cover (60% at
+ * 36% down, fuller than a straight fade) and is gone by 70%, above the controls.
+ */
+export function washImage([top, mid, clear]: [string, string, string]) {
+  return `linear-gradient(to bottom, ${top}, ${mid} 36%, ${clear} 70%)`;
+}

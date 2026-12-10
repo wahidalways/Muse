@@ -178,6 +178,8 @@ export class PlaybackController {
   /** The song is in its fade-out, so the next one should fade in. */
   private isFadingOut = false;
   private appliedVolume = 1;
+  /** Muse's part of the volume slider's 1-100, between two of the phone's steps (fineVolume.ts); every fade scales it. */
+  private fineGain = 1;
   /** A skip burst is waiting to load its last song: the old song stays muted until then (resetFade ends it). */
   private isSkipSilent = false;
   private fadeTimer: ReturnType<typeof setInterval> | null = null;
@@ -1517,7 +1519,7 @@ export class PlaybackController {
     }
     if (Math.abs(volume - this.appliedVolume) > 0.005) {
       this.appliedVolume = volume;
-      this.player.volume = volume;
+      this.player.volume = volume * this.fineGain;
     }
     const shouldTick = volume < 1 && playing;
     if (shouldTick && !this.fadeTimer) {
@@ -1544,8 +1546,17 @@ export class PlaybackController {
     }
     if (this.appliedVolume !== 1) {
       this.appliedVolume = 1;
-      this.player.volume = 1;
+      this.player.volume = this.fineGain;
     }
+  }
+
+  /** Sets Muse's part of the volume (0 to 1): the volume slider's level between two of the phone's steps. */
+  setFineGain(gain: number) {
+    if (gain === this.fineGain) {
+      return;
+    }
+    this.fineGain = gain;
+    this.player.volume = this.appliedVolume * gain;
   }
 
   // ---------------------------------------------------------------------------

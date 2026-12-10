@@ -1030,7 +1030,6 @@ export function TabGlyph({ name, size, style }: { name: IconName; size: number; 
     // Cropped so the house's ink matches the Ionicons tabs (~0.8 of the box); the
     // outline's stroke already adds width, so it crops less than the fill.
     <Svg
-      accessible={false}
       width={size}
       height={size}
       viewBox={name === 'home' ? '2 2.55 20 20' : '0.95 1.5 22.1 22.1'}

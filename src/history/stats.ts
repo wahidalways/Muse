@@ -505,3 +505,21 @@ export function peakIndex(values: number[]): number {
   });
   return best;
 }
+
+/** The `span` hours in a row (wrapping past midnight) that hold the most listening: the first hour, and their share (0–100) of the day. */
+export function busiestHours(hours: number[], span = 4): { start: number; share: number } {
+  const total = hours.reduce((sum, value) => sum + value, 0);
+  let start = 0;
+  let best = -1;
+  for (let hour = 0; hour < 24; hour += 1) {
+    let sum = 0;
+    for (let step = 0; step < span; step += 1) {
+      sum += hours[(hour + step) % 24];
+    }
+    if (sum > best) {
+      best = sum;
+      start = hour;
+    }
+  }
+  return { start, share: total > 0 ? Math.round((best / total) * 100) : 0 };
+}

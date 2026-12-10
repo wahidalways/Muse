@@ -98,7 +98,7 @@ export const DARK_SURFACES = ['#0B0B0C', '#1C1C1E', '#2C2C2E'];
 
 /** The same roles as the hand-tuned accents in styles.ts and theme.ts. */
 export type AccentTones = {
-  light: { primary: string; action: string; onAction: string; border: string; surface: string; tint: string };
+  light: { primary: string; border: string; surface: string; tint: string };
   dark: { primary: string; action: string; onAction: string; muted: string; surface: string };
   /** Selected surfaces (theme.ts's lightSurface and darkSurface). */
   lightSurface: string;
@@ -117,15 +117,12 @@ export function accentTones(seed: string): AccentTones {
   const C = C0 < 0.02 ? 0 : clamp(C0, 0.045, 0.2);
   const mono = C === 0;
 
-  // Light: text deep enough for 4.6:1 on the page, cards and the accent's own tints; buttons a pastel of the hue with deep text on them.
+  // Light: text deep enough for 4.6:1 on the page, cards and the accent's own tints; buttons use that deep tone with white text.
   const lightSurface = oklch(0.955, Math.min(C * 0.32, 0.04), h);
   const lightTint = oklch(0.945, Math.min(C * 0.3, 0.04), h);
   const lightPrimary = mono ? '#26302A' : reach(h, C, Math.min(L0, 0.64), -1, 4.6, [...LIGHT_SURFACES, lightSurface, lightTint]);
-  const lightAction = oklch(clamp(L0 + 0.08, 0.76, 0.86), C * 0.9, h);
   const light = {
     primary: lightPrimary,
-    action: lightAction,
-    onAction: reach(h, Math.min(C, 0.09), 0.34, -1, 4.6, [lightAction]),
     border: oklch(Math.min(hexToOklch(lightPrimary).L + 0.06, 0.8), C, h),
     surface: oklch(0.975, Math.min(C * 0.16, 0.02), h),
     tint: lightTint,
