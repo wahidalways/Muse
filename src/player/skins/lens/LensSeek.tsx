@@ -311,7 +311,7 @@ export function LensSeek({
             {strip(c.waveOff, REST_REFLECTION)}
             {/* The played part: the same wave in the accent, shown up to the playhead by a clip that slides with it. */}
             <Animated.View style={[seekStyles.clip, playedClipStyle]}>
-              <Animated.View style={playedStyle}>{strip(c.accent, PLAYED_REFLECTION)}</Animated.View>
+              <Animated.View style={playedStyle}>{strip(c.fill, PLAYED_REFLECTION)}</Animated.View>
             </Animated.View>
           </Animated.View>
         </Animated.View>
@@ -322,7 +322,7 @@ export function LensSeek({
             <View style={seekStyles.loupeClip}>
               <Animated.View style={[seekStyles.big, loupeRestStyle]}>{big(c.waveOff, REST_REFLECTION)}</Animated.View>
               <Animated.View style={[seekStyles.clip, loupeClipStyle]}>
-                <Animated.View style={[seekStyles.big, loupePlayedStyle]}>{big(c.accent, PLAYED_REFLECTION)}</Animated.View>
+                <Animated.View style={[seekStyles.big, loupePlayedStyle]}>{big(c.fill, PLAYED_REFLECTION)}</Animated.View>
               </Animated.View>
               <Animated.View style={[seekStyles.loupeIndex, { backgroundColor: c.text }, loupeIndexStyle]} />
             </View>
@@ -475,7 +475,7 @@ export function StillSeek({
       <View pointerEvents="none" style={[seekStyles.seek, style]}>
         <Wave shape={path} width={width} viewWidth={width} height={WAVE_H} color={c.waveOff} reflect={REST_REFLECTION} />
         <View style={[seekStyles.stillClip, { width: at }]}>
-          <Wave shape={path} width={width} viewWidth={width} height={WAVE_H} color={c.accent} reflect={PLAYED_REFLECTION} />
+          <Wave shape={path} width={width} viewWidth={width} height={WAVE_H} color={c.fill} reflect={PLAYED_REFLECTION} />
         </View>
         <View style={[seekStyles.playhead, bars ? seekStyles.playheadTall : seekStyles.playheadShort, { backgroundColor: c.text, transform: [{ translateX: at - PLAYHEAD_W / 2 }] }]} />
       </View>

@@ -26,6 +26,9 @@ export type AccentOption = {
   darkText: string;
   lightSurface: string;
   darkSurface: string;
+  /** Light mode's accent fills (buttons, play buttons, bars, dials, sliders) and the label or glyph on them. */
+  lightFill: string;
+  onLightFill: string;
 };
 
 /** The presets, hand-tuned. Rose left on 2026-12-09 for the Palette (anyone on it keeps it as a palette colour). */
@@ -39,6 +42,9 @@ export const ACCENT_OPTIONS: (AccentOption & { id: PresetAccent })[] = [
     darkText: '#C4F27A',
     lightSurface: '#EEF6DF',
     darkSurface: '#313E1F',
+    // Fills keep the real lime: deepened, it reads as olive (the 1.9 complaint); the label is Lime's own deep ink (7.9:1).
+    lightFill: '#A4D65E',
+    onLightFill: '#24331A',
   },
   {
     id: 'ocean',
@@ -48,6 +54,8 @@ export const ACCENT_OPTIONS: (AccentOption & { id: PresetAccent })[] = [
     darkText: '#8BD7FF',
     lightSurface: '#E4F2FB',
     darkSurface: '#193247',
+    lightFill: '#176A9A',
+    onLightFill: '#FFFFFF',
   },
   // Fills the gap between Ocean Blue and the reds (it replaced Muse Green, 2 degrees from Lime); purple covers match it.
   {
@@ -58,6 +66,8 @@ export const ACCENT_OPTIONS: (AccentOption & { id: PresetAccent })[] = [
     darkText: '#C5B3FF',
     lightSurface: '#F0ECFC',
     darkSurface: '#2A2147',
+    lightFill: '#6644C4',
+    onLightFill: '#FFFFFF',
   },
   {
     id: 'sunset',
@@ -67,6 +77,8 @@ export const ACCENT_OPTIONS: (AccentOption & { id: PresetAccent })[] = [
     darkText: '#FFD18A',
     lightSurface: '#FFF0D9',
     darkSurface: '#3B2A18',
+    lightFill: '#87520F',
+    onLightFill: '#FFFFFF',
   },
   {
     id: 'coral',
@@ -76,6 +88,8 @@ export const ACCENT_OPTIONS: (AccentOption & { id: PresetAccent })[] = [
     darkText: '#FFB0A8',
     lightSurface: '#FFF1EF',
     darkSurface: '#422625',
+    lightFill: '#A64643',
+    onLightFill: '#FFFFFF',
   },
   {
     id: 'teal',
@@ -85,6 +99,8 @@ export const ACCENT_OPTIONS: (AccentOption & { id: PresetAccent })[] = [
     darkText: '#8DE1D5',
     lightSurface: '#EAF8F6',
     darkSurface: '#1C3835',
+    lightFill: '#28766E',
+    onLightFill: '#FFFFFF',
   },
   {
     id: 'red',
@@ -94,6 +110,8 @@ export const ACCENT_OPTIONS: (AccentOption & { id: PresetAccent })[] = [
     darkText: '#FF4D4D',
     lightSurface: '#FFF1F1',
     darkSurface: '#3D1214',
+    lightFill: '#C3121C',
+    onLightFill: '#FFFFFF',
   },
 ];
 
@@ -108,7 +126,7 @@ export function accentOption(accent: Accent): AccentOption {
   let option = paletteOptions.get(key);
   if (!option) {
     const tones = accentTones(key);
-    option = { id: key as Accent, label: 'Palette', swatch: tones.fill, lightText: tones.light.primary, darkText: tones.dark.primary, lightSurface: tones.lightSurface, darkSurface: tones.darkSurface };
+    option = { id: key as Accent, label: 'Palette', swatch: tones.fill, lightText: tones.light.primary, darkText: tones.dark.primary, lightSurface: tones.lightSurface, darkSurface: tones.darkSurface, lightFill: tones.light.action, onLightFill: tones.light.onAction };
     if (paletteOptions.size >= 32) paletteOptions.clear();
     paletteOptions.set(key, option);
   }

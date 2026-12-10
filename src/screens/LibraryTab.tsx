@@ -270,8 +270,14 @@ const seeThrough = (color: unknown, alpha: string) =>
 /** The Playing song chip waits this long after the song changes (a burst of skips is 600 ms apart at most, then 300 to settle). */
 const LOCATE_SETTLE_MS = 450;
 
-/** A row counts as seen when half of it shows. */
-const HALF_VISIBLE = { itemVisiblePercentThreshold: 50 };
+/** The Playing song chip follows scrolling once the list has been still this long, so rows passing the edge don't blink it. */
+const SCROLL_SETTLE_MS = 180;
+
+/**
+ * A row counts as seen when half of it shows, reported at once: FlashList's default 250 ms wait reports, mid-scroll,
+ * only the rows still on screen from a quarter second ago (often none), which hid and showed the chip by turns.
+ */
+const HALF_VISIBLE = { itemVisiblePercentThreshold: 50, minimumViewTime: 0 };
 
 /** The playing row's time left. Its own component: it re-renders every second, the row does not. */
 function PlayingTimeLeft({ duration }: { duration: number }) {
@@ -524,6 +530,7 @@ function LibraryTabBase({
     setView('songs');
   }
   const [isTabsSheetOpen, setIsTabsSheetOpen] = useState(false);
+  // The tab lights up on the tap; the list follows straight after.
   const view = useDeferredValue(tabView);
   // Typing stays responsive; filtering catches up a moment later.
   const deferredSearchText = useDeferredValue(searchText);
@@ -677,11 +684,11 @@ function LibraryTabBase({
     introTimer.current = setTimeout(() => setIntro(null), INTRO_MS);
   }, [view]);
 
-  // The line under the selected view. It lives here, not in the list header,
-  // so it keeps sliding while the list (and its header) is rebuilt for the
-  // new view. Moved and sized with transforms only (a fixed-width bar,
-  // scaled), so it never waits on React drawing the new list.
+  // The line under the shown view. Its place lives here, so the new list's
+  // header (mounted again with the list) draws it where it was. Moved and
+  // sized with transforms only (a fixed-width bar, scaled).
   const viewIndex = views.findIndex((option) => option.id === tabView);
+  const shownIndex = views.findIndex((option) => option.id === view);
   // A ref, not state: the three tabs measure in the same frame, and state
   // updates from one stale copy kept only the last tab, so the line had
   // nowhere to go on the first switch.
@@ -720,11 +727,14 @@ function LibraryTabBase({
     tabFrames.current[index] = { x, width };
     // The selected tab: first time the line appears in place; later (a new
     // text size, renamed tabs) it follows the new width.
-    if (index === viewIndex) {
+    if (index === shownIndex) {
       placeLine(index, linePlaced.current);
       linePlaced.current = true;
     }
   };
+  // The line slides once the new list is on screen: building the list holds
+  // Android's UI thread, which froze a line already on its way (a stutter).
+  const slideLine = useCallback(() => placeLine(shownIndex, true), [placeLine, shownIndex]);
   const lineStyle = useAnimatedStyle(() => {
     const width = lineRight.get() - lineLeft.get();
     return {
@@ -739,7 +749,6 @@ function LibraryTabBase({
     hapticSelection();
     setSelection(null);
     const nextIndex = views.findIndex((option) => option.id === next);
-    placeLine(nextIndex, true);
     clearTimeout(introTimer.current);
     setIntro(nextIndex > viewIndex ? 'right' : 'left');
     setView(next);
@@ -904,20 +913,39 @@ function LibraryTabBase({
     const index = currentIndexRef.current;
     setOffScreen(!range || index < 0 ? null : index < range[0] ? 'up' : index > range[1] ? 'down' : null);
   }, []);
+  // One pending judgement at a time; it never comes sooner than one already waiting (a song change's longer settle).
+  const judgeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const judgeAt = useRef(0);
+  const judgeAfter = useCallback(
+    (ms: number) => {
+      const at = Math.max(Date.now() + ms, judgeAt.current);
+      clearTimeout(judgeTimer.current);
+      judgeAt.current = at;
+      judgeTimer.current = setTimeout(() => {
+        judgeAt.current = 0;
+        judgeOffScreen();
+      }, at - Date.now());
+    },
+    [judgeOffScreen],
+  );
+  useEffect(() => () => clearTimeout(judgeTimer.current), []);
   useEffect(() => {
     currentIndexRef.current = currentIndex;
     // Quick skips move the playing row in and out of view: the chip waits until they stop, so it doesn't blink.
-    const settle = setTimeout(judgeOffScreen, LOCATE_SETTLE_MS);
-    return () => clearTimeout(settle);
-  }, [currentIndex, judgeOffScreen]);
+    judgeAfter(LOCATE_SETTLE_MS);
+  }, [currentIndex, judgeAfter]);
   const playingRow = currentIndex >= 0 ? filteredTracks[currentIndex] : null;
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: { index: number | null }[] }) => {
       const indexes = viewableItems.map((token) => token.index).filter((index): index is number => index !== null);
-      visibleRange.current = indexes.length > 0 ? [Math.min(...indexes), Math.max(...indexes)] : null;
-      judgeOffScreen();
+      // A list with rows always has some on screen; an empty report is a moment mid-layout, not "nothing shows".
+      if (indexes.length === 0) {
+        return;
+      }
+      visibleRange.current = [Math.min(...indexes), Math.max(...indexes)];
+      judgeAfter(SCROLL_SETTLE_MS);
     },
-    [judgeOffScreen],
+    [judgeAfter],
   );
 
   const listKey =
@@ -1265,6 +1293,7 @@ function LibraryTabBase({
             // Rows depend on the current song, play state and selection as well as the data.
             extraData={rowState}
             ListHeaderComponent={listHeader}
+            onLoad={slideLine}
             ListEmptyComponent={listEmpty}
             contentContainerStyle={contentContainerStyle}
             keyboardShouldPersistTaps="handled"
@@ -1291,6 +1320,7 @@ function LibraryTabBase({
             renderScrollComponent={renderFoldScroll}
             extraData={rowState}
             ListHeaderComponent={listHeader}
+            onLoad={slideLine}
             ListEmptyComponent={listEmpty}
             contentContainerStyle={contentContainerStyle}
             keyboardShouldPersistTaps="handled"

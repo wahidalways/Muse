@@ -1136,9 +1136,11 @@ export const FullPlayer = memo(function FullPlayer({
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, styles.screen, sheetLayout.card, cardStyle]}
       >
-        {bodySkin ? (
+        {bodySkin && (
           <bodySkin.Backdrop track={shown} theme={theme} coverColor={tintColor} isPlaying={isPlaying} isOpen={isOpen} motion={swipe.motion} />
-        ) : wash && (
+        )}
+        {/* Every design gets the wash over its own background, but Sleeve: its whole board is already the cover's colour. */}
+        {skin !== 'sleeve' && wash && (
           // A hint of the cover's colour at the top, fading into the background; drawn once per song.
           // Drawn by Android's gradient shader on the GPU: as an SVG it was a
           // full-screen bitmap (about 10 MB) painted on the UI thread per tint.
@@ -1240,7 +1242,7 @@ export const FullPlayer = memo(function FullPlayer({
                   {seekBar === 'waveform' ? (
                     <LensSeek
                       track={track}
-                      c={lensColors(theme, String(styles.libraryTrackTitleCurrent.color))}
+                      c={lensColors(theme, String(styles.libraryTrackTitleCurrent.color), String(styles.lnAccFill.backgroundColor))}
                       live={isOpen && isCover}
                       decorate={isOpen && isCover && !reduceMotion}
                       onSeek={onSeek}

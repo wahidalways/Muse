@@ -73,6 +73,7 @@ export const Scale = memo(function Scale({
   isPlaying,
   live,
   animate,
+  fades = true,
   onSeek,
 }: {
   kit: Kit;
@@ -82,6 +83,8 @@ export const Scale = memo(function Scale({
   live: boolean;
   /** Slides between positions (off with reduced motion). */
   animate: boolean;
+  /** The ticks fade into the panel at the ends; off over the cover wash, where a flat panel colour would show as patches. */
+  fades?: boolean;
   onSeek: (ratio: number) => void;
 }) {
   const { s, p } = kit;
@@ -401,9 +404,9 @@ export const Scale = memo(function Scale({
               <TapeTicks kit={kit} lo={span.lo} hi={span.hi} length={shownLength} pps={pps} played={false} />
             </Animated.View>
           </View>
-          <View pointerEvents="none" style={s.fadeStart} />
-          <View pointerEvents="none" style={s.fadeEnd} />
-          <View pointerEvents="none" style={[s.index, { backgroundColor: isPlaying ? p.lit : p.ink2 }]} />
+          {fades && <View pointerEvents="none" style={s.fadeStart} />}
+          {fades && <View pointerEvents="none" style={s.fadeEnd} />}
+          <View pointerEvents="none" style={[s.index, { backgroundColor: isPlaying ? p.litFill : p.ink2 }]} />
         </View>
       </GestureDetector>
       <GestureDetector gesture={railGesture}>

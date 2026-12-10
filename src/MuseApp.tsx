@@ -964,6 +964,23 @@ export function MuseApp({
     [openIfCurrent, playableTracks, playbackController],
   );
 
+  /** Home's On repeat: a song opens in the full player, started first unless it is the one playing (its queue as playTrack's). */
+  const openTrack = useCallback(
+    (track: MusicTrack) => {
+      if (playbackController.getSnapshot().currentTrack?.id === track.id) {
+        changePlayerOpen(true);
+        return;
+      }
+      // playTrack settles once the song is on screen (its audio loads a frame later), so the player opens on it.
+      void playbackController.playTrack(track, playableTracks, { source: 'Library' }).then(() => {
+        if (playbackController.getSnapshot().currentTrack?.id === track.id) {
+          changePlayerOpen(true);
+        }
+      });
+    },
+    [changePlayerOpen, playableTracks, playbackController],
+  );
+
   /** Plays a Home mix from its first song, in random order when it shuffles. */
   const playMix = useCallback(
     (mixTracks: MusicTrack[], shuffleMix: boolean, source?: string) => {
@@ -1890,6 +1907,7 @@ export function MuseApp({
                         onPlayMix={playMix}
                         onPlayFromList={playMixFrom}
                         onOpenPlayer={openFullPlayer}
+                        onOpenTrack={openTrack}
                         onTogglePlayback={togglePlayback}
                         onOpenStats={openStats}
                         goalMinutes={goalMinutes}

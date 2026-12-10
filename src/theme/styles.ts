@@ -1,7 +1,7 @@
 import { useContext } from 'react';
 import { StyleSheet } from 'react-native';
 import { HEART_PULL, PANE_ROW_HEIGHT, PLAYER_HEADER } from '../player/playerFrame';
-import { type Accent, type Theme, ThemeContext, isPresetAccent } from './theme';
+import { type Accent, type Theme, ThemeContext, accentOption, isPresetAccent } from './theme';
 import { accentTones } from './accentEngine';
 
 export const colors = {
@@ -4757,7 +4757,7 @@ const styleDefinitions = {
   },
 } as const;
 
-/** Accent-filled buttons and the text on them: in dark the accent's action colour and its label colour, in light its deep colour and white. */
+/** Accent-filled buttons and the text on them: the accent's fill colour and its label colour (theme.ts lightFill/onLightFill in light). */
 const ACTION_FILLS = new Set(['lnButtonAcc', 'lnPlay', 'primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone', 'updateStepDotOn', 'updateTagNew', 'updateOkMark']);
 const ACTION_LABELS = new Set(['lnButtonAccText', 'primaryButtonLabel', 'buttonArrow', 'sheetDoneText', 'coverSearchButtonText', 'updateBarFillText', 'updateGoGlyph', 'updateTagNewText']);
 
@@ -4775,6 +4775,11 @@ function buildStyles(theme: Theme, accent: Accent, isAmoled: boolean) {
  * the first frame, though only one look is on screen.
  */
 const builtStyles = new Map<string, ReturnType<typeof buildStyles>>();
+
+/** The accent as a fill (bars, waveforms, lamps): in light mode Muse Lime's own lime, not its deep text tone. */
+export function useAccentFill(): string {
+  return String(useAppStyles().lnAccFill.backgroundColor);
+}
 
 export function useAppStyles() {
   const { theme, accent, isAmoled } = useContext(ThemeContext);
@@ -4966,10 +4971,10 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
   accentTheme: Accent,
 ): T {
   const accent = isPresetAccent(accentTheme) ? {
-    // Muse Lime: deeper than the icon's lime so text reads on light backgrounds (4.7:1).
+    // Muse Lime: text deeper than the icon's lime so it reads on light backgrounds (4.7:1); fills and rings keep the lime.
     lime: {
       primary: '#4F7A12',
-      border: '#5E8A1C',
+      border: '#A4D65E',
       surface: '#F2F8E6',
       tint: '#E9F4D6',
     },
@@ -5010,6 +5015,7 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
       tint: '#FFE1E2',
     },
   }[accentTheme] : accentTones(accentTheme).light;
+  const { lightFill, onLightFill } = accentOption(accentTheme);
   const transformed = Object.fromEntries(
     Object.entries(definitions).map(([styleName, style]) => [
       styleName,
@@ -5022,12 +5028,12 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
             return [property, value];
           }
           const color = value.toUpperCase();
-          // Accent buttons in light: the accent's deep tone with a white label (it reads 4.5:1 on white).
+          // Accent buttons in light: the accent's fill (Muse Lime's own lime; a mid accent's deep tone) and its label.
           if (ACTION_FILLS.has(styleName) && property === 'backgroundColor') {
-            return [property, accent.primary];
+            return [property, lightFill];
           }
           if (ACTION_LABELS.has(styleName) && property === 'color') {
-            return [property, '#FFFFFF'];
+            return [property, onLightFill];
           }
           if (
             styleName === 'libraryTopBarSort' &&
@@ -5053,8 +5059,9 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
           ) {
             return [property, '#26302A'];
           }
+          // The accent: fills (bars, dials, sliders, dots) in its fill colour, rings in its border tone, text in its deep tone.
           if (color === '#C4F078') {
-            return [property, property === 'borderColor' ? accent.border : accent.primary];
+            return [property, property === 'borderColor' ? accent.border : property === 'backgroundColor' ? lightFill : accent.primary];
           }
           // Home's plate is a white card with a hairline in light; the record is ink.
           if (styleName === 'lnPlate') {
@@ -5093,7 +5100,7 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
             // A switched-on toggle uses the accent's strong color. The pale
             // tint left a white knob on near-white, so "on" was invisible.
             if (styleName === 'themeSwitchOn') {
-              return [property, accent.primary];
+              return [property, lightFill];
             }
             if (color === '#9CC75F') {
               return [property, accent.tint];

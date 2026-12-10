@@ -120,6 +120,7 @@ export const HomeTab = memo(function HomeTab({
   onPlayMix,
   onPlayFromList,
   onOpenPlayer,
+  onOpenTrack,
   onTogglePlayback,
   onOpenStats,
   goalMinutes,
@@ -153,6 +154,8 @@ export const HomeTab = memo(function HomeTab({
   onPlayMix: (tracks: MusicTrack[], shuffle: boolean, source?: string) => void;
   onPlayFromList: (track: MusicTrack, list: MusicTrack[], source: string) => void;
   onOpenPlayer: () => void;
+  /** Opens a song in the full player, starting it if it is not the one playing. */
+  onOpenTrack: (track: MusicTrack) => void;
   onTogglePlayback: () => void;
   onOpenStats: () => void;
   goalMinutes: number;
@@ -355,6 +358,7 @@ export const HomeTab = memo(function HomeTab({
                   queueSource={queueSource}
                   onPlayTrack={onPlayTrack}
                   onOpenPlayer={onOpenPlayer}
+                  onOpenTrack={onOpenTrack}
                   onTogglePlayback={onTogglePlayback}
                   onOpenDetail={setDetail}
                   onCustomize={openCustomize}

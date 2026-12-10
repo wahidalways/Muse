@@ -13,7 +13,7 @@ let pairs = 0;
 for (const seed of seeds) {
   const t = accentTones(seed);
   reads(t.light.primary, LIGHT_SURFACES, 4.5, `${seed} light text`);
-  reads('#FFFFFF', [t.light.primary], 4.5, `${seed} light button text`);
+  reads(t.light.onAction, [t.light.action], 4.5, `${seed} light button text`);
   reads(t.light.primary, [t.light.surface, t.light.tint, t.lightSurface], 4.5, `${seed} light text on tint`);
   reads(t.dark.primary, [...DARK_SURFACES, ...AMOLED], 4.5, `${seed} dark text`);
   reads(t.dark.onAction, [t.dark.action], 4.5, `${seed} dark button text`);
@@ -29,6 +29,11 @@ for (const seed of seeds) {
 const lime = accentTones('#A4D65E');
 assert.ok(Math.abs(hexToOklch(lime.dark.primary).h - hexToOklch('#A4D65E').h) < 12);
 assert.equal(accentTones('#808080').light.primary, '#26302A');
+// Light fills: a pale accent keeps its own colour (Muse Lime stays lime), a mid one its deep text tone under white.
+assert.equal(lime.light.action, lime.fill);
+assert.notEqual(lime.light.onAction, '#FFFFFF');
+assert.equal(accentTones('#4D9DD1').light.action, accentTones('#4D9DD1').light.primary);
+assert.equal(accentTones('#4D9DD1').light.onAction, '#FFFFFF');
 assert.ok(hexToOklch(accentTones('#808080').dark.surface).C < 0.01);
 
 // Built once per seed, whatever the case.

@@ -120,7 +120,7 @@ export function InstrumentPreview({
                 </View>
                 <View style={s.fadeStart} />
                 <View style={s.fadeEnd} />
-                <View style={[s.index, { backgroundColor: p.lit }]} />
+                <View style={[s.index, { backgroundColor: p.litFill }]} />
               </View>
               <View style={s.rail}>
                 <View style={s.railTrack} />
@@ -138,12 +138,12 @@ export function InstrumentPreview({
               ratio={at / Math.max(1, length)}
               width={contentWidth}
               times={[formatTrackDuration(at), formatTrackDuration(length)]}
-              tint={{ active: p.lit, inactive: p.rule, time: p.muted }}
+              tint={{ active: p.litFill, inactive: p.rule, time: p.muted }}
               timeStyle={s.time}
             />
           ) : (
             <StillSeek
-              c={{ ...lensColors(theme, p.lit), text: p.ink, waveOff: p.faint, muted: p.muted, lens: p.key }}
+              c={{ ...lensColors(theme, p.lit, p.litFill), text: p.ink, waveOff: p.faint, muted: p.muted, lens: p.key }}
               ratio={at / Math.max(1, length)}
               width={contentWidth}
               bars={bars}

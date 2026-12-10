@@ -62,7 +62,7 @@ const LIGHT: typeof DARK = {
   semibold: 'RobotoFlex-SemiBold',
 };
 
-export type LensColors = typeof DARK & { accent: string; accentSoft: string };
+export type LensColors = typeof DARK & { accent: string; accentSoft: string; /** The accent as a fill (the played waveform). */ fill: string };
 
 /** The volume slider in Lens's colours. */
 /** Lens's times: its seek bars' (Wave and Straight too, so all three are one height) and Lamps' number. */
@@ -78,9 +78,9 @@ export const lensVolumeTone = (c: LensColors): VolumeTone => ({
   number: { ...LENS_TIME_TEXT, fontFamily: c.medium, color: c.muted },
 });
 
-export function lensColors(theme: Theme, accent: string): LensColors {
+export function lensColors(theme: Theme, accent: string, fill = accent): LensColors {
   const base = theme === 'dark' ? DARK : LIGHT;
-  return { ...base, accent, accentSoft: withAlpha(accent, base.softAlpha, base.faint) };
+  return { ...base, accent, accentSoft: withAlpha(accent, base.softAlpha, base.faint), fill };
 }
 
 /** `color` at `alpha` (#RRGGBB or rgb()/rgba()); anything else gets `fallback`. */

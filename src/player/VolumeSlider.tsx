@@ -97,7 +97,7 @@ function Lamps({ control, tone }: LookProps) {
       <LampRow
         control={control}
         lamp={{ borderRadius: tone?.round ? 3 : 1.5, backgroundColor: track }}
-        lit={{ backgroundColor: styles.libraryTrackTitleCurrent.color as string }}
+        lit={{ backgroundColor: styles.lnAccFill.backgroundColor as string }}
       />
       <Text style={[styles.playerTimeText, styles.volumeLampsNumber, tone && { color: tone.muted }, tone?.number]}>{control.percent}</Text>
     </View>
@@ -113,7 +113,7 @@ function SolidBar({ control, tone }: LookProps) {
   const styles = useAppStyles();
   const { volume, held, reading, width, percent } = control;
   useVolumeDetents(control);
-  const accent = styles.libraryTrackTitleCurrent.color as string;
+  const accent = styles.lnAccFill.backgroundColor as string;
   const onAccent = contrast('#FFFFFF', accent) >= contrast('#11130F', accent) ? '#FFFFFF' : '#11130F';
   const barStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: 1 + 0.5 * held.get() }] }));
   const fillStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (volume.get() - 1) * width.get() }] }));

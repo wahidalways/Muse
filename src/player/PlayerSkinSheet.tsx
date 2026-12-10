@@ -568,7 +568,7 @@ export const SkinPreview = memo(function SkinPreview({
             {gap}
             {bar === 'waveform' ? (
               <StillSeek
-                c={lensColors(theme, accent)}
+                c={lensColors(theme, accent, String(styles.lnAccFill.backgroundColor))}
                 ratio={PREVIEW_AT}
                 width={width - 48}
                 bars={bars}
