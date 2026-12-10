@@ -18,6 +18,7 @@ import Animated, {
   FadeIn,
   FadeOut,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withSequence,
   withSpring,
@@ -869,6 +870,8 @@ function TabPillBase({
     opacity: 1 - lensShown.get(),
     transform: [{ translateX: Math.max(0, capsuleX.get()) }],
   }));
+  // The tabs swell only under the lens: a pill gliding on its own leaves them still.
+  const lensX = useDerivedValue(() => (lensShown.get() === 0 ? -1 : capsuleX.get()));
   const lensStyle = useAnimatedStyle(() => {
     const scale = lensScale.get();
     const speed = stretch.get();
@@ -921,7 +924,7 @@ function TabPillBase({
                     index={tabIndex}
                     tabWidth={tabWidth}
                     lensWidth={lensWidth}
-                    capsuleX={capsuleX}
+                    lensX={lensX}
                     lensShown={lensShown}
                   >
                     <TabFace tab={item} lit={selected} pressed={pressed} />
@@ -946,14 +949,14 @@ function Magnify({
   index,
   tabWidth,
   lensWidth,
-  capsuleX,
+  lensX,
   lensShown,
   children,
 }: {
   index: number;
   tabWidth: number;
   lensWidth: number;
-  capsuleX: SharedValue<number>;
+  lensX: SharedValue<number>;
   lensShown: SharedValue<number>;
   children: ReactNode;
 }) {
@@ -962,7 +965,7 @@ function Magnify({
     if (shown === 0) {
       return { transform: [{ scale: 1 }] };
     }
-    const middle = Math.max(0, capsuleX.get()) + tabWidth / 2;
+    const middle = Math.max(0, lensX.get()) + tabWidth / 2;
     const distance = Math.abs((index + 0.5) * tabWidth - middle) / (lensWidth * 0.55);
     return { transform: [{ scale: 1 + MAGNIFY * Math.max(0, 1 - distance * distance) * shown }] };
   });

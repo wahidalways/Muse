@@ -71,6 +71,8 @@ export function describeOutput(state: OutputState): string {
         : ['Hi-Res', rate, 'through Android'].filter(Boolean).join(' · ');
     case 'standard':
       return ['16-bit', rate, 'through Android'].filter(Boolean).join(' · ');
+    case 'offload':
+      return ["The phone's audio chip", rate, 'saves battery'].filter(Boolean).join(' · ');
     case 'dopBlocked':
       return 'This DSD needs a DoP DAC, so Muse plays it silent. Turn DoP off to hear it';
     default:

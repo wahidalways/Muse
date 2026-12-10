@@ -30,8 +30,9 @@ import kotlin.math.sqrt
 
 // A song's loudness over time, for the waveform seek bar. The whole file
 // is never decoded: each bar decodes one short window from the middle of its
-// share of the song and takes its RMS. Results are saved in files/waveforms,
-// named by the song and its file's size and time, so a song is measured once.
+// share of the song and takes its RMS. Results are saved in cache/waveforms,
+// named by the song and its file's size and time, so a song is measured once
+// (again after Settings › Storage clears the cache).
 
 internal object Waveform {
   /** Decoded audio per bar: 120 bars of 75 ms cost about what 60 of 150 ms did. */
@@ -75,8 +76,18 @@ internal object Waveform {
     }, "muse-waveform-share").apply { isDaemon = true }
   }
 
+  /** Past this many songs the oldest saved go: a byte a bar, so about 1 MB in all. */
+  private const val MAX_SAVED = 8000
+
   /** Promises waiting on a song being measured, so a second ask for it joins the first. */
   private val waiting = HashMap<String, MutableList<Promise>>()
+
+  /** At launch: leaves files/waveforms (1.9.1 and before) and keeps the folder under MAX_SAVED songs. */
+  fun trim(context: Context) {
+    File(context.filesDir, "waveforms").deleteRecursively()
+    val saved = File(context.cacheDir, "waveforms").listFiles() ?: return
+    saved.sortedBy { it.lastModified() }.dropLast(MAX_SAVED).forEach { it.delete() }
+  }
 
   /** Always resolves: `bars` values from 0 to 1, or null when the file cannot be read. */
   fun request(context: Context, trackId: String, bars: Int, promise: Promise) {
@@ -102,7 +113,7 @@ internal object Waveform {
     context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
       val fd = descriptor.fileDescriptor
       val stat = Os.fstat(fd)
-      val file = File(File(context.filesDir, "waveforms"), "${hash("$trackId|${stat.st_size}|${stat.st_mtime}|$bars")}.bin")
+      val file = File(File(context.cacheDir, "waveforms"), "${hash("$trackId|${stat.st_size}|${stat.st_mtime}|$bars")}.bin")
       readSaved(file, bars)?.let { return barsOf(it) }
       // Not closed itself: `use` closes the descriptor under it.
       val levels = levelsOf(FileInputStream(fd).channel, fd, bars) { context.contentResolver.openFileDescriptor(uri, "r") } ?: return null

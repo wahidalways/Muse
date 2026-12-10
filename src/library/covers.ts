@@ -15,7 +15,10 @@ const demo: typeof import('./demoTracks') | null = __DEV__ ? require('./demoTrac
  * A song's own cover, chosen in Change cover, for that song only. `image` is
  * a picture saved inside Muse (from the song's file, online or a photo), and
  * `ref` says which one, so Change cover can mark it. The music file itself is
- * never changed: removing the choice brings the original back.
+ * never changed: removing the choice brings the original back. Downloads and
+ * photos stay saved for the song after another cover is chosen (savedCovers),
+ * until removed in Change cover; a copy of the file's own picture does not,
+ * as the file still has it.
  */
 export type SongCover = { kind: 'image'; uri: string; ref: string } | { kind: 'muse' };
 
@@ -50,7 +53,7 @@ export function useSongCover(trackId: string): SongCover | undefined {
   return useSyncExternalStore(store.subscribe, () => store.get()[trackId]);
 }
 
-/** Sets a song's own cover, or with null goes back to the original. A replaced picture's file is deleted. */
+/** Sets a song's own cover, or with null goes back to the original. A replaced copy of a file picture is deleted. */
 export function setSongCover(trackId: string, cover: SongCover | null) {
   const old = store.get()[trackId];
   store.update((current) => {
@@ -62,9 +65,32 @@ export function setSongCover(trackId: string, cover: SongCover | null) {
     }
     return next;
   });
-  if (old?.kind === 'image' && !(cover?.kind === 'image' && cover.uri === old.uri)) {
+  if (old?.kind === 'image' && old.ref.startsWith('file:') && !(cover?.kind === 'image' && cover.uri === old.uri)) {
     removeCoverFile(old.uri);
   }
+}
+
+/** The pictures saved for a song (downloads, photos, the file copy in use), newest first. Names start with the song's id. */
+export function savedCovers(trackId: string): { name: string; uri: string }[] {
+  const folder = new Directory(Paths.document, FOLDER);
+  if (!folder.exists) {
+    return [];
+  }
+  // shortcut: an id that is another id plus "-…" would list that song's pictures too; no id is shaped so.
+  return folder
+    .list()
+    .filter((entry) => entry instanceof File && entry.name.startsWith(`${trackId}-`))
+    .map((file) => ({ name: file.name, uri: file.uri }))
+    .sort((a, b) => (a.name < b.name ? 1 : -1));
+}
+
+/** Deletes a saved picture. A song showing it goes back to its original cover. */
+export function removeSavedCover(trackId: string, uri: string) {
+  const cover = getSongCover(trackId);
+  if (cover?.kind === 'image' && cover.uri === uri) {
+    setSongCover(trackId, null);
+  }
+  removeCoverFile(uri);
 }
 
 /** Copies a picture on the phone (one from the song's file, or a photo) into Muse and uses it. */

@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import expo.modules.kotlin.functions.Queues
@@ -171,8 +172,11 @@ class MuseAudioEffectsModule : Module() {
   private fun applyConfig(config: EffectsConfig): Boolean {
     if (!config.enabled) {
       release()
+      applyOffload(config)
       return true
     }
+    // Off the audio chip before the effect exists: on an offloaded song Android would take it off mid-play.
+    applyOffload(config)
     val id = player?.get()?.audioSessionId ?: 0
     // 0 would be the phone's global output mix: never touch other apps' sound.
     if (id == 0) {
@@ -183,6 +187,39 @@ class MuseAudioEffectsModule : Module() {
     }
     applyBands(config)
     return true
+  }
+
+  /**
+   * Offload: the phone's audio chip decodes MP3, AAC or FLAC by itself while the CPU sleeps, the biggest battery
+   * saving left for screen-off listening. Only while nothing of Muse's sits in the sound's path: the equalizer is an
+   * effect on Muse's session, and bit-perfect needs Muse's own output stage (both turn it off, with a short gap as the
+   * track is rebuilt). Media3 still offloads only what this phone's chip supports, gapless and speed changes included,
+   * and goes back to normal decoding by itself if the chip refuses. Runs on every apply (JS applies after the player
+   * attaches, after each equalizer change and after each output change), so it follows all three; unchanged, it's a
+   * no-op.
+   */
+  private fun applyOffload(config: EffectsConfig) {
+    val exo = player?.get() ?: return
+    val mode = if (!config.enabled && !MuseOutput.bitPerfect) {
+      AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+    } else {
+      AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+    }
+    val params = exo.trackSelectionParameters
+    if (params.audioOffloadPreferences.audioOffloadMode == mode) {
+      return
+    }
+    attempt {
+      exo.trackSelectionParameters = params.buildUpon()
+        .setAudioOffloadPreferences(
+          AudioOffloadPreferences.Builder()
+            .setAudioOffloadMode(mode)
+            .setIsGaplessSupportRequired(true)
+            .setIsSpeedChangeSupportRequired(true)
+            .build(),
+        )
+        .build()
+    }
   }
 
   private fun create(id: Int, bands: Int) {

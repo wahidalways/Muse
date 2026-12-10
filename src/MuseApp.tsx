@@ -37,6 +37,7 @@ import Animated, {
   Extrapolation,
   FadeOutDown,
   interpolate,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -49,7 +50,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getPermissionsAsync, requestPermissionsAsync } from 'expo-media-library';
 import type { LibrarySort, SortDirection } from './library/sortTracks';
 import { getPlaybackController, shuffleTracks } from './playback/PlaybackController';
-import { settlePlayer, usePlayerTransition } from './player/playerTransition';
+import { SHEET_OPAQUE_AT, settlePlayer, usePlayerTransition } from './player/playerTransition';
 import { sheetDepth } from './motion/depth';
 import { openFromTouch } from './motion/origin';
 import {
@@ -1708,6 +1709,22 @@ export function MuseApp({
     // color behind they barely showed.
     return { transform: [{ scale: interpolate(open, [0, 1], [1, 0.94]) }] };
   });
+  // While it recedes the app moves as one picture: drawn once into a layer and scaled. Redrawn at a new size
+  // each frame, every word was rasterised again and every shadow blurred again, and Skia kept each size.
+  const [isReceding, setIsReceding] = useState(false);
+  useAnimatedReaction(
+    () => playerTransition.progress.get() > 0.001 || sheetDepth.get() > 0.001,
+    (now, before) => {
+      if (now !== before) {
+        scheduleOnRN(setIsReceding, now);
+      }
+    },
+  );
+  // Gone once the opening sheet is opaque over it, as the mini player is: unseen, its glass still blurred the
+  // receding app again every frame, and Skia kept a new texture for each.
+  const dockCoverStyle = useAnimatedStyle(() => ({
+    opacity: playerTransition.progress.get() < SHEET_OPAQUE_AT ? 1 : 0,
+  }));
   // Library and More are virtualized lists with their own scrolling; the
   // other tabs share this padding inside a plain scroll view.
   const appPageContent = useMemo(
@@ -1846,6 +1863,7 @@ export function MuseApp({
 
       <Animated.View
         style={[styles.mainScroll, recedeStyle]}
+        renderToHardwareTextureAndroid={isReceding}
         // Hidden from screen readers while the player sheet covers it.
         importantForAccessibility={fullPlayerTrack ? 'no-hide-descendants' : 'auto'}
       >
@@ -2124,7 +2142,7 @@ export function MuseApp({
         <Animated.View
           ref={dockRef}
           pointerEvents="box-none"
-          style={[styles.dock, isSolidBar && styles.dockSolid, dockLiftStyle]}
+          style={[styles.dock, isSolidBar && styles.dockSolid, dockLiftStyle, dockCoverStyle]}
           onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
         >
         <HideForSelection style={[styles.dockStack, (isSolidBar || isDockJoined) && styles.dockSolid]}>
@@ -2193,31 +2211,34 @@ export function MuseApp({
         )}
       </Animated.View>
       {playerTrack && (
-        <FullPlayerHost
-          fallbackTrack={playerTrack}
-          isOpen={isFullPlayerOpen}
-          playCount={playCount}
-          onOpenGroup={openPlayerGroup}
-          showAudioDetails={preferences.showAudioDetails}
-          onOpenChange={changePlayerOpen}
-          transition={playerTransition}
-          onTogglePlayback={togglePlayback}
-          onPrevious={skipPrevious}
-          onNext={skipNext}
-          onToggleShuffle={toggleShuffle}
-          onCycleRepeat={cycleRepeatMode}
-          onSeek={seekToRatio}
-          onSelectQueueTrack={skipToQueueIndex}
-          onMoveQueueItem={moveQueueItem}
-          onRemoveFromQueue={removeFromQueue}
-          onOpenSleepTimer={openSleepTimer}
-          onOpenEqualizer={openEqualizerFromPlayer}
-          onDeleteTrack={deleteFromPlayer}
-          totalPlays={playerTotalPlays}
-          trackAfterSkip={playbackController.trackAfterSkip}
-          equalizerPreset={equalizerPresetName}
-          recentTracks={recentTracks}
-        />
+        // Closed, the player stays mounted: what it holds must know it's out of sight and rest.
+        <PageVisible.Provider value={isFullPlayerOpen}>
+          <FullPlayerHost
+            fallbackTrack={playerTrack}
+            isOpen={isFullPlayerOpen}
+            playCount={playCount}
+            onOpenGroup={openPlayerGroup}
+            showAudioDetails={preferences.showAudioDetails}
+            onOpenChange={changePlayerOpen}
+            transition={playerTransition}
+            onTogglePlayback={togglePlayback}
+            onPrevious={skipPrevious}
+            onNext={skipNext}
+            onToggleShuffle={toggleShuffle}
+            onCycleRepeat={cycleRepeatMode}
+            onSeek={seekToRatio}
+            onSelectQueueTrack={skipToQueueIndex}
+            onMoveQueueItem={moveQueueItem}
+            onRemoveFromQueue={removeFromQueue}
+            onOpenSleepTimer={openSleepTimer}
+            onOpenEqualizer={openEqualizerFromPlayer}
+            onDeleteTrack={deleteFromPlayer}
+            totalPlays={playerTotalPlays}
+            trackAfterSkip={playbackController.trackAfterSkip}
+            equalizerPreset={equalizerPresetName}
+            recentTracks={recentTracks}
+          />
+        </PageVisible.Provider>
       )}
       {/* Above the dock, or under the header while the full player is open. */}
       <ToastHost bottom={dockHeight + 12} top={isFullPlayerOpen ? insets.top + 78 : null} />

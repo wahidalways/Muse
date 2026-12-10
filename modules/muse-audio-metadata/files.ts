@@ -16,13 +16,14 @@ export type OutputOptions = {
 
 /**
  * What the output does right now. mode: "idle" before anything played,
- * "standard" (16-bit path), "hiRes" (float path), "bitPerfect", or
+ * "standard" (16-bit path), "hiRes" (float path), "bitPerfect",
+ * "offload" (the phone's audio chip decodes the song itself, saving battery), or
  * "dopBlocked" (DSD over PCM had no DoP DAC, so silence plays).
  * note: "noDac" (bit-perfect on, no USB DAC) or "dacRate" (the DAC has no
  * bit-perfect mode at this rate).
  */
 export type OutputState = {
-  mode: 'idle' | 'standard' | 'hiRes' | 'bitPerfect' | 'dopBlocked';
+  mode: 'idle' | 'standard' | 'hiRes' | 'bitPerfect' | 'offload' | 'dopBlocked';
   sampleRate?: number;
   channels?: number;
   outputBits?: number;

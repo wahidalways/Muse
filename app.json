@@ -2,10 +2,13 @@
   "expo": {
     "name": "Muse",
     "slug": "muse-offline-player",
-    "version": "1.9.1",
+    "version": "1.9.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
+    "experiments": {
+      "reactCompiler": true
+    },
     "plugins": [
       [
         "expo-media-library",
@@ -139,7 +142,7 @@
     },
     "android": {
       "package": "com.muse.offlineplayer",
-      "versionCode": 10,
+      "versionCode": 11,
       "blockedPermissions": [
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",

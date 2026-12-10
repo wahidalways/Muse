@@ -2,6 +2,7 @@ import { memo, useCallback, useContext, useEffect, useRef, useState, type Compon
 import {
   ActivityIndicator,
   BackHandler,
+  PixelRatio,
   StyleSheet,
   Text,
   View,
@@ -36,6 +37,7 @@ import {
 } from '../components/icons';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { MarqueeText } from '../components/MarqueeText';
+import { PageVisible } from '../components/TabLayer';
 import { PressableScale } from '../components/PressableScale';
 import { showToast } from '../components/Toast';
 import { EASE_OUT, project, rubberband } from '../motion/motion';
@@ -109,6 +111,17 @@ const VINYL_SHARE = 0.92;
 /** The top row's cover in Lyrics and Up Next. */
 const THUMB = 56;
 
+const PIXEL = PixelRatio.get();
+/**
+ * Whole device pixels for a slide. Skia keeps a blurred shadow per subpixel offset, so a sheet moving by
+ * fractions of a pixel left it a new copy of every shadow on the sheet each frame, held until its budget filled.
+ * Above its users: a worklet takes the values it names when it is declared.
+ */
+function toPixel(value: number) {
+  'worklet';
+  return Math.round(value * PIXEL) / PIXEL;
+}
+
 /**
  * The sheet's top edge: the mini card's top at 0, the screen top at 1. At
  * module scope, so the morph's animated styles keep the same worklet across
@@ -116,7 +129,7 @@ const THUMB = 56;
  */
 function sheetTop(open: number, transition: PlayerTransition, windowHeight: number) {
   'worklet';
-  return interpolate(open, [0, 1], [sheetTravel(transition, windowHeight), 0], Extrapolation.EXTEND);
+  return toPixel(interpolate(open, [0, 1], [sheetTravel(transition, windowHeight), 0], Extrapolation.EXTEND));
 }
 
 type PlayerMode = 'cover' | 'lyrics' | 'queue';
@@ -623,8 +636,9 @@ export const FullPlayer = memo(function FullPlayer({
   if (metaStart.id !== shown.id || metaStart.open !== isOpen) {
     setMetaStart({ id: shown.id, open: isOpen, audio: audio !== null, plays: playCount !== null });
   }
-  const audioIn = metaStart.id === shown.id && metaStart.audio ? undefined : META_IN;
-  const playsIn = metaStart.id === shown.id && metaStart.plays ? undefined : META_IN;
+  // Closed, nothing fades: no one sees it, and under the glass each faded frame redraws the window.
+  const audioIn = !isOpen || (metaStart.id === shown.id && metaStart.audio) ? undefined : META_IN;
+  const playsIn = !isOpen || (metaStart.id === shown.id && metaStart.plays) ? undefined : META_IN;
 
   // Starts at its resting size, so opening the player does not animate it.
   // Settings › Now Playing can keep it full size while paused.
@@ -729,13 +743,13 @@ export const FullPlayer = memo(function FullPlayer({
   // Everything else about the cover view fades as the pane comes in.
   const heroRestStyle = useAnimatedStyle(() => ({
     opacity: 1 - modeProgress.get(),
-    transform: [{ translateY: modeProgress.get() * 10 }],
+    transform: [{ translateY: toPixel(modeProgress.get() * 10) }],
   }));
   const paneStyle = useAnimatedStyle(() => ({
     opacity: interpolate(modeProgress.get(), [0.2, 1], [0, 1], Extrapolation.CLAMP),
   }));
   const paneBodyStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - modeProgress.get()) * 14 }],
+    transform: [{ translateY: toPixel((1 - modeProgress.get()) * 14) }],
   }));
   const thumbStyle = useAnimatedStyle(() => ({ opacity: modeProgress.get() >= 0.999 ? 1 : 0 }));
 
@@ -1029,20 +1043,23 @@ export const FullPlayer = memo(function FullPlayer({
     <>
       {pane === 'lyrics' && isOpen && lyricsKnown && <LyricsView lyrics={trackLyrics} onSeekTo={seekToSeconds} />}
       {queueKept && (
-        <QueuePane
-          shown={pane === 'queue'}
-          queue={queue}
-          currentIndex={currentIndex}
-          recent={recentTracks}
-          isPlaying={isPlaying}
-          shuffle={shuffle}
-          repeatMode={repeatMode}
-          onSelect={onSelectQueueTrack}
-          onMove={onMoveQueueItem}
-          onRemove={onRemoveFromQueue}
-          onToggleShuffle={onToggleShuffle}
-          onCycleRepeat={onCycleRepeat}
-        />
+        // Kept mounted once built: its playing bars must rest unless Up Next is actually on screen.
+        <PageVisible.Provider value={isOpen && pane === 'queue'}>
+          <QueuePane
+            shown={pane === 'queue'}
+            queue={queue}
+            currentIndex={currentIndex}
+            recent={recentTracks}
+            isPlaying={isPlaying}
+            shuffle={shuffle}
+            repeatMode={repeatMode}
+            onSelect={onSelectQueueTrack}
+            onMove={onMoveQueueItem}
+            onRemove={onRemoveFromQueue}
+            onToggleShuffle={onToggleShuffle}
+            onCycleRepeat={onCycleRepeat}
+          />
+        </PageVisible.Provider>
       )}
     </>
   );
@@ -1146,8 +1163,8 @@ export const FullPlayer = memo(function FullPlayer({
           // full-screen bitmap (about 10 MB) painted on the UI thread per tint.
           <Animated.View
             key={wash[0]}
-            entering={WASH_IN}
-            exiting={WASH_OUT}
+            entering={isOpen ? WASH_IN : undefined}
+            exiting={isOpen ? WASH_OUT : undefined}
             style={[StyleSheet.absoluteFill, { backgroundImage: washImage(wash) }]}
           />
         )}

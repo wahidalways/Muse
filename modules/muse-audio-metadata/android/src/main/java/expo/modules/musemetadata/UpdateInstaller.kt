@@ -29,6 +29,11 @@ internal object UpdateInstaller {
     cancelled = true
   }
 
+  /** At launch: the APK Android installed (or the person backed out of), 30 MB nothing else deletes. No download outlives a launch. */
+  fun deleteDownloads(context: Context) {
+    File(context.cacheDir, "updates").deleteRecursively()
+  }
+
   /** Downloads to cache/updates/<name>; `progress(received, total)` about every 1%. Returns the file, or throws. */
   fun download(context: Context, url: String, name: String, sha256: String?, size: Long?, progress: (Long, Long) -> Unit): File {
     cancelled = false
