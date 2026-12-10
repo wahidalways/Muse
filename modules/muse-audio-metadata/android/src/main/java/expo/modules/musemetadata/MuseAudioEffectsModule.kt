@@ -18,6 +18,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.kotlin.sharedobjects.SharedRef
+import expo.modules.musemetadata.playback.MuseOutput
 import java.lang.ref.WeakReference
 
 /** Phone makers' Dolby apps. Listed in this module's manifest <queries> so they are visible. */
