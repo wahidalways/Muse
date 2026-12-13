@@ -186,6 +186,8 @@ export type SkinModule = {
   visual: (contentWidth: number, classicSize: number) => { size: number; radius: number };
   /** Drawn inside the player's card, behind everything (it grows with the card when the player opens). */
   Backdrop: ComponentType<{
+    /** The card's corners. The card does not clip (too slow while it grows), so every fill rounds its own. */
+    radius: number;
     track: MusicTrack;
     theme: Theme;
     coverColor: PlayerBodyProps['coverColor'];

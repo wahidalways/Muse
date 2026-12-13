@@ -1154,7 +1154,7 @@ export const FullPlayer = memo(function FullPlayer({
         style={[StyleSheet.absoluteFill, styles.screen, sheetLayout.card, cardStyle]}
       >
         {bodySkin && (
-          <bodySkin.Backdrop track={shown} theme={theme} coverColor={tintColor} isPlaying={isPlaying} isOpen={isOpen} motion={swipe.motion} />
+          <bodySkin.Backdrop radius={CARD_RADIUS} track={shown} theme={theme} coverColor={tintColor} isPlaying={isPlaying} isOpen={isOpen} motion={swipe.motion} />
         )}
         {/* Every design gets the wash over its own background, but Sleeve: its whole board is already the cover's colour. */}
         {skin !== 'sleeve' && wash && (
@@ -1165,7 +1165,7 @@ export const FullPlayer = memo(function FullPlayer({
             key={wash[0]}
             entering={isOpen ? WASH_IN : undefined}
             exiting={isOpen ? WASH_OUT : undefined}
-            style={[StyleSheet.absoluteFill, { backgroundImage: washImage(wash) }]}
+            style={[StyleSheet.absoluteFill, { backgroundImage: washImage(wash), borderRadius: CARD_RADIUS }]}
           />
         )}
       </Animated.View>
@@ -1676,9 +1676,10 @@ const sheetLayout = StyleSheet.create({
     backgroundColor: '#000000',
   },
   card: {
-    overflow: 'hidden',
     // Fixed, like a sheet's: animating it would make the morph stutter.
     // The mini player card's, so the sheet grows out of its exact shape.
+    // No clip: a rounded clip was cut again at every width as the card grew (a third
+    // of the frames ran late), so each fill inside rounds its own corners.
     borderRadius: CARD_RADIUS,
   },
   flyingArt: {

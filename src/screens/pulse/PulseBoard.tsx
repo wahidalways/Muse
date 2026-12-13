@@ -5,16 +5,15 @@ import { ScrollView } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   LinearTransition,
-  cancelAnimation,
   useAnimatedStyle,
-  useDerivedValue,
+  useReducedMotion,
   useSharedValue,
   withDelay,
-  withRepeat,
   withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { PLAY_STEP_MS, usePlayStep } from '../../motion/playStep';
 import Svg, { Circle, Path } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ListeningEvent, MusicTrack } from '../../types';
@@ -701,7 +700,14 @@ function JumpBackIn({ data, tracksById, currentTrack, isPlaying, active, onPlayT
       <Text accessibilityRole="header" style={[styles.lnHead, styles.lnBlockHead]}>
         Jump back in
       </Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.lnShelf} contentContainerStyle={styles.lnShelfContent}>
+      {/* No stretch at its ends: once it stuck mid-pull, and a stretched shelf redraws the whole screen under the glass every frame. */}
+      <ScrollView
+        horizontal
+        overScrollMode="never"
+        showsHorizontalScrollIndicator={false}
+        style={styles.lnShelf}
+        contentContainerStyle={styles.lnShelfContent}
+      >
         {data.recent.map((event, index) => {
           const track = tracksById.get(event.trackId);
           const isCurrent = currentTrack?.id === event.trackId;
@@ -1344,26 +1350,22 @@ function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onP
 const GROOVES = [46, 42, 38.5, 35, 31.5, 28, 24.5];
 const RECORD_TURN_MS = 2400;
 /**
- * The record turns in steps, 20 a second like the playing bars (EqualizerBars): under the glass every change
- * redraws the whole screen, and turning every frame did so 120 times a second while the month's top song played.
- * The grooves are circles, so only the label shows the steps.
+ * The record turns in steps on the shared play grid (motion/playStep), on the same frames as the playing bars
+ * and the line: under the glass every change redraws the whole screen, and turning every frame did so 120 times
+ * a second while the month's top song played. The grooves are circles, so only the label shows the steps.
  */
-const RECORD_STEP_DEG = (360 * 50) / RECORD_TURN_MS;
+const RECORD_STEP_DEG = (360 * PLAY_STEP_MS) / RECORD_TURN_MS;
 
 function Record({ track, size, spinning }: { track: MusicTrack; size: number; spinning: boolean }) {
   const styles = useAppStyles();
   const angle = useSharedValue(0);
   const entered = usePart(120, 760);
-  useEffect(() => {
-    if (spinning) {
-      angle.set(withRepeat(withTiming(angle.get() + 360, { duration: RECORD_TURN_MS, easing: Easing.linear }), -1));
-    } else {
-      // Stops where it is, like a record lifted off the platter.
-      cancelAnimation(angle);
-    }
-  }, [angle, spinning]);
-  // The turning angle reports every frame; this changes once a step, so the disc is redrawn only then.
-  const stepped = useDerivedValue(() => Math.round(angle.get() / RECORD_STEP_DEG) * RECORD_STEP_DEG);
+  const reduceMotion = useReducedMotion();
+  // One notch a step; stopped, it stays where it is, like a record lifted off the platter.
+  usePlayStep(spinning && !reduceMotion, () => {
+    'worklet';
+    angle.set(angle.get() + RECORD_STEP_DEG);
+  });
   const disc = Math.round(size * 0.9);
   const label = Math.round(size * 0.32);
   const left = Math.round(size * 0.39);
@@ -1371,7 +1373,7 @@ function Record({ track, size, spinning }: { track: MusicTrack; size: number; sp
     const enter = entered.get();
     return {
       opacity: enter,
-      transform: [{ translateY: (1 - enter) * RISE }, { rotate: `${stepped.get() - (1 - enter) * 90}deg` }],
+      transform: [{ translateY: (1 - enter) * RISE }, { rotate: `${angle.get() - (1 - enter) * 90}deg` }],
     };
   });
   const groove = String(styles.lnGroove.color);

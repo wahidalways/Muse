@@ -24,6 +24,7 @@ import Animated, {
   Easing,
   ReduceMotion,
   useAnimatedProps,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
@@ -38,6 +39,7 @@ import Svg, { Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { EASE_OUT, clamp } from '../motion/motion';
+import { usePlayStep } from '../motion/playStep';
 import { getPlaybackController } from '../playback/PlaybackController';
 import { usePlaybackProgress } from '../playback/usePlayback';
 import { useAppStyles } from '../theme/styles';
@@ -185,17 +187,19 @@ export function useFillStyle(ratio: SharedValue<number>, width: SharedValue<numb
 
 export function MiniPlayerProgress({
   fallbackDuration,
+  isPlaying,
   live = true,
   trackStyle,
 }: {
   fallbackDuration: number;
+  isPlaying: boolean;
   live?: boolean;
   trackStyle?: StyleProp<ViewStyle>;
 }) {
   const styles = useAppStyles();
   const { ratio } = useSmoothProgress(fallbackDuration, undefined, live);
   const width = useSharedValue(0);
-  const fillStyle = useFillStyle(ratio, width);
+  const fillStyle = useSteppedFill(ratio, width, live && isPlaying);
   return (
     <View
       style={[styles.miniPlayerTrack, trackStyle]}
@@ -206,6 +210,36 @@ export function MiniPlayerProgress({
       />
     </View>
   );
+}
+
+/**
+ * The mini player's fill: while it glides it moves only on the shared play grid (motion/playStep), on the
+ * same frames as the playing bars and the record, so under the glass their redraws don't add up. A whole
+ * pixel at a time, as useFillStyle. Otherwise (paused, a new song, hidden) it follows at once.
+ */
+function useSteppedFill(ratio: SharedValue<number>, width: SharedValue<number>, gliding: boolean) {
+  const scale = PixelRatio.get();
+  const offset = useSharedValue(0);
+  const place = () => {
+    'worklet';
+    const pixel = Math.round((ratio.get() - 1) * width.get() * scale) / scale;
+    if (pixel !== offset.get()) {
+      offset.set(pixel);
+    }
+  };
+  usePlayStep(gliding, place);
+  useAnimatedReaction(
+    () => Math.round((ratio.get() - 1) * width.get() * scale) / scale,
+    () => {
+      if (!gliding) {
+        place();
+      }
+    },
+    [gliding],
+  );
+  return useAnimatedStyle(() => ({
+    transform: [{ translateX: offset.get() }],
+  }));
 }
 
 /**
