@@ -1,52 +1,26 @@
 import { useContext, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, {
-  cancelAnimation,
-  Easing,
-  ReduceMotion,
-  useAnimatedStyle,
-  useDerivedValue,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-  type SharedValue,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import { PLAY_STEP_MS, usePlayStep } from '../motion/playStep';
 import { useAppStyles } from '../theme/styles';
 import { PageVisible } from './TabLayer';
 
 /** Each bar bounces at its own pace (ms up, then as long down) so the three never move in step. */
 const BAR_SPEEDS = [420, 560, 360];
 const REST = 0.3;
-/**
- * The bars step this often rather than every frame. Under the glass blur any change redraws the
- * whole screen, so bars moving every frame kept the phone redrawing 120 times a second (load test,
- * 2026-12-09); 20 steps a second, each a pixel or two at these sizes, look the same.
- */
-const STEP_MS = 50;
-/** One turn of the shared clock: a multiple of every bar's bounce (2 × speed), so the loop is seamless. */
-const LOOP_MS = 10080;
 
 /** Three small bars that bounce while music plays and rest when paused or out of sight. */
 export function EqualizerBars({ playing, size = 12 }: { playing: boolean; size?: number }) {
   const visible = useContext(PageVisible);
+  const reduceMotion = useReducedMotion();
   const moving = playing && visible;
-  const clock = useSharedValue(0);
+  // On the shared play grid (motion/playStep): they step on the same frames as the record and the line.
+  const step = usePlayStep(moving && !reduceMotion);
   // 0 at rest, 1 bouncing: the bars glide between the two.
   const motion = useSharedValue(0);
-
   useEffect(() => {
-    if (moving) {
-      clock.set(0);
-      clock.set(withRepeat(withTiming(LOOP_MS, { duration: LOOP_MS, easing: Easing.linear, reduceMotion: ReduceMotion.System }), -1));
-    } else {
-      cancelAnimation(clock);
-    }
     motion.set(withTiming(moving ? 1 : 0, { duration: 200 }));
-    return () => cancelAnimation(clock);
-  }, [clock, motion, moving]);
-
-  // The clock reports every frame; this changes only once a step.
-  const step = useDerivedValue(() => Math.floor(clock.get() / STEP_MS) * STEP_MS);
+  }, [motion, moving]);
 
   return (
     <View style={[barStyles.row, { height: size }]} accessible={false}>
@@ -69,7 +43,7 @@ function bounceAt(time: number, speed: number) {
 function Bar({ step, motion, speed, height }: { step: SharedValue<number>; motion: SharedValue<number>; speed: number; height: number }) {
   const styles = useAppStyles();
   const style = useAnimatedStyle(() => ({
-    transform: [{ scaleY: REST + (bounceAt(step.get(), speed) - REST) * motion.get() }],
+    transform: [{ scaleY: REST + (bounceAt(step.get() * PLAY_STEP_MS, speed) - REST) * motion.get() }],
   }));
 
   return <Animated.View style={[styles.chartFill, barStyles.bar, { height }, style]} />;

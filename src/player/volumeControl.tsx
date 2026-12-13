@@ -79,8 +79,18 @@ function setLevel(percent: number) {
   const step = phoneStep(percent, PHONE_STEPS);
   fineLevel = percent;
   getPlaybackController().setFineGain(fineGain(percent, step, PHONE_STEPS));
-  writeVolume(step / PHONE_STEPS);
+  // Most levels of a drag share the phone's step: only a new step is a call to Android (two binder calls each).
+  if (step !== writtenStep) {
+    writeVolume(step / PHONE_STEPS);
+    writtenStep = step;
+  }
   fineWatch ??= listenToVolume(currentLevel);
+}
+
+/** The phone step the slider wrote last. Forgotten as a drag starts and when the phone moves by itself, so it's always sent then. */
+let writtenStep: number | null = null;
+function forgetWrittenStep() {
+  writtenStep = null;
 }
 
 /**
@@ -97,6 +107,7 @@ function currentLevel(): number | null {
     return fineLevel;
   }
   fineLevel = null;
+  writtenStep = null;
   fineWatch?.remove();
   fineWatch = null;
   getPlaybackController().setFineGain(1);
@@ -185,6 +196,7 @@ function useVolume(active: boolean): VolumeControl & { shown: boolean } {
         reading.set(withTiming(1, { duration: READ_IN_MS }));
         // Sent even when it is the step picked last time: the buttons may have moved the volume since.
         pickedStep.set(-1);
+        scheduleOnRN(forgetWrittenStep);
         touchedAt.set(Date.now());
         follow(event.x);
       },
@@ -207,6 +219,7 @@ function useVolume(active: boolean): VolumeControl & { shown: boolean } {
   const drag = usePanGesture(gesture);
   const step = (delta: number) => {
     const level = Math.min(100, Math.max(0, Math.round(percent + delta * 100)));
+    forgetWrittenStep();
     pickStep(level);
     volume.set(withTiming(level / 100, GLIDE));
   };

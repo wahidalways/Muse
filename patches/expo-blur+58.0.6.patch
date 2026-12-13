@@ -87,10 +87,10 @@ index 0000000..713ace5
 +}
 diff --git a/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java
 new file mode 100644
-index 0000000..7dbd8e6
+index 0000000..3877e7b
 --- /dev/null
 +++ b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java
-@@ -0,0 +1,530 @@
+@@ -0,0 +1,548 @@
 +/*
 + * BlurView, Copyright 2025 Dmytro Saviuk (github.com/Dimezis/BlurView), Apache License 2.0.
 + * Changed for Muse (2026): a copy of RenderNodeBlurController from BlurView
@@ -118,6 +118,7 @@ index 0000000..7dbd8e6
 +import android.graphics.BlendMode;
 +import android.graphics.Canvas;
 +import android.graphics.Color;
++import android.graphics.Matrix;
 +import android.graphics.Paint;
 +import android.graphics.Path;
 +import android.graphics.PorterDuff;
@@ -250,6 +251,8 @@ index 0000000..7dbd8e6
 +
 +    private final int[] targetLocation = new int[2];
 +    private final int[] blurViewLocation = new int[2];
++    private final Matrix locationMatrix = new Matrix();
++    private final float[] locationPoint = new float[2];
 +
 +    private final BlurView blurView;
 +    private final BlurTarget target;
@@ -616,9 +619,24 @@ index 0000000..7dbd8e6
 +        }
 +    }
 +
++    /**
++     * Where this view sits in the target, in the target's own units. Not screen pixels: while a parent of
++     * both scales (the app receding behind a sheet) those shrink every frame, so the blur showed the wrong
++     * rows and its window was recorded again each frame, redrawing everything cached around it.
++     */
 +    private void saveOnScreenLocation() {
-+        target.getLocationOnScreen(targetLocation);
-+        blurView.getLocationOnScreen(blurViewLocation);
++        locationPoint[0] = 0f;
++        locationPoint[1] = 0f;
++        locationMatrix.reset();
++        blurView.transformMatrixToGlobal(locationMatrix);
++        locationMatrix.mapPoints(locationPoint);
++        locationMatrix.reset();
++        target.transformMatrixToLocal(locationMatrix);
++        locationMatrix.mapPoints(locationPoint);
++        targetLocation[0] = 0;
++        targetLocation[1] = 0;
++        blurViewLocation[0] = Math.round(locationPoint[0]);
++        blurViewLocation[1] = Math.round(locationPoint[1]);
 +    }
 +}
 diff --git a/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt b/node_modules/expo-blur/android/src/main/java/expo/modules/blur/ExpoBlurView.kt

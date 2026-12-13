@@ -21,12 +21,14 @@ import { SleeveVolume, sleeveVolumeTone } from './progress';
 
 /** The board behind the whole player: the edition's colour, pulled in afresh with each song. */
 function SleeveBackdrop({
+  radius,
   track,
   theme,
   coverColor,
   isOpen,
   motion,
 }: {
+  radius: number;
   track: MusicTrack;
   theme: 'light' | 'dark';
   coverColor: PlayerBodyProps['coverColor'];
@@ -35,7 +37,7 @@ function SleeveBackdrop({
   motion: SongMotion;
 }) {
   const { board } = useEdition(track, coverColor, theme, true);
-  return <Board color={board} animate={isOpen} motion={motion} />;
+  return <Board color={board} radius={radius} animate={isOpen} motion={motion} />;
 }
 
 /** A still of the sleeve at the phone's size, for the skin picker. */

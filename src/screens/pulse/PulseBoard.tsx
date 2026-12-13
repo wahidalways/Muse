@@ -5,15 +5,15 @@ import { ScrollView } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   LinearTransition,
-  cancelAnimation,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withDelay,
-  withRepeat,
   withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { PLAY_STEP_MS, usePlayStep } from '../../motion/playStep';
 import Svg, { Circle, Path } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ListeningEvent, MusicTrack } from '../../types';
@@ -30,7 +30,7 @@ import { hapticImpact, hapticSelection } from '../../utils/haptics';
 import { useAppStyles } from '../../theme/styles';
 import { EASE_OUT, SNAP_BACK_SPRING } from '../../motion/motion';
 import type { Recap } from './RecapStory';
-import { RevealView, part, useIntro, useLite, useTileClock, useTileStarted } from './reveal';
+import { RevealView, part, useIntro, useLite, usePart, useTileClock, useTileStarted } from './reveal';
 
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -543,8 +543,8 @@ function RecapCard({ recap, recapNew, recapFolded, tracksById, onFoldRecap, onOp
 /** The recap's story segments: the first lit, the rest waiting, drawn in from the left as one. */
 function StorySegments({ count }: { count: number }) {
   const styles = useAppStyles();
-  const clock = useTileClock();
-  const fill = useAnimatedStyle(() => ({ transform: [{ scaleX: clock ? part(clock.get(), 120, 520) : 1 }] }));
+  const drawn = usePart(120, 520);
+  const fill = useAnimatedStyle(() => ({ transform: [{ scaleX: drawn.get() }] }));
   return (
     <Animated.View style={[styles.lnSegs, { transformOrigin: 'left' }, fill]} accessible={false}>
       {Array.from({ length: count }, (_, index) => (
@@ -569,9 +569,9 @@ const FAN_BIG = [
 /** Covers fanned out; they rise in and turn to their tilt on first view, top card last. One style for the fan. */
 function Fan({ covers, size, spots, box }: { covers: MusicTrack[]; size: number; spots: { x: number; y: number; rotate: number }[]; box: object }) {
   const styles = useAppStyles();
-  const clock = useTileClock();
+  const dealt = usePart(200, 560);
   const deal = useAnimatedStyle(() => {
-    const progress = clock ? part(clock.get(), 200, 560) : 1;
+    const progress = dealt.get();
     return { opacity: progress, transform: [{ translateY: (1 - progress) * RISE }] };
   });
   // A lone cover sits straight: a tilt only reads as a fan when there are two.
@@ -663,9 +663,9 @@ function MixItem({
   onOpen: () => void;
 }) {
   const styles = useAppStyles();
-  const clock = useTileClock();
+  const entered = usePart(index * 60, 420);
   const enter = useAnimatedStyle(() => {
-    const progress = clock ? part(clock.get(), index * 60, 420) : 1;
+    const progress = entered.get();
     return { opacity: progress, transform: [{ translateY: (1 - progress) * RISE }] };
   });
   return (
@@ -700,7 +700,14 @@ function JumpBackIn({ data, tracksById, currentTrack, isPlaying, active, onPlayT
       <Text accessibilityRole="header" style={[styles.lnHead, styles.lnBlockHead]}>
         Jump back in
       </Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.lnShelf} contentContainerStyle={styles.lnShelfContent}>
+      {/* No stretch at its ends: once it stuck mid-pull, and a stretched shelf redraws the whole screen under the glass every frame. */}
+      <ScrollView
+        horizontal
+        overScrollMode="never"
+        showsHorizontalScrollIndicator={false}
+        style={styles.lnShelf}
+        contentContainerStyle={styles.lnShelfContent}
+      >
         {data.recent.map((event, index) => {
           const track = tracksById.get(event.trackId);
           const isCurrent = currentTrack?.id === event.trackId;
@@ -737,9 +744,9 @@ function JumpBackIn({ data, tracksById, currentTrack, isPlaying, active, onPlayT
 
 /** Shelf items rise in, one after another, on first view; only the first few animate. Nothing on Home moves sideways at launch. */
 function RiseItem({ index, children }: { index: number; children: ReactNode }) {
-  const clock = useTileClock();
+  const risen = usePart(Math.min(index, 4) * 60, 420);
   const rise = useAnimatedStyle(() => {
-    const progress = clock ? part(clock.get(), Math.min(index, 4) * 60, 420) : 1;
+    const progress = risen.get();
     return { opacity: progress, transform: [{ translateY: (1 - progress) * RISE }] };
   });
   // Only the first few on screen rise; the rest are off to the right anyway.
@@ -827,8 +834,8 @@ function Week({ board, data, live, room }: BoardProps & { room: number }) {
 /** A day's bar: its height is its value (live steps just set it); it grows from the baseline once, on first view. */
 function WeekBar({ ratio, delay, today, paired }: { ratio: number; delay: number; today: boolean; paired: boolean }) {
   const styles = useAppStyles();
-  const clock = useTileClock();
-  const grow = useAnimatedStyle(() => ({ transform: [{ scaleY: clock ? part(clock.get(), delay, 700) : 1 }] }));
+  const grown = usePart(delay, 700);
+  const grow = useAnimatedStyle(() => ({ transform: [{ scaleY: grown.get() }] }));
   return (
     <Animated.View
       style={[styles.lnWeekBar, paired && styles.lnWeekBarPaired, today && styles.lnAccFill, { height: `${Math.max(3, ratio * 100)}%` }, grow]}
@@ -996,8 +1003,8 @@ function Goal({ data, live, goalMoment }: BoardProps) {
 /** The run in days, and a tally of the last seven: ink for a day played, the accent for today. */
 function Streak({ data }: BoardProps) {
   const styles = useAppStyles();
-  const clock = useTileClock();
-  const grow = useAnimatedStyle(() => ({ transform: [{ scaleY: clock ? part(clock.get(), 120, 600) : 1 }] }));
+  const grown = usePart(120, 600);
+  const grow = useAnimatedStyle(() => ({ transform: [{ scaleY: grown.get() }] }));
   const { current, best, previousBest, playedToday, last7 } = data.streak;
   const isNewBest = current > previousBest && previousBest > 0;
   const line =
@@ -1172,8 +1179,8 @@ function TopArtists({ wide, room, data, tracksById }: BoardProps & { wide: boole
 /** The hour you listen most, its bar in ink among the day's 24, and where now is. */
 function PeakHour({ wide, data }: BoardProps & { wide: boolean }) {
   const styles = useAppStyles();
-  const clock = useTileClock();
-  const grow = useAnimatedStyle(() => ({ transform: [{ scaleY: clock ? part(clock.get(), 150, 700) : 1 }] }));
+  const grown = usePart(150, 700);
+  const grow = useAnimatedStyle(() => ({ transform: [{ scaleY: grown.get() }] }));
   const { hours } = data.month;
   const peak = peakIndex(hours);
   const max = Math.max(...hours, 1);
@@ -1341,24 +1348,29 @@ function OnRepeat({ wide, data, tracksById, currentTrack, isPlaying, active, onP
 }
 
 const GROOVES = [46, 42, 38.5, 35, 31.5, 28, 24.5];
+const RECORD_TURN_MS = 2400;
+/**
+ * The record turns in steps on the shared play grid (motion/playStep), on the same frames as the playing bars
+ * and the line: under the glass every change redraws the whole screen, and turning every frame did so 120 times
+ * a second while the month's top song played. The grooves are circles, so only the label shows the steps.
+ */
+const RECORD_STEP_DEG = (360 * PLAY_STEP_MS) / RECORD_TURN_MS;
 
 function Record({ track, size, spinning }: { track: MusicTrack; size: number; spinning: boolean }) {
   const styles = useAppStyles();
   const angle = useSharedValue(0);
-  const clock = useTileClock();
-  useEffect(() => {
-    if (spinning) {
-      angle.set(withRepeat(withTiming(angle.get() + 360, { duration: 2400, easing: Easing.linear }), -1));
-    } else {
-      // Stops where it is, like a record lifted off the platter.
-      cancelAnimation(angle);
-    }
-  }, [angle, spinning]);
+  const entered = usePart(120, 760);
+  const reduceMotion = useReducedMotion();
+  // One notch a step; stopped, it stays where it is, like a record lifted off the platter.
+  usePlayStep(spinning && !reduceMotion, () => {
+    'worklet';
+    angle.set(angle.get() + RECORD_STEP_DEG);
+  });
   const disc = Math.round(size * 0.9);
   const label = Math.round(size * 0.32);
   const left = Math.round(size * 0.39);
   const discStyle = useAnimatedStyle(() => {
-    const enter = clock ? part(clock.get(), 120, 760) : 1;
+    const enter = entered.get();
     return {
       opacity: enter,
       transform: [{ translateY: (1 - enter) * RISE }, { rotate: `${angle.get() - (1 - enter) * 90}deg` }],
@@ -1431,8 +1443,8 @@ function clockTime(time: number, suffix = true): string {
 /** Your longest listen in one go, its bar against your average session's, and when it was. */
 function Session({ data }: BoardProps) {
   const styles = useAppStyles();
-  const clock = useTileClock();
-  const draw = useAnimatedStyle(() => ({ transform: [{ scaleX: clock ? part(clock.get(), 100, 640) : 1 }] }));
+  const drawn = usePart(100, 640);
+  const draw = useAnimatedStyle(() => ({ transform: [{ scaleX: drawn.get() }] }));
   const { longestSeconds, averageSeconds, longestStart, longestEnd } = data.month.sessions;
   const start = new Date(longestStart);
   const sameHalf = start.getHours() < 12 === new Date(longestEnd).getHours() < 12;
@@ -1472,8 +1484,8 @@ const NO_GENRE_TAGS = 'The songs you played lately have no genre tags';
 /** Your genres as one bar, and a key that names its parts. */
 function Genre({ wide, data }: BoardProps & { wide: boolean }) {
   const styles = useAppStyles();
-  const clock = useTileClock();
-  const draw = useAnimatedStyle(() => ({ transform: [{ scaleX: clock ? part(clock.get(), 100, 640) : 1 }] }));
+  const drawn = usePart(100, 640);
+  const draw = useAnimatedStyle(() => ({ transform: [{ scaleX: drawn.get() }] }));
   const shares = genreShares(data.month);
   if (shares.length === 0) {
     return (

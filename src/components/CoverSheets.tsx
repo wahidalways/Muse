@@ -26,12 +26,13 @@ import { launchImageLibraryAsync } from 'expo-image-picker';
 import { getFilePictures, type FilePicture } from '../../modules/muse-audio-metadata';
 import type { MusicTrack } from '../types';
 import { coverQuery, searchCovers, type OnlineCover } from '../library/coverSearch';
-import { saveImageCover, saveOnlineCover, setSongCover, useSongCover } from '../library/covers';
+import { removeSavedCover, saveImageCover, saveOnlineCover, savedCovers, setSongCover, useSongCover, type SongCover } from '../library/covers';
 import { usePreferences } from '../settings/preferences';
 import { useAppStyles } from '../theme/styles';
 import { EASE_OUT, clamp } from '../motion/motion';
 import { hapticSelection } from '../utils/haptics';
 import { AlbumArtwork, generatedArtFor } from './AlbumArtwork';
+import { ConfirmSheet, type ConfirmRequest } from './ConfirmSheet';
 import { HoldToView } from './HoldToView';
 import { ControlIcon } from './icons';
 import { MuseArtView } from './MuseArt';
@@ -120,14 +121,18 @@ const PICTURE_NAMES: Record<number, string> = {
 type OnlineState = { status: 'loading' } | { status: 'done'; covers: OnlineCover[]; offline: boolean };
 
 function ChangeCoverSheet({ track, onClose }: { track: MusicTrack | null; onClose: () => void }) {
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   return (
-    <Sheet visible={track !== null} eyebrow="ARTWORK" title="Change cover" tall closeLabel="Done" onClose={onClose}>
-      {track && <ChangeCoverBody track={track} />}
-    </Sheet>
+    <>
+      <ConfirmSheet request={confirm} onClose={() => setConfirm(null)} />
+      <Sheet visible={track !== null} eyebrow="ARTWORK" title="Change cover" tall closeLabel="Done" onClose={onClose}>
+        {track && <ChangeCoverBody track={track} onConfirm={setConfirm} />}
+      </Sheet>
+    </>
   );
 }
 
-function ChangeCoverBody({ track }: { track: MusicTrack }) {
+function ChangeCoverBody({ track, onConfirm }: { track: MusicTrack; onConfirm: (request: ConfirmRequest) => void }) {
   const styles = useAppStyles();
   const { width } = useWindowDimensions();
   const tile = Math.floor((width - 2 * SHEET_PADDING - 2 * GRID_GAP) / 3);
@@ -184,6 +189,31 @@ function ChangeCoverBody({ track }: { track: MusicTrack }) {
     );
   };
 
+  // Pictures saved for this song, read again after each save or removal. The one in use as "Your photo" or as
+  // a file picture shows on that tile instead.
+  const [saved, setSaved] = useState(() => savedCovers(track.id));
+  const savedTiles = saved.filter(
+    (file) => !(cover?.kind === 'image' && cover.uri === file.uri && (cover.ref === 'photo' || cover.ref.startsWith('file:'))),
+  );
+  /** Uses a cover that needs no saving (original, Muse art, a saved picture): a replaced file copy goes, so the list is read again. */
+  const choose = (next: SongCover | null) => {
+    hapticSelection();
+    setSongCover(track.id, next);
+    setSaved(savedCovers(track.id));
+  };
+  const removeSaved = (uri: string) =>
+    onConfirm({
+      eyebrow: 'ARTWORK',
+      title: 'Remove this saved cover?',
+      message: 'It is deleted from Muse. If the song shows it now, the original comes back. The music file is not touched.',
+      confirmLabel: 'Remove',
+      destructive: true,
+      onConfirm: () => {
+        removeSavedCover(track.id, uri);
+        setSaved(savedCovers(track.id));
+      },
+    });
+
   // A picture is saved into Muse first (online ones download), with a spinner on its tile.
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -201,6 +231,7 @@ function ChangeCoverBody({ track }: { track: MusicTrack }) {
       setFailed(true);
     } finally {
       setBusy(null);
+      setSaved(savedCovers(track.id));
     }
   };
   const choosePhoto = async () => {
@@ -234,10 +265,7 @@ function ChangeCoverBody({ track }: { track: MusicTrack }) {
           size={tile}
           label="Original"
           selected={chosen === 'original'}
-          onPress={() => {
-            hapticSelection();
-            setSongCover(track.id, null);
-          }}
+          onPress={() => choose(null)}
         >
           <AlbumArtwork track={track} size={tile} radius={0} original />
         </Tile>
@@ -260,10 +288,7 @@ function ChangeCoverBody({ track }: { track: MusicTrack }) {
           size={tile}
           label="Muse art"
           selected={chosen === 'muse'}
-          onPress={() => {
-            hapticSelection();
-            setSongCover(track.id, { kind: 'muse' });
-          }}
+          onPress={() => choose({ kind: 'muse' })}
         >
           <MuseArtView art={generatedArtFor(track, artSet)} size={tile} />
         </Tile>
@@ -281,6 +306,20 @@ function ChangeCoverBody({ track }: { track: MusicTrack }) {
             <ControlIcon name="plus" size={28} tone="accent" />
           )}
         </Tile>
+        {savedTiles.map((file) => (
+          <Tile
+            key={file.uri}
+            size={tile}
+            label="Saved"
+            caption="Hold to remove"
+            hint="Saved for this song. Hold to remove it"
+            selected={cover?.kind === 'image' && cover.uri === file.uri}
+            onPress={() => choose({ kind: 'image', uri: file.uri, ref: `saved:${file.name}` })}
+            onLongPress={() => removeSaved(file.uri)}
+          >
+            <Image source={{ uri: file.uri }} resizeMethod="resize" style={StyleSheet.absoluteFill} />
+          </Tile>
+        ))}
       </View>
 
       <Text style={styles.coverSheetLabel}>Found online</Text>
@@ -377,6 +416,7 @@ function Tile({
   selected,
   busy = false,
   onPress,
+  onLongPress,
   children,
 }: {
   size: number;
@@ -387,6 +427,7 @@ function Tile({
   selected: boolean;
   busy?: boolean;
   onPress: () => void;
+  onLongPress?: () => void;
   children: ReactNode;
 }) {
   const styles = useAppStyles();
@@ -398,6 +439,7 @@ function Tile({
       accessibilityState={{ checked: selected, busy }}
       disabled={busy}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={[{ width: size }]}
     >
       <View>

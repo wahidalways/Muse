@@ -259,7 +259,7 @@ export function MiniProgressLine({
       // Dimmed while paused, so paused reads at a glance, not only from the glyph.
       style={[styles.miniPlayerLine, !isPlaying && styles.miniPlayerLinePaused]}
     >
-      <MiniPlayerProgress fallbackDuration={fallbackDuration} live={live} trackStyle={trackStyle} />
+      <MiniPlayerProgress fallbackDuration={fallbackDuration} isPlaying={isPlaying} live={live} trackStyle={trackStyle} />
     </View>
   );
 }

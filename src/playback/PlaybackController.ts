@@ -809,7 +809,8 @@ export class PlaybackController {
     this.expectPlaying(false);
     this.pendingSeek = null;
     void this.player.seekTo(0).catch(() => undefined);
-    this.update({ sleepAtTrackEnd: false, error: 'Sleep timer ended. Playback paused.' });
+    // A timer ending is a plain pause, not an error (no notice, no Skip).
+    this.update({ sleepAtTrackEnd: false });
     this.save();
   }
 
@@ -1115,10 +1116,7 @@ export class PlaybackController {
     } else if (sleepTimerEndsAt !== null && Date.now() >= sleepTimerEndsAt) {
       this.player.pause();
       this.expectPlaying(false);
-      this.update({
-        sleepTimerEndsAt: null,
-        error: 'Sleep timer ended. Playback paused.',
-      });
+      this.update({ sleepTimerEndsAt: null });
     }
 
     if (!status.playing && Date.now() < this.keepPlayingUntil) {

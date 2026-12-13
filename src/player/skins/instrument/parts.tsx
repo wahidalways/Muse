@@ -164,7 +164,8 @@ export function Roll({
 }) {
   const [state, setState] = useState({ now: text, old: null as string | null, id: 0 });
   if (state.now !== text) {
-    setState({ now: text, old: animate ? state.now : null, id: state.id + 1 });
+    // A new key only when it rolls: a still change just updates the text, instead of a fresh native view every second.
+    setState({ now: text, old: animate ? state.now : null, id: animate ? state.id + 1 : state.id });
   }
   // Each change mounts fresh pieces, so the new value starts hidden below on its first frame.
   return (

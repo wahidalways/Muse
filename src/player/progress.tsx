@@ -24,6 +24,7 @@ import Animated, {
   Easing,
   ReduceMotion,
   useAnimatedProps,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
@@ -38,6 +39,7 @@ import Svg, { Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { EASE_OUT, clamp } from '../motion/motion';
+import { usePlayStep } from '../motion/playStep';
 import { getPlaybackController } from '../playback/PlaybackController';
 import { usePlaybackProgress } from '../playback/usePlayback';
 import { useAppStyles } from '../theme/styles';
@@ -185,17 +187,19 @@ export function useFillStyle(ratio: SharedValue<number>, width: SharedValue<numb
 
 export function MiniPlayerProgress({
   fallbackDuration,
+  isPlaying,
   live = true,
   trackStyle,
 }: {
   fallbackDuration: number;
+  isPlaying: boolean;
   live?: boolean;
   trackStyle?: StyleProp<ViewStyle>;
 }) {
   const styles = useAppStyles();
   const { ratio } = useSmoothProgress(fallbackDuration, undefined, live);
   const width = useSharedValue(0);
-  const fillStyle = useFillStyle(ratio, width);
+  const fillStyle = useSteppedFill(ratio, width, live && isPlaying);
   return (
     <View
       style={[styles.miniPlayerTrack, trackStyle]}
@@ -206,6 +210,36 @@ export function MiniPlayerProgress({
       />
     </View>
   );
+}
+
+/**
+ * The mini player's fill: while it glides it moves only on the shared play grid (motion/playStep), on the
+ * same frames as the playing bars and the record, so under the glass their redraws don't add up. A whole
+ * pixel at a time, as useFillStyle. Otherwise (paused, a new song, hidden) it follows at once.
+ */
+function useSteppedFill(ratio: SharedValue<number>, width: SharedValue<number>, gliding: boolean) {
+  const scale = PixelRatio.get();
+  const offset = useSharedValue(0);
+  const place = () => {
+    'worklet';
+    const pixel = Math.round((ratio.get() - 1) * width.get() * scale) / scale;
+    if (pixel !== offset.get()) {
+      offset.set(pixel);
+    }
+  };
+  usePlayStep(gliding, place);
+  useAnimatedReaction(
+    () => Math.round((ratio.get() - 1) * width.get() * scale) / scale,
+    () => {
+      if (!gliding) {
+        place();
+      }
+    },
+    [gliding],
+  );
+  return useAnimatedStyle(() => ({
+    transform: [{ translateX: offset.get() }],
+  }));
 }
 
 /**
@@ -532,16 +566,20 @@ const WaveTrack = memo(function WaveTrack({ size, ratio, width, layoutWidth, hel
 /**
  * The wave's ends ease to the line, as the first wave did: it starts on the line at the track's start and
  * meets the handle level at the played end. The strip slides, so its ends can't carry the ease; these
- * round dots, 1 dp apart along the same curve, draw the two short ends instead (transform only, no redraw).
+ * round dots, 2 dp apart along the same curve, draw the two short ends instead (transform only, no redraw).
  */
 const TAPER_IN = 10;
 const TAPER_OUT = 14;
 // The dots run 2 dp past each clip edge: a slanted stroke cut square there would otherwise show a small bite.
 const SEAM = 2;
+// Each dot moves every frame: 2 dp apart halves them, and dots at least 3 dp wide still overlap.
+const DOT_STEP = 2;
+/** Dots from `from` to `to`, DOT_STEP apart, the last one on `to`. */
+const dotsBetween = (from: number, to: number) =>
+  Array.from({ length: Math.ceil((to - from) / DOT_STEP) + 1 }, (_, index) => Math.min(to, from + index * DOT_STEP));
 /** The first dot's round end sits at the track's start, where Straight's played line starts. */
-const taperInDots = (stroke: number) =>
-  Array.from({ length: TAPER_IN + SEAM - Math.floor(stroke / 2) + 1 }, (_, index) => Math.min(TAPER_IN + SEAM, stroke / 2 + index));
-const TAPER_OUT_DOTS = Array.from({ length: TAPER_OUT + SEAM + 1 }, (_, index) => index);
+const taperInDots = (stroke: number) => dotsBetween(stroke / 2, TAPER_IN + SEAM);
+const TAPER_OUT_DOTS = dotsBetween(0, TAPER_OUT + SEAM);
 
 /** How far from the line the wave is at `x` (0 at both ends, full height between the tapers). */
 function taperedRise(x: number, end: number, amplitude: number, shift: number, wavelength: number): number {

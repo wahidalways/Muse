@@ -73,19 +73,31 @@ export function useEdition(
  * The board: a flat colour that, when the edition changes, slides the new one
  * in over the old from the side the song came from. A layout animation
  * (transform only, on the UI thread) that starts off screen on its first frame.
- * It fills the full player's card, which rounds the corners.
+ * The full player's card does not clip, so the resting colour rounds its own
+ * corners. The sliding one stays square (a straight leading edge) and, once it
+ * has landed, becomes the resting colour.
  */
-export function Board({ color, animate, motion }: { color: string; animate: boolean; motion: SongMotion }) {
+export function Board({ color, radius, animate, motion }: { color: string; radius: number; animate: boolean; motion: SongMotion }) {
   const [layers, setLayers] = useState<{ under: string; over: string; enter: ReturnType<typeof boardIn> }>({ under: color, over: color, enter: BOARD_IN.still });
   if (color !== layers.over) {
     // The way the song changed, read as the new colour arrives (the player only moves to a skip's song after it shows).
     setLayers({ under: layers.over, over: color, enter: boardIn(motion) });
   }
-  const entering = animate && layers.under !== layers.over ? layers.enter : undefined;
+  const isSliding = layers.under !== layers.over;
+  useEffect(() => {
+    if (!isSliding) {
+      return;
+    }
+    // A little after the slide's last frame, so the hand-over never shows a step.
+    const landed = setTimeout(() => setLayers((now) => ({ ...now, under: now.over })), BOARD_MS + 100);
+    return () => clearTimeout(landed);
+  }, [isSliding, layers.over]);
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clip]}>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: layers.under }]} />
-      <Animated.View key={layers.over} entering={entering} style={[StyleSheet.absoluteFill, { backgroundColor: layers.over }]} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: layers.under, borderRadius: radius }]} />
+      {isSliding && (
+        <Animated.View key={layers.over} entering={animate ? layers.enter : undefined} style={[StyleSheet.absoluteFill, { backgroundColor: layers.over }]} />
+      )}
     </View>
   );
 }

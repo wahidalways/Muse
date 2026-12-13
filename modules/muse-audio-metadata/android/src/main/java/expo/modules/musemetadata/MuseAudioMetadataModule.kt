@@ -165,7 +165,9 @@ class MuseAudioMetadataModule : Module() {
       artworkTrim = Thread({
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
         runCatching { trimArtworkCache(artwork) }
-      }, "muse-artwork-trim").apply { start() }
+        runCatching { UpdateInstaller.deleteDownloads(context) }
+        runCatching { Waveform.trim(context) }
+      }, "muse-cache-trim").apply { start() }
     }
 
     // Many 90/120 Hz phones keep apps they do not know at 60 Hz, which halves

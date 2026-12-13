@@ -16,8 +16,8 @@ import { ART_RADIUS, Bar, Header, LensBody, Transport, b, deckGap, glassFill, le
 import { StillSeek, useStillBars } from './LensSeek';
 import { LENS_TIME_TEXT, lensColors, lensVolumeTone } from './look';
 
-function LensBackdrop({ theme }: { theme: Theme }) {
-  return <View style={[StyleSheet.absoluteFill, { backgroundColor: lensColors(theme, '').bg }]} />;
+function LensBackdrop({ theme, radius }: { theme: Theme; radius: number }) {
+  return <View style={[StyleSheet.absoluteFill, { backgroundColor: lensColors(theme, '').bg, borderRadius: radius }]} />;
 }
 
 const noop = () => undefined;

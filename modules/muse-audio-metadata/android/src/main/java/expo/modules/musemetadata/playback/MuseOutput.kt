@@ -172,7 +172,14 @@ internal class MuseAudioOutputProvider(
       "dop" to isDop,
     )
     var plan: Plan? = null
-    var state: Map<String, Any?> = base + mapOf("mode" to if (config.encoding == C.ENCODING_PCM_FLOAT) "hiRes" else "standard")
+    var state: Map<String, Any?> = base + mapOf(
+      // Offloaded (MuseAudioEffectsModule.applyOffload): the phone's audio chip decodes the song itself.
+      "mode" to when {
+        config.isOffload -> "offload"
+        config.encoding == C.ENCODING_PCM_FLOAT -> "hiRes"
+        else -> "standard"
+      },
+    )
     if (MuseOutput.bitPerfect && MuseOutput.bitPerfectSupported && isPcm) {
       val device = MuseOutput.usbDevice()
       val chosen = device?.let { choose(it, config.sampleRate, format.channelCount, config.encoding, formatConfig) }

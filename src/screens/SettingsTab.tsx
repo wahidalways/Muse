@@ -54,7 +54,7 @@ import {
   type PreviousButton,
   type StartTab,
 } from '../settings/preferences';
-import { artworkCacheBytes, clearArtworkCache } from '../library/artworkCache';
+import { cacheBytes as readCacheBytes, clearCache } from '../library/appCache';
 import { coverColor } from '../library/covers';
 import { hapticSelection } from '../utils/haptics';
 import { ArtStyleSheet } from '../components/ArtStyleSheet';
@@ -201,7 +201,7 @@ const SEARCH_INDEX: [string, string, Exclude<SettingsPage, 'search'>, string][] 
   ['clearHistory', 'Clear listening history', 'listening', 'delete stats reset'],
   ['backup', 'Back up now', 'app', 'export save new phone transfer'],
   ['restore', 'Restore from a backup', 'app', 'import new phone transfer'],
-  ['cache', 'Cover cache', 'app', 'storage space clear'],
+  ['cache', 'Cache', 'app', 'storage space clear covers waveforms'],
   ['haptics', 'Haptic feedback', 'app', 'vibration vibrate'],
   ['setup', 'Set up Muse again', 'app', 'tour onboarding guide help'],
   ['reset', 'Reset settings', 'app', 'defaults'],
@@ -1306,13 +1306,13 @@ const checkedAgo = (time: number) => {
 function AppPage({ accent, onSetUpAgain, onResetSettings, tracks }: Props) {
   const preferences = usePreferences();
   const switchColor = useSwitchColor(accent);
-  // Read after the page shows: it walks every saved cover on the JS thread.
+  // Read after the page shows: it walks every cached file on the JS thread.
   const [cacheBytes, setCacheBytes] = useState<number | null>(null);
   const [sizes, setSizes] = useState<{ photos: number; history: number } | null>(null);
   const [backupMade, setBackupMade] = useState<number | null>(null);
   const [busy, setBusy] = useState<'backup' | 'restore' | null>(null);
   useEffect(() => {
-    const frame = requestAnimationFrame(() => setCacheBytes(artworkCacheBytes()));
+    const frame = requestAnimationFrame(() => setCacheBytes(readCacheBytes()));
     void savedDataSizes().then(setSizes, () => undefined);
     void AsyncStorage.getItem(BACKUP_MADE_KEY).then(
       (value) => setBackupMade(value ? Number(value) || null : null),
@@ -1325,18 +1325,18 @@ function AppPage({ accent, onSetUpAgain, onResetSettings, tracks }: Props) {
   const confirmClearCache = () =>
     setConfirm({
       eyebrow: 'STORAGE',
-      title: 'Clear cover cache?',
-      message: 'Covers are made again, one by one, as songs show up. Your music is not touched.',
+      title: 'Clear the cache?',
+      message: 'Covers and waveforms are made again, one by one, as songs show up. Covers you picked and your music are not touched.',
       confirmLabel: 'Clear',
       destructive: true,
       onConfirm: () => {
         try {
-          clearArtworkCache();
+          clearCache();
         } catch {
           // A throw from a press handler would close the app in a release build.
-          showToast('Could not clear the cover cache', { icon: 'info' });
+          showToast('Could not clear the cache', { icon: 'info' });
         } finally {
-          setCacheBytes(artworkCacheBytes());
+          setCacheBytes(readCacheBytes());
         }
       },
     });
@@ -1450,15 +1450,15 @@ function AppPage({ accent, onSetUpAgain, onResetSettings, tracks }: Props) {
       <SettingsSection large title="Storage" inset={16} footer="Your music files are never touched.">
         <Find id="cache">
           <SettingsRow
-            title="Cover cache"
-            subtitle={cacheBytes === 0 ? 'Empty' : 'Tap to clear. Covers come back as songs show up'}
+            title="Cache"
+            subtitle={cacheBytes === 0 ? 'Empty' : 'Tap to clear. Covers and waveforms come back as songs show up'}
             detail={cacheBytes === null ? '…' : formatBytes(cacheBytes)}
             chevron={false}
             disabled={!cacheBytes}
             onPress={confirmClearCache}
           />
         </Find>
-        <SettingsInfoRow title="Photos you picked" detail={sizes ? formatBytes(sizes.photos) : '…'} />
+        <SettingsInfoRow title="Covers and photos you picked" detail={sizes ? formatBytes(sizes.photos) : '…'} />
         <SettingsInfoRow title="Listening history" detail={sizes ? formatBytes(sizes.history) : '…'} />
       </SettingsSection>
 

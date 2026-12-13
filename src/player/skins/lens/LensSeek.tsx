@@ -189,8 +189,21 @@ export function LensSeek({
   // Its own value: an animation started inside a style would start again each time the playhead moves a pixel.
   const held = useDerivedValue(() => withTiming(isScrubbing.get() ? 1 : 0, SCRUB_FEEDBACK));
   // The loupe's styles stand still while it is away, so a playing song moves only the playhead and the played part.
+  // A style wakes for every value it names, so the loupe's styles name this copy of x, still while it is away.
+  const loupeX = useDerivedValue(() => (held.get() === 0 ? 0 : x.get()));
+  // The magnified waves exist only while the loupe is up: kept built, each song change rasterised both (about
+  // 2 MB) even with no one scrubbing. They come in under the loupe's fade, and go once it has faded out.
+  const [isLoupeUp, setIsLoupeUp] = useState(false);
+  useAnimatedReaction(
+    () => isScrubbing.get() || held.get() > 0,
+    (up, before) => {
+      if (up !== before) {
+        scheduleOnRN(setIsLoupeUp, up);
+      }
+    },
+  );
   const loupeLeft = useDerivedValue(() =>
-    held.get() === 0 ? 0 : clamp(x.get() - LOUPE_W / 2, -LOUPE_OVERHANG, widthValue.get() - LOUPE_W + LOUPE_OVERHANG),
+    held.get() === 0 ? 0 : clamp(loupeX.get() - LOUPE_W / 2, -LOUPE_OVERHANG, widthValue.get() - LOUPE_W + LOUPE_OVERHANG),
   );
   const loupeStyle = useAnimatedStyle(() => {
     const k = held.get();
@@ -202,16 +215,16 @@ export function LensSeek({
   // Inside the loupe the moment under the playhead sits at the playhead's own place, so the loupe can stop at
   // either end while its contents still follow the finger.
   const loupeRestStyle = useAnimatedStyle(() =>
-    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: x.get() - loupeLeft.get() - x.get() * MAGNIFY }] },
+    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: loupeX.get() - loupeLeft.get() - loupeX.get() * MAGNIFY }] },
   );
   const loupeClipStyle = useAnimatedStyle(() =>
-    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: x.get() - loupeLeft.get() - LOUPE_W }] },
+    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: loupeX.get() - loupeLeft.get() - LOUPE_W }] },
   );
   const loupePlayedStyle = useAnimatedStyle(() =>
-    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: LOUPE_W - x.get() * MAGNIFY }] },
+    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: LOUPE_W - loupeX.get() * MAGNIFY }] },
   );
   const loupeIndexStyle = useAnimatedStyle(() =>
-    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: x.get() - loupeLeft.get() - 0.75 }] },
+    held.get() === 0 ? { transform: [{ translateX: 0 }] } : { transform: [{ translateX: loupeX.get() - loupeLeft.get() - 0.75 }] },
   );
 
   const reportScrub = (value: number) => {
@@ -320,9 +333,9 @@ export function LensSeek({
           {/* The shadow on its own view: one that also clips is redrawn on the CPU as it moves. */}
           <View style={[seekStyles.loupeBody, { backgroundColor: c.lens, boxShadow: c.lensShadow }]}>
             <View style={seekStyles.loupeClip}>
-              <Animated.View style={[seekStyles.big, loupeRestStyle]}>{big(c.waveOff, REST_REFLECTION)}</Animated.View>
+              <Animated.View style={[seekStyles.big, loupeRestStyle]}>{isLoupeUp && big(c.waveOff, REST_REFLECTION)}</Animated.View>
               <Animated.View style={[seekStyles.clip, loupeClipStyle]}>
-                <Animated.View style={[seekStyles.big, loupePlayedStyle]}>{big(c.fill, PLAYED_REFLECTION)}</Animated.View>
+                <Animated.View style={[seekStyles.big, loupePlayedStyle]}>{isLoupeUp && big(c.fill, PLAYED_REFLECTION)}</Animated.View>
               </Animated.View>
               <Animated.View style={[seekStyles.loupeIndex, { backgroundColor: c.text }, loupeIndexStyle]} />
             </View>

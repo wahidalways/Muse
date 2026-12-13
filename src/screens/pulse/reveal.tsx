@@ -7,6 +7,7 @@ import Animated, {
   useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withDelay,
   withTiming,
@@ -64,6 +65,15 @@ export function part(clock: number, delay: number, duration: number): number {
   'worklet';
   const t = Math.min(1, Math.max(0, (clock - delay) / duration));
   return 1 - (1 - t) ** 3;
+}
+
+/**
+ * A part's progress as its own value. A style that names the clock runs, and sends its transform again,
+ * on every frame of the tile's entrance, before and after its own part too.
+ */
+export function usePart(delay: number, duration: number) {
+  const clock = useTileClock();
+  return useDerivedValue(() => (clock ? part(clock.get(), delay, duration) : 1));
 }
 
 /** Whether the tile's clock has started (true at once when entrances do not play). */
@@ -131,11 +141,12 @@ export function RevealView({
     },
   );
 
+  const framed = useDerivedValue(() => part(clock.get(), 0, 380));
   const frameStyle = useAnimatedStyle(() => {
     if (!frame) {
       return {};
     }
-    const progress = part(clock.get(), 0, 380);
+    const progress = framed.get();
     return { opacity: progress, transform: [{ translateY: (1 - progress) * 14 }] };
   });
 
@@ -148,9 +159,9 @@ export function RevealView({
 
 /** Rises in (12 dp, fading) at `delay` ms on the tile's clock. */
 export function RiseIn({ delay, style, children }: { delay: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
-  const clock = useTileClock();
+  const risen = usePart(delay, 420);
   const rise = useAnimatedStyle(() => {
-    const progress = clock ? part(clock.get(), delay, 420) : 1;
+    const progress = risen.get();
     return { opacity: progress, transform: [{ translateY: (1 - progress) * 12 }] };
   });
   return <Animated.View style={[style, rise]}>{children}</Animated.View>;
@@ -166,7 +177,7 @@ export function GrowBar({
   style: StyleProp<ViewStyle>;
   children?: ReactNode;
 }) {
-  const clock = useTileClock();
-  const growStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: clock ? part(clock.get(), delay, 700) : 1 }] }));
+  const grown = usePart(delay, 700);
+  const growStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: grown.get() }] }));
   return <Animated.View style={[style, growStyle]}>{children}</Animated.View>;
 }

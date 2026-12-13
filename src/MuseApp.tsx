@@ -37,6 +37,7 @@ import Animated, {
   Extrapolation,
   FadeOutDown,
   interpolate,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -49,7 +50,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getPermissionsAsync, requestPermissionsAsync } from 'expo-media-library';
 import type { LibrarySort, SortDirection } from './library/sortTracks';
 import { getPlaybackController, shuffleTracks } from './playback/PlaybackController';
-import { settlePlayer, usePlayerTransition } from './player/playerTransition';
+import { SHEET_OPAQUE_AT, settlePlayer, usePlayerTransition } from './player/playerTransition';
 import { sheetDepth } from './motion/depth';
 import { openFromTouch } from './motion/origin';
 import {
@@ -188,9 +189,12 @@ const FULL_CHECK_INTERVAL_MS = 5 * 60_000;
 // is uninvited, so it is quick, and it leaves faster than it arrived.
 /** The dock slides onto the keyboard; nothing else about it animates. */
 const DOCK_LIFT = { duration: 200, easing: EASE_OUT };
-/** Setup screens fade in instead of popping in. Tabs cross-fade in TabLayer. */
+/** Setup screens and Search fade in instead of popping in. Tabs cross-fade in TabLayer. */
 const PAGE_FADE = FadeIn.duration(180).easing(EASE_OUT);
 const SEARCH_FADE_OUT = FadeOut.duration(180).easing(EASE_OUT);
+/** Each page's place in the stack, bottom first (their render order); Search is on top. */
+const PAGE_ORDER: Record<Tab, number> = { home: 0, library: 1, more: 2, settings: 3, equalizer: 4 };
+const SEARCH_ORDER = 5;
 /** The tabs in tab-bar order, for swiping between them. */
 const SWIPE_TABS: Tab[] = ['home', 'library', 'more', 'settings'];
 /** How far a tapped tab's page slides in from, in points. */
@@ -258,6 +262,12 @@ export function MuseApp({
   const [activeTab, setActiveTab] = useState<Tab>('home');
   /** Search covers the current page; the dock turns into its field. */
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  // The last page switch, as stack places: TabLayer lets the upper of the two pages dissolve.
+  const shownPage = isSearchOpen ? SEARCH_ORDER : PAGE_ORDER[activeTab];
+  const [pageSwitch, setPageSwitch] = useState({ from: shownPage, to: shownPage });
+  if (pageSwitch.to !== shownPage) {
+    setPageSwitch({ from: pageSwitch.to, to: shownPage });
+  }
   // While the saved library restores, the launch screen covers the app as a
   // still copy of Android's splash. A quick restore opens straight into the
   // app, and a screen Android rebuilds does not sit blank while it restores:
@@ -1708,6 +1718,22 @@ export function MuseApp({
     // color behind they barely showed.
     return { transform: [{ scale: interpolate(open, [0, 1], [1, 0.94]) }] };
   });
+  // While it recedes the app moves as one picture: drawn once into a layer and scaled. Redrawn at a new size
+  // each frame, every word was rasterised again and every shadow blurred again, and Skia kept each size.
+  const [isReceding, setIsReceding] = useState(false);
+  useAnimatedReaction(
+    () => playerTransition.progress.get() > 0.001 || sheetDepth.get() > 0.001,
+    (now, before) => {
+      if (now !== before) {
+        scheduleOnRN(setIsReceding, now);
+      }
+    },
+  );
+  // Gone once the opening sheet is opaque over it, as the mini player is: unseen, its glass still blurred the
+  // receding app again every frame, and Skia kept a new texture for each.
+  const dockCoverStyle = useAnimatedStyle(() => ({
+    opacity: playerTransition.progress.get() < SHEET_OPAQUE_AT ? 1 : 0,
+  }));
   // Library and More are virtualized lists with their own scrolling; the
   // other tabs share this padding inside a plain scroll view.
   const appPageContent = useMemo(
@@ -1846,6 +1872,7 @@ export function MuseApp({
 
       <Animated.View
         style={[styles.mainScroll, recedeStyle]}
+        renderToHardwareTextureAndroid={isReceding}
         // Hidden from screen readers while the player sheet covers it.
         importantForAccessibility={fullPlayerTrack ? 'no-hide-descendants' : 'auto'}
       >
@@ -1854,7 +1881,7 @@ export function MuseApp({
         <Animated.View style={[styles.mainScroll, swipeStyle]}>
         {screen === 'app' ? (
           <PageVisible.Provider value={!isFullPlayerOpen}>
-            <TabLayer active={!isSearchOpen && activeTab === 'home'} warm={warmTabs > 0} swipe={pendingSwipe}>
+            <TabLayer active={!isSearchOpen && activeTab === 'home'} order={PAGE_ORDER.home} from={pageSwitch.from} to={pageSwitch.to} warm={warmTabs > 0} swipe={pendingSwipe}>
               {isStatsOpen ? (
               <ScrollView
                 // A new scroll view for Stats, so it opens at the top.
@@ -1919,7 +1946,7 @@ export function MuseApp({
               )}
             </TabLayer>
 
-            <TabLayer active={!isSearchOpen && activeTab === 'library'} warm={warmTabs > 1} swipe={pendingSwipe}>
+            <TabLayer active={!isSearchOpen && activeTab === 'library'} order={PAGE_ORDER.library} from={pageSwitch.from} to={pageSwitch.to} warm={warmTabs > 1} swipe={pendingSwipe}>
               <LibraryTab
                 onSearchEverywhere={searchEverywhere}
                 folders={folders}
@@ -1943,7 +1970,7 @@ export function MuseApp({
               />
             </TabLayer>
 
-            <TabLayer active={!isSearchOpen && activeTab === 'more'} warm={warmTabs > 2} swipe={pendingSwipe}>
+            <TabLayer active={!isSearchOpen && activeTab === 'more'} order={PAGE_ORDER.more} from={pageSwitch.from} to={pageSwitch.to} warm={warmTabs > 2} swipe={pendingSwipe}>
               <MoreTab
                 stack={moreStack}
                 onPush={pushMore}
@@ -1958,7 +1985,7 @@ export function MuseApp({
               />
             </TabLayer>
 
-            <TabLayer active={!isSearchOpen && activeTab === 'settings'} warm={warmTabs > 3} swipe={pendingSwipe}>
+            <TabLayer active={!isSearchOpen && activeTab === 'settings'} order={PAGE_ORDER.settings} from={pageSwitch.from} to={pageSwitch.to} warm={warmTabs > 3} swipe={pendingSwipe}>
               <ScrollView
                 ref={settingsScrollRef}
                 style={styles.mainScroll}
@@ -2006,16 +2033,16 @@ export function MuseApp({
               </ScrollView>
             </TabLayer>
 
-            <TabLayer active={!isSearchOpen && activeTab === 'equalizer'} swipe={pendingSwipe}>
+            <TabLayer active={!isSearchOpen && activeTab === 'equalizer'} order={PAGE_ORDER.equalizer} from={pageSwitch.from} to={pageSwitch.to} swipe={pendingSwipe}>
               {/* Its own scroll view: the gesture-handler one, so band sliders win drags. */}
               <EqualizerTab accent={accent} onBack={goBack} contentContainerStyle={appPageContent} />
             </TabLayer>
 
             {/* Search sits over the hidden tabs, so closing it lands where you were.
-                Opening, it shows at once under the page dissolving away (TabLayer);
-                closing, it dissolves over the page coming back. */}
+                It is on top, so it does the dissolving (TabLayer): in over the page
+                it covers, which leaves once covered, and away over the page coming back. */}
             {isSearchOpen && (
-              <Animated.View exiting={SEARCH_FADE_OUT} style={styles.screen}>
+              <Animated.View entering={PAGE_FADE} exiting={SEARCH_FADE_OUT} style={styles.screen}>
                 <SearchScreen
                   query={searchQuery}
                   tracks={playableTracks}
@@ -2124,7 +2151,7 @@ export function MuseApp({
         <Animated.View
           ref={dockRef}
           pointerEvents="box-none"
-          style={[styles.dock, isSolidBar && styles.dockSolid, dockLiftStyle]}
+          style={[styles.dock, isSolidBar && styles.dockSolid, dockLiftStyle, dockCoverStyle]}
           onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
         >
         <HideForSelection style={[styles.dockStack, (isSolidBar || isDockJoined) && styles.dockSolid]}>
@@ -2193,31 +2220,34 @@ export function MuseApp({
         )}
       </Animated.View>
       {playerTrack && (
-        <FullPlayerHost
-          fallbackTrack={playerTrack}
-          isOpen={isFullPlayerOpen}
-          playCount={playCount}
-          onOpenGroup={openPlayerGroup}
-          showAudioDetails={preferences.showAudioDetails}
-          onOpenChange={changePlayerOpen}
-          transition={playerTransition}
-          onTogglePlayback={togglePlayback}
-          onPrevious={skipPrevious}
-          onNext={skipNext}
-          onToggleShuffle={toggleShuffle}
-          onCycleRepeat={cycleRepeatMode}
-          onSeek={seekToRatio}
-          onSelectQueueTrack={skipToQueueIndex}
-          onMoveQueueItem={moveQueueItem}
-          onRemoveFromQueue={removeFromQueue}
-          onOpenSleepTimer={openSleepTimer}
-          onOpenEqualizer={openEqualizerFromPlayer}
-          onDeleteTrack={deleteFromPlayer}
-          totalPlays={playerTotalPlays}
-          trackAfterSkip={playbackController.trackAfterSkip}
-          equalizerPreset={equalizerPresetName}
-          recentTracks={recentTracks}
-        />
+        // Closed, the player stays mounted: what it holds must know it's out of sight and rest.
+        <PageVisible.Provider value={isFullPlayerOpen}>
+          <FullPlayerHost
+            fallbackTrack={playerTrack}
+            isOpen={isFullPlayerOpen}
+            playCount={playCount}
+            onOpenGroup={openPlayerGroup}
+            showAudioDetails={preferences.showAudioDetails}
+            onOpenChange={changePlayerOpen}
+            transition={playerTransition}
+            onTogglePlayback={togglePlayback}
+            onPrevious={skipPrevious}
+            onNext={skipNext}
+            onToggleShuffle={toggleShuffle}
+            onCycleRepeat={cycleRepeatMode}
+            onSeek={seekToRatio}
+            onSelectQueueTrack={skipToQueueIndex}
+            onMoveQueueItem={moveQueueItem}
+            onRemoveFromQueue={removeFromQueue}
+            onOpenSleepTimer={openSleepTimer}
+            onOpenEqualizer={openEqualizerFromPlayer}
+            onDeleteTrack={deleteFromPlayer}
+            totalPlays={playerTotalPlays}
+            trackAfterSkip={playbackController.trackAfterSkip}
+            equalizerPreset={equalizerPresetName}
+            recentTracks={recentTracks}
+          />
+        </PageVisible.Provider>
       )}
       {/* Above the dock, or under the header while the full player is open. */}
       <ToastHost bottom={dockHeight + 12} top={isFullPlayerOpen ? insets.top + 78 : null} />

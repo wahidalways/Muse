@@ -18,8 +18,8 @@ import { TapeTicks } from './Scale';
 const noop = () => undefined;
 
 /** The graphite or aluminium face, behind everything in the player's card. */
-export function InstrumentBackdrop({ theme }: { theme: Theme }) {
-  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: faceColor(theme) }]} />;
+export function InstrumentBackdrop({ theme, radius }: { theme: Theme; radius: number }) {
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: faceColor(theme), borderRadius: radius }]} />;
 }
 
 /**

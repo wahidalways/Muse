@@ -1,3 +1,6 @@
+'use no memo';
+// Kept out of the React Compiler: the widget library calls these components as plain functions, outside React,
+// so the compiler's memo-cache hook would throw there.
 import { FlexWidget, ImageWidget, OverlapWidget, SvgWidget, TextWidget, type WidgetInfo } from 'react-native-android-widget';
 
 import type { WidgetState } from './state';
