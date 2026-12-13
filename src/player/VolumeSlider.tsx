@@ -6,7 +6,7 @@ import { useAppStyles } from '../theme/styles';
 import { contrast } from './skins/sleeve/edition';
 import { LampRow, Speaker, speakerLevel, useVolumeDetents, VolumeTouch, WithVolume, type VolumeControl, type VolumeTone } from './volumeControl';
 
-export { STILL_VOLUME, VOLUME_DEMO, VOLUME_ROOM, canShowVolumeSlider, type VolumeTone } from './volumeControl';
+export { STILL_VOLUME, VOLUME_DEMO, VOLUME_ROOM, canShowVolumeSlider, volumeSwitchNote, type VolumeTone } from './volumeControl';
 
 /** Settings › Player › Volume slider: the same three in every skin. */
 export const VOLUME_BARS: { id: VolumeBar; label: string }[] = [

@@ -68,12 +68,13 @@ import { generatedArtHue } from '../components/AlbumArtwork';
 import { getPlaybackController } from '../playback/PlaybackController';
 import type { MusicTrack } from '../types';
 import { ART_SETS } from '../components/MuseArt';
-import { VOLUME_BARS, VOLUME_DEMO, canShowVolumeSlider, volumeBarHint } from '../player/VolumeSlider';
+import { VOLUME_BARS, canShowVolumeSlider, volumeBarHint, volumeSwitchNote } from '../player/VolumeSlider';
 import { POP_IN, useNavDirection } from '../motion/motion';
 import { openFromTouch } from '../motion/origin';
 import { APP_VERSION, BrandMark, CREDIT_NAME, LICENSE_URL, MakerCredit, MUSE_MOTTO } from '../components/Brand';
 import { ConfirmSheet, type ConfirmRequest } from '../components/ConfirmSheet';
 import { HomePreview } from '../onboarding/previews';
+import { SkipAudioFrom } from '../components/FolderPicker';
 import { pickBackup, previewBackup, restoreBackup, saveBackup, savedDataSizes } from '../settings/backup';
 import { checkForUpdate, isNewer, shortVersion, type UpdateCheck } from '../settings/updates';
 import { changeUpdatePrompt, isSnoozed, useUpdatePrompt } from '../settings/updatePrompt';
@@ -191,6 +192,7 @@ const SEARCH_INDEX: [string, string, Exclude<SettingsPage, 'search'>, string][] 
   ['libraryTabs', 'Library tabs', 'library', 'tabs albums artists folders songs sections'],
   ['folders', 'Included folders', 'library', 'folder whatsapp telegram block exclude include'],
   ['pickedFolders', 'APE, WavPack and DSD folders', 'library', 'ape wv wavpack dsd dsf dff formats lossless folder'],
+  ['skipFrom', 'Skip audio from', 'library', 'whatsapp telegram voice notes call recordings ringtones alarms notifications exclude'],
   ['skipShort', 'Skip short audio', 'library', 'voice notes ringtones short recordings'],
   ['shortLimit', 'Short audio limit', 'library', 'seconds voice notes'],
   ['startTab', 'Open on launch', 'app', 'start tab home'],
@@ -249,6 +251,8 @@ type Props = {
   onPreviewOnboarding: () => void;
   /** The library, for the song count and the Look & feel preview. */
   tracks: MusicTrack[];
+  /** Every song found, skipped ones included: Skip audio from counts each kind from these. */
+  deviceTracks: MusicTrack[];
   /** How many plays listening history holds. */
   listenCount: number;
   onClearHistory: () => void;
@@ -873,14 +877,7 @@ function PlayerPage({ accent }: Props) {
         <Find id="volume">
           <SettingsSwitchRow
             title="Volume slider"
-            // Expo Go cannot read the phone's volume: there the slider is a demo, so say so.
-            subtitle={
-              VOLUME_DEMO
-                ? "Expo Go demo: the phone's volume stays as it is"
-                : canShowVolumeSlider()
-                  ? "Moves the phone's media volume"
-                  : 'Needs the Muse app. Not available in Expo Go.'
-            }
+            subtitle={volumeSwitchNote()}
             value={preferences.showVolumeSlider && canShowVolumeSlider()}
             onValueChange={(value) => setPreference('showVolumeSlider', value)}
             accent={switchColor}
@@ -1130,7 +1127,7 @@ function PickedFolders({ accent, onRefresh }: { accent: Accent; onRefresh: () =>
   );
 }
 
-function LibraryPage({ accent, isLoading, onManageFolders, onRefresh, onOpenPermissionSettings, tracks }: Props) {
+function LibraryPage({ accent, deviceTracks, isLoading, onManageFolders, onRefresh, onOpenPermissionSettings, tracks }: Props) {
   const preferences = usePreferences();
   const [isTabsOpen, setIsTabsOpen] = useState(false);
   const switchColor = useSwitchColor(accent);
@@ -1163,6 +1160,10 @@ function LibraryPage({ accent, isLoading, onManageFolders, onRefresh, onOpenPerm
       </SettingsSection>
 
       <PickedFolders accent={accent} onRefresh={onRefresh} />
+
+      <Find id="skipFrom">
+        <SkipAudioFrom tracks={deviceTracks} large inset={16} />
+      </Find>
 
       <SettingsSection
         large

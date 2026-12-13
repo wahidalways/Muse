@@ -355,6 +355,13 @@ function GlassBar({
               <Animated.View entering={FIELD_CONTENT_IN} style={styles.searchFieldRow}>
                 <SearchInput query={query} onChangeQuery={onChangeQuery} autoFocus />
               </Animated.View>
+              <Divider />
+              {/* Said in words, as on the solid bar: the tab icon at the start also leaves, but nothing says so. */}
+              <Animated.View entering={FIELD_CONTENT_IN} style={localStyles.cancelEnd}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close search" onPress={onCloseSearch} style={localStyles.cancelPress}>
+                  <Text style={styles.solidSearchCancelText}>Cancel</Text>
+                </Pressable>
+              </Animated.View>
             </Glass>
           </Animated.View>
         ) : minimized ? (
@@ -1173,6 +1180,15 @@ const localStyles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  cancelEnd: {
+    height: '100%',
+  },
+  cancelPress: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingLeft: 12,
+    paddingRight: 18,
   },
   endPill: {
     position: 'absolute',

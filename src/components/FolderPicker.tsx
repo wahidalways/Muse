@@ -7,6 +7,7 @@ import { SettingsSection, SettingsSwitchRow, TILE } from './SettingsList';
 import { showToast } from './Toast';
 import { useTokens } from '../onboarding/previews';
 import { formatOf } from '../library/library';
+import { LEAVE_OUT_IDS, isLeftOut, isOfKind, type LeaveOutId } from '../library/leaveOut';
 import { getPreferences, setPreference, usePreferences } from '../settings/preferences';
 import { accentOption, type Accent } from '../theme/theme';
 import { hapticSelection } from '../utils/haptics';
@@ -14,6 +15,73 @@ import type { MusicFolder, MusicTrack } from '../types';
 
 /** Chips shown before "+N more": the most common types; a folder with one more than this shows them all. */
 const FIRST_TYPES = 4;
+
+/** "Skip audio from" chips, kinds by where the files sit (library/leaveOut.ts). Short audio is Settings › Library's own. */
+const CHIP_LOOK: Record<LeaveOutId, { label: string; spoken: string; icon: 'logo-whatsapp' | 'paper-plane' | 'mic' | 'notifications'; tint: string }> = {
+  whatsapp: { label: 'WhatsApp', spoken: 'WhatsApp voice notes and audio', icon: 'logo-whatsapp', tint: TILE.green },
+  telegram: { label: 'Telegram', spoken: 'Telegram voice messages and audio', icon: 'paper-plane', tint: TILE.teal },
+  recordings: { label: 'Recordings', spoken: 'Voice and call recordings', icon: 'mic', tint: TILE.red },
+  ringtones: { label: 'Ringtones', spoken: 'Ringtone, notification and alarm sounds', icon: 'notifications', tint: TILE.purple },
+};
+
+/**
+ * WhatsApp, Telegram, recordings and ringtones kept out of the library, now and in
+ * files that arrive later. Every kind shows, even one with no files yet. In setup's
+ * Folders step, Included folders and Settings › Library.
+ */
+export function SkipAudioFrom({ tracks, large, inset }: { tracks: MusicTrack[]; large?: boolean; inset?: number }) {
+  const tokens = useTokens();
+  const { leaveOut } = usePreferences();
+  /** Files of each kind, skipped or not: what each chip takes away. Needs every song found, not just the library. */
+  const kinds = useMemo(() => {
+    const perKind = new Map<LeaveOutId, number>();
+    for (const track of tracks) {
+      for (const id of LEAVE_OUT_IDS) {
+        if (isOfKind(track.path, id)) {
+          perKind.set(id, (perKind.get(id) ?? 0) + 1);
+        }
+      }
+    }
+    return perKind;
+  }, [tracks]);
+  const toggleChip = (chip: LeaveOutId) => {
+    hapticSelection();
+    const current = getPreferences().leaveOut;
+    setPreference('leaveOut', current.includes(chip) ? current.filter((item) => item !== chip) : [...current, chip]);
+  };
+  return (
+    <SettingsSection large={large} inset={inset} title="Skip audio from" footer="Tap to skip, now and in files that arrive later. They stay on your phone.">
+      <View accessibilityRole="list" accessibilityLabel="Skip audio from" style={local.leaveChips}>
+        {LEAVE_OUT_IDS.map((chip) => {
+          const on = leaveOut.includes(chip);
+          const look = CHIP_LOOK[chip];
+          const total = kinds.get(chip) ?? 0;
+          return (
+            <Pressable
+              key={chip}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={`Skip ${look.spoken}, ${total > 0 ? `${total} ${total === 1 ? 'file' : 'files'}` : 'none on this phone yet'}`}
+              hitSlop={6}
+              onPress={() => toggleChip(chip)}
+              // Skipped: the chip takes its own colour (a light wash, its colour as the edge), not the theme's fill.
+              style={[local.chip, on ? { backgroundColor: `${look.tint}29`, borderColor: look.tint } : { borderColor: tokens.line }]}
+            >
+              {/* Settings' coloured icon tile, small; a tick in it once skipped. */}
+              <View style={[local.chipTile, { backgroundColor: look.tint }]}>
+                <Ionicons accessible={false} name={on ? 'checkmark' : look.icon} size={13} color="#FFFFFF" />
+              </View>
+              <Text style={[local.chipLabel, { color: tokens.text }]}>
+                {look.label}
+                {total > 0 && <Text style={{ color: tokens.muted }}> · {total.toLocaleString('en-US')}</Text>}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </SettingsSection>
+  );
+}
 
 /**
  * Turning music folders on and off. One look for setup and for Settings ›
@@ -42,19 +110,23 @@ export function FolderPicker({
   waiting?: boolean;
 }) {
   const tokens = useTokens();
-  const { hiddenFormats } = usePreferences();
+  const { hiddenFormats, leaveOut, skipShortAudio, shortAudioSeconds } = usePreferences();
   /** Folders whose every type chip is open. */
   const [openFolders, setOpenFolders] = useState<string[]>([]);
   const swatch = accentOption(accent).swatch;
-  const { places, formats } = useMemo(() => {
+  const { places, formats, emptied } = useMemo(() => {
     const byFolder = new Map<string, string>();
     /** Songs per file type in each folder, most common first. */
     const counts = new Map<string, Map<string, number>>();
+    const rules = { leaveOut, skipShortAudio, shortAudioSeconds };
     for (const track of tracks) {
       if (!byFolder.has(track.folderId)) {
         // "Music/Rock/song.flac" -> "Music"; the folder's own name is already the title.
         const parent = track.path.split('/').slice(0, -2).filter(Boolean).join('/');
         byFolder.set(track.folderId, parent);
+      }
+      if (isLeftOut(track, rules)) {
+        continue;
       }
       const folderCounts = counts.get(track.folderId) ?? new Map<string, number>();
       const format = formatOf(track);
@@ -62,15 +134,18 @@ export function FolderPicker({
       counts.set(track.folderId, folderCounts);
     }
     const sorted = new Map([...counts].map(([folderId, byFormat]) => [folderId, [...byFormat].sort((a, b) => b[1] - a[1])]));
-    return { places: byFolder, formats: sorted };
-  }, [tracks]);
+    // Folders whose every file is left out (a week of WhatsApp voice notes): not listed at all.
+    const gone = new Set([...byFolder.keys()].filter((folderId) => !counts.has(folderId)));
+    return { places: byFolder, formats: sorted, emptied: gone };
+  }, [leaveOut, shortAudioSeconds, skipShortAudio, tracks]);
+  const listed = folders.filter((folder) => !emptied.has(folder.id));
   /** Songs a folder adds, its hidden file types left out. */
   const shownCount = (folder: MusicFolder) => {
     const types = formats.get(folder.id);
     const hidden = hiddenFormats[folder.id] ?? [];
     return types ? types.reduce((sum, [format, count]) => sum + (hidden.includes(format) ? 0 : count), 0) : folder.trackCount;
   };
-  const kept = folders.filter((folder) => !blockedFolderIds.includes(folder.id));
+  const kept = listed.filter((folder) => !blockedFolderIds.includes(folder.id));
   const songs = kept.reduce((sum, folder) => sum + shownCount(folder), 0);
 
   const toggleFormat = (folder: MusicFolder, format: string) => {
@@ -107,9 +182,10 @@ export function FolderPicker({
   }
   return (
     <>
+      <SkipAudioFrom tracks={tracks} />
       <View style={local.summary}>
         <Text style={[local.summaryText, { color: tokens.muted }]}>
-          <Text style={{ color: tokens.text }}>{songs.toLocaleString('en-US')} songs</Text> · {kept.length} of {folders.length} folders on
+          <Text style={{ color: tokens.text }}>{songs.toLocaleString('en-US')} songs</Text> · {kept.length} of {listed.length} folders on
         </Text>
         {blockedFolderIds.length > 0 && (
           <Pressable accessibilityRole="button" onPress={onIncludeAllFolders} style={local.linkButton}>
@@ -118,7 +194,7 @@ export function FolderPicker({
         )}
       </View>
       <SettingsSection>
-        {folders.map((folder) => {
+        {listed.map((folder) => {
           const shown = shownCount(folder);
           const count = `${shown.toLocaleString('en-US')} ${shown === 1 ? 'song' : 'songs'}`;
           const place = places.get(folder.id);
@@ -202,6 +278,8 @@ const local = StyleSheet.create({
   link: { fontSize: 14, fontWeight: '600' },
   // Lined up with the folder's name: the row's padding plus its icon tile and gap.
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 58, paddingRight: 16, paddingBottom: 12 },
+  leaveChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 16 },
   chip: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1 },
+  chipTile: { width: 22, height: 22, marginLeft: -7, marginRight: 2, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   chipLabel: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
 });

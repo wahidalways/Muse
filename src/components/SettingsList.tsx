@@ -274,20 +274,23 @@ export function SettingsBlock({
 }: {
   icon?: IoniconName;
   tint?: string;
-  title: string;
+  /** Without one, the block is only its controls (no icon and title row). */
+  title?: string;
   subtitle?: string;
   children: ReactNode;
 }) {
   const styles = useAppStyles();
   return (
     <View style={styles.prefBlock}>
-      <View style={[styles.prefRow, { paddingHorizontal: 0, paddingVertical: 0, minHeight: 0 }]}>
-        <IconTile name={icon} tint={tint} />
-        <View style={styles.prefRowCopy}>
-          <Text style={styles.prefRowTitle}>{title}</Text>
-          {subtitle ? <Text style={styles.prefRowSubtitle}>{subtitle}</Text> : null}
+      {title ? (
+        <View style={[styles.prefRow, { paddingHorizontal: 0, paddingVertical: 0, minHeight: 0 }]}>
+          <IconTile name={icon} tint={tint} />
+          <View style={styles.prefRowCopy}>
+            <Text style={styles.prefRowTitle}>{title}</Text>
+            {subtitle ? <Text style={styles.prefRowSubtitle}>{subtitle}</Text> : null}
+          </View>
         </View>
-      </View>
+      ) : null}
       {children}
     </View>
   );

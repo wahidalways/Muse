@@ -408,15 +408,18 @@ export class PlaybackController {
         ? [track, ...shuffleTracks(orderedTracks.slice(1))]
         : orderedTracks;
 
-      // The screen shows the new song (and Pause) first; the native queue, a
-      // run of blocking calls, loads once that frame is up, so a tap never
-      // looks stuck. Reports until then describe the old queue.
-      this.windowEditedAt = Date.now();
+      // Sound first, then the screen: only the tapped song goes to the player
+      // now (four quick native calls), so it starts about 100 ms sooner than
+      // when the whole queue waited for the new screen's frame. The songs
+      // around it and the lock screen, a longer run of blocking calls, load
+      // once that frame is up, so a tap still never looks stuck. Reports until
+      // then are skipped (windowEditedAt).
+      this.startTappedSong(track.uri, track.title);
       this.showTrack({ queue, queueIndex: 0, currentTrack: track, queueSource: source ?? null });
       this.hasCountedCurrentListen = false;
       this.expectPlaying(true);
       this.deferLoad(() => {
-        this.loadWindowAt(0);
+        this.refillWindow();
         this.startPlayback();
       });
     } catch (error) {
@@ -425,6 +428,31 @@ export class PlaybackController {
       );
     }
   };
+
+  /**
+   * The tapped song alone in the player, playing: it becomes queue index 0,
+   * and refillWindow adds the songs behind and ahead of it later.
+   */
+  private startTappedSong(uri: string, title: string) {
+    this.clearExpiredSleepTimer();
+    this.pendingSeek = null;
+    this.player.clear();
+    this.player.add({ uri, name: title });
+    this.window = [0];
+    this.nativeIndex = 0;
+    this.player.skipTo(0);
+    this.resetFade();
+    this.windowEditedAt = Date.now();
+    this.player.play();
+  }
+
+  /** A timer that ran out while already paused must not stop the next play. */
+  private clearExpiredSleepTimer() {
+    const { sleepTimerEndsAt } = this.snapshot;
+    if (sleepTimerEndsAt !== null && Date.now() >= sleepTimerEndsAt) {
+      this.update({ sleepTimerEndsAt: null });
+    }
+  }
 
   /** A queue load waiting for the frame that shows its song. */
   private pendingLoad: (() => void) | null = null;
@@ -1578,11 +1606,7 @@ export class PlaybackController {
     if (!track) {
       return;
     }
-    // A timer that ran out while already paused must not stop this play.
-    const { sleepTimerEndsAt } = this.snapshot;
-    if (sleepTimerEndsAt !== null && Date.now() >= sleepTimerEndsAt) {
-      this.update({ sleepTimerEndsAt: null });
-    }
+    this.clearExpiredSleepTimer();
     if (this.isLockScreenActive) {
       this.updateLockScreen(track);
     } else if (CAN_USE_LOCK_SCREEN) {
