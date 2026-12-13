@@ -11,10 +11,14 @@ export type WidgetState = {
   title: string;
   artist: string;
   isPlaying: boolean;
-  /** The song's cover as a data URI (widgets cannot read files), or null for none. */
+  album: string;
+  /** The cover Muse shows (Muse art too) as a data URI (widgets cannot read files), or null for none. */
   cover: string | null;
-  /** The app's accent color. */
+  /** The accent's fill (the Play key, the goal ring) and the glyph on it, as the app's play button. */
   accent: `#${string}`;
+  onAccent: `#${string}`;
+  /** The accent as words ("Goal met"). */
+  accentText: `#${string}`;
   dark: boolean;
   todayMinutes: number;
   goalMinutes: number;
@@ -29,8 +33,12 @@ export const EMPTY_WIDGET_STATE: WidgetState = {
   title: 'Nothing playing',
   artist: 'Open Muse to play',
   isPlaying: false,
+  album: '',
   cover: null,
-  accent: '#C6F432',
+  // Muse Lime in dark mode.
+  accent: '#C4F27A',
+  onAccent: '#313E1F',
+  accentText: '#C4F27A',
   dark: true,
   todayMinutes: 0,
   goalMinutes: 30,

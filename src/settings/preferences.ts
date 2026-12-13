@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { createSavedStore } from '../library/savedStore';
 import type { GlassChoice } from '../theme/glassStyle';
+import { LEAVE_OUT_IDS, type LeaveOutId } from '../library/leaveOut';
 
 /** Which tab Muse opens on. 'last' reopens where you left off. */
 export type StartTab = 'last' | 'home' | 'library' | 'more';
@@ -67,6 +68,8 @@ export type Preferences = {
   startTab: StartTab;
   /** Hide files shorter than shortAudioSeconds (voice notes, ringtones). */
   skipShortAudio: boolean;
+  /** Kinds of audio left out by the folder they sit in (WhatsApp, recordings...), library/leaveOut.ts. */
+  leaveOut: LeaveOutId[];
   /** Pause when headphones or Bluetooth audio disconnect. */
   pauseOnDisconnect: boolean;
   haptics: boolean;
@@ -128,10 +131,11 @@ export function isSaveBattery(glass: GlassChoice, preferences: Preferences): boo
 const DEFAULTS: Preferences = {
   startTab: 'last',
   skipShortAudio: false,
+  leaveOut: [],
   pauseOnDisconnect: true,
   haptics: true,
   showAudioDetails: true,
-  showPlayCount: false,
+  showPlayCount: true,
   crossfadeSeconds: 0,
   dynamicAccent: false,
   // Off for new installs: the phone's buttons do the same, and the cover gets the room.
@@ -215,6 +219,7 @@ function parsePreferences(value: unknown): Preferences | null {
             }),
           )
         : DEFAULTS.hiddenFormats,
+    leaveOut: Array.isArray(saved.leaveOut) ? LEAVE_OUT_IDS.filter((id) => (saved.leaveOut as unknown[]).includes(id)) : DEFAULTS.leaveOut,
   };
 }
 

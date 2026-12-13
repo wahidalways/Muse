@@ -7,17 +7,33 @@ import type { WidgetState } from './state';
 
 // Muse's home-screen widgets, drawn by react-native-android-widget into
 // Android's widget views. Only load this file outside Expo Go (see
-// MuseApp / index.ts): the library needs Muse's own build.
+// MuseApp / index.ts): the library needs Muse's own build. The player
+// widgets show the cover whole and square to the widget's edge, the song on
+// a plain plate, and one square Play key in the accent, as the app's play
+// button (the "Sleeve" mock in artifacts/widgets).
 
 export const WIDGET_NAMES = ['NowPlaying', 'NowPlayingBar', 'NowPlayingLarge', 'Today'] as const;
 export type WidgetName = (typeof WIDGET_NAMES)[number];
 
 type Hex = `#${string}`;
-type Colors = { card: Hex; text: Hex; muted: Hex; track: Hex };
-const colorsFor = (dark: boolean): Colors =>
-  dark
-    ? { card: '#16181A', text: '#F5F5F7', muted: '#AEAEB2', track: '#2A2D30' }
-    : { card: '#FFFFFF', text: '#202719', muted: '#767D6E', track: '#E7EAE1' };
+/** The app's card and text tones (styles.ts's neutral greys), and the accent as its play button shows it. */
+type Look = { plate: Hex; text: Hex; muted: Hex; raised: Hex; key: Hex; onKey: Hex; accentText: Hex };
+const lookFor = (state: WidgetState): Look => ({
+  ...(state.dark
+    ? { plate: '#1C1C1E' as Hex, text: '#F5F5F7' as Hex, muted: '#AEAEB2' as Hex, raised: '#2C2C2E' as Hex }
+    : { plate: '#FFFFFF' as Hex, text: '#192218' as Hex, muted: '#515D49' as Hex, raised: '#E8EEE5' as Hex }),
+  key: state.accent,
+  onKey: state.onAccent,
+  accentText: state.accentText,
+});
+
+/** The widgets' corners; the cover at the edge is clipped to them. */
+const RADIUS = 24;
+const KEY_RADIUS = 10;
+/** The least room the song's words keep beside the buttons. */
+const WORDS_MIN = 72;
+/** The hit area of Previous and Next. */
+const SKIP_WIDTH = 36;
 
 const svg = (path: string, color: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${color}" d="${path}"/></svg>`;
@@ -32,94 +48,129 @@ const NOTE = 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3z';
  * closed), they open Muse instead, so a tap is never lost.
  */
 type Mode = { live: boolean };
+type Props = { state: WidgetState; info: WidgetInfo; mode: Mode; look: Look };
 
-function Button({ icon, action, label, size, color, mode }: { icon: string; action: string; label: string; size: number; color: string; mode: Mode }) {
+function Cover({ state, look, width, height }: { state: WidgetState; look: Look; width: number; height: number }) {
+  if (state.cover) {
+    return <ImageWidget image={state.cover as `data:image${string}`} imageWidth={width} imageHeight={height} resizeMode="cover" clickAction="OPEN_APP" />;
+  }
+  const glyph = Math.round(Math.min(width, height) * 0.36);
+  return (
+    <FlexWidget clickAction="OPEN_APP" style={{ width, height, backgroundColor: look.raised, alignItems: 'center', justifyContent: 'center' }}>
+      <SvgWidget svg={svg(NOTE, look.muted)} style={{ width: glyph, height: glyph }} />
+    </FlexWidget>
+  );
+}
+
+function Titles({ state, look, size, artistSize, lines = 1 }: { state: WidgetState; look: Look; size: number; artistSize: number; lines?: number }) {
+  return (
+    <FlexWidget clickAction="OPEN_APP" accessibilityLabel={`${state.title}, ${state.artist}`} style={{ flex: 1, flexDirection: 'column', justifyContent: 'center' }}>
+      <TextWidget text={state.title} maxLines={lines} truncate="END" style={{ fontSize: size, fontWeight: '600', color: look.text }} />
+      <TextWidget text={state.artist} maxLines={1} truncate="END" style={{ fontSize: artistSize, color: look.muted, marginTop: 2 }} />
+    </FlexWidget>
+  );
+}
+
+/** Play or pause: a square key in the accent, its glyph as on the app's play button. */
+function PlayKey({ state, look, mode, size }: { state: WidgetState; look: Look; mode: Mode; size: number }) {
+  const glyph = Math.round(size * 0.55);
   return (
     <FlexWidget
-      clickAction={mode.live ? action : 'OPEN_APP'}
-      accessibilityLabel={label}
-      style={{ width: size + 16, height: size + 16, alignItems: 'center', justifyContent: 'center', borderRadius: (size + 16) / 2 }}
+      clickAction={mode.live ? 'PLAY_PAUSE' : 'OPEN_APP'}
+      accessibilityLabel={state.isPlaying ? 'Pause' : 'Play'}
+      style={{ width: size, height: size, borderRadius: KEY_RADIUS, backgroundColor: look.key, alignItems: 'center', justifyContent: 'center' }}
     >
-      <SvgWidget svg={svg(icon, color)} style={{ width: size, height: size }} />
+      <SvgWidget svg={svg(state.isPlaying ? PAUSE : PLAY, look.onKey)} style={{ width: glyph, height: glyph }} />
     </FlexWidget>
   );
 }
 
-function Cover({ state, size, radius, colors }: { state: WidgetState; size: number; radius: number; colors: Colors }) {
-  if (state.cover) {
-    return <ImageWidget image={state.cover as `data:image${string}`} imageWidth={size} imageHeight={size} radius={radius} resizeMode="cover" clickAction="OPEN_APP" />;
-  }
+function Skip({ icon, action, label, look, mode, height }: { icon: string; action: string; label: string; look: Look; mode: Mode; height: number }) {
   return (
-    <FlexWidget clickAction="OPEN_APP" style={{ width: size, height: size, borderRadius: radius, backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center' }}>
-      <SvgWidget svg={svg(NOTE, colors.muted)} style={{ width: size * 0.4, height: size * 0.4 }} />
+    <FlexWidget clickAction={mode.live ? action : 'OPEN_APP'} accessibilityLabel={label} style={{ width: SKIP_WIDTH, height, alignItems: 'center', justifyContent: 'center' }}>
+      <SvgWidget svg={svg(icon, look.text)} style={{ width: 22, height: 22 }} />
     </FlexWidget>
   );
 }
 
-function Titles({ state, colors, size = 15 }: { state: WidgetState; colors: Colors; size?: number }) {
-  return (
-    <FlexWidget clickAction="OPEN_APP" style={{ flex: 1, flexDirection: 'column', justifyContent: 'center' }}>
-      <TextWidget text={state.title} maxLines={1} truncate="END" style={{ fontSize: size, fontWeight: '700', color: colors.text }} />
-      <TextWidget text={state.artist} maxLines={1} truncate="END" style={{ fontSize: size - 2, color: colors.muted, marginTop: 2 }} />
-    </FlexWidget>
-  );
-}
-
-function Controls({ state, colors, size, mode }: { state: WidgetState; colors: Colors; size: number; mode: Mode }) {
+/** Previous · Play · Next; Play alone when `room` (the width the buttons may take) is too small for all three. */
+function Keys({ state, look, mode, size, room }: { state: WidgetState; look: Look; mode: Mode; size: number; room: number }) {
+  const skips = room >= size + 2 * SKIP_WIDTH;
   return (
     <FlexWidget style={{ flexDirection: 'row', alignItems: 'center' }}>
-      <Button icon={PREVIOUS} action="PREVIOUS" label="Previous song" size={size} color={colors.text} mode={mode} />
-      <Button icon={state.isPlaying ? PAUSE : PLAY} action="PLAY_PAUSE" label={state.isPlaying ? 'Pause' : 'Play'} size={size + 4} color={state.accent} mode={mode} />
-      <Button icon={NEXT} action="NEXT" label="Next song" size={size} color={colors.text} mode={mode} />
+      {skips ? <Skip icon={PREVIOUS} action="PREVIOUS" label="Previous song" look={look} mode={mode} height={size} /> : null}
+      <PlayKey state={state} look={look} mode={mode} size={size} />
+      {skips ? <Skip icon={NEXT} action="NEXT" label="Next song" look={look} mode={mode} height={size} /> : null}
     </FlexWidget>
   );
 }
 
-/** 2x2: the cover, with play/pause on it. */
-function NowPlaying({ state, info, mode }: { state: WidgetState; info: WidgetInfo; mode: Mode }) {
-  const colors = colorsFor(state.dark);
-  const side = Math.max(80, Math.min(info.width, info.height));
+/** 2x2: the whole cover, the song on a band along its foot, and the Play key. */
+function NowPlaying({ state, info, mode, look }: Props) {
+  const width = Math.max(110, info.width);
+  const height = Math.max(110, info.height);
+  // A narrow cell keeps the title only.
+  const narrow = width < 150;
   return (
-    <FlexWidget style={{ width: 'match_parent', height: 'match_parent', alignItems: 'center', justifyContent: 'center' }}>
-      {/* The button is layered over the cover's bottom-right corner. */}
-      <OverlapWidget style={{ width: side, height: side, borderRadius: 24, backgroundColor: colors.card }}>
-        <Cover state={state} size={side} radius={24} colors={colors} />
-        <FlexWidget style={{ width: side, height: side, flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'flex-end', padding: 8 }}>
-          <FlexWidget style={{ borderRadius: 22, backgroundColor: colors.card }}>
-            <Button icon={state.isPlaying ? PAUSE : PLAY} action="PLAY_PAUSE" label={state.isPlaying ? 'Pause' : 'Play'} size={20} color={state.accent} mode={mode} />
-          </FlexWidget>
+    <OverlapWidget style={{ width: 'match_parent', height: 'match_parent', borderRadius: RADIUS, overflow: 'hidden', backgroundColor: look.plate }}>
+      <Cover state={state} look={look} width={width} height={height} />
+      <FlexWidget style={{ width: 'match_parent', height: 'match_parent', flexDirection: 'column', justifyContent: 'flex-end' }}>
+        <FlexWidget
+          style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', backgroundColor: look.plate, paddingVertical: 8, paddingLeft: 12, paddingRight: 8, flexGap: 8 }}
+        >
+          {narrow ? (
+            <FlexWidget clickAction="OPEN_APP" accessibilityLabel={`${state.title}, ${state.artist}`} style={{ flex: 1 }}>
+              <TextWidget text={state.title} maxLines={1} truncate="END" style={{ fontSize: 12, fontWeight: '600', color: look.text }} />
+            </FlexWidget>
+          ) : (
+            <Titles state={state} look={look} size={13} artistSize={11.5} />
+          )}
+          <PlayKey state={state} look={look} mode={mode} size={36} />
         </FlexWidget>
-      </OverlapWidget>
+      </FlexWidget>
+    </OverlapWidget>
+  );
+}
+
+/** 4x1: the cover at the left edge, the song, and Previous · Play · Next. */
+function NowPlayingBar({ state, info, mode, look }: Props) {
+  const width = Math.max(250, info.width);
+  const side = Math.max(60, info.height);
+  // The field's padding (12 + 6) and the room the words keep.
+  const room = width - side - 18 - WORDS_MIN;
+  return (
+    <FlexWidget
+      style={{ width: 'match_parent', height: 'match_parent', flexDirection: 'row', alignItems: 'center', backgroundColor: look.plate, borderRadius: RADIUS, overflow: 'hidden' }}
+    >
+      <Cover state={state} look={look} width={side} height={side} />
+      <FlexWidget style={{ flex: 1, height: 'match_parent', flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 6, flexGap: 4 }}>
+        <Titles state={state} look={look} size={14} artistSize={12} />
+        <Keys state={state} look={look} mode={mode} size={40} room={room} />
+      </FlexWidget>
     </FlexWidget>
   );
 }
 
-/** 4x1: cover, song, and the three buttons in one row. */
-function NowPlayingBar({ state, mode }: { state: WidgetState; mode: Mode }) {
-  const colors = colorsFor(state.dark);
+/** 4x2: the cover at the left edge; the song and its album over Previous · Play · Next. */
+function NowPlayingLarge({ state, info, mode, look }: Props) {
+  const width = Math.max(250, info.width);
+  const side = Math.min(Math.max(110, info.height), 176);
+  // The field beside the cover, less its padding (14 + 12).
+  const field = width - side - 26;
   return (
-    <FlexWidget
-      style={{ width: 'match_parent', height: 'match_parent', backgroundColor: colors.card, borderRadius: 24, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, flexGap: 10 }}
-    >
-      <Cover state={state} size={48} radius={12} colors={colors} />
-      <Titles state={state} colors={colors} size={14} />
-      <Controls state={state} colors={colors} size={20} mode={mode} />
-    </FlexWidget>
-  );
-}
-
-/** 4x2: a big cover beside the song and the buttons. */
-function NowPlayingLarge({ state, info, mode }: { state: WidgetState; info: WidgetInfo; mode: Mode }) {
-  const colors = colorsFor(state.dark);
-  const side = Math.max(72, info.height - 24);
-  return (
-    <FlexWidget
-      style={{ width: 'match_parent', height: 'match_parent', backgroundColor: colors.card, borderRadius: 24, flexDirection: 'row', alignItems: 'center', padding: 12, flexGap: 14 }}
-    >
-      <Cover state={state} size={side} radius={16} colors={colors} />
-      <FlexWidget style={{ flex: 1, height: 'match_parent', flexDirection: 'column', justifyContent: 'space-between' }}>
-        <Titles state={state} colors={colors} size={16} />
-        <Controls state={state} colors={colors} size={22} mode={mode} />
+    <FlexWidget style={{ width: 'match_parent', height: 'match_parent', flexDirection: 'row', backgroundColor: look.plate, borderRadius: RADIUS, overflow: 'hidden' }}>
+      <Cover state={state} look={look} width={side} height={side} />
+      <FlexWidget
+        style={{ flex: 1, height: 'match_parent', flexDirection: 'column', justifyContent: 'space-between', paddingTop: 12, paddingRight: 12, paddingBottom: 10, paddingLeft: 14 }}
+      >
+        <FlexWidget clickAction="OPEN_APP" accessibilityLabel={`${state.title}, ${state.artist}`} style={{ width: 'match_parent', flexDirection: 'column' }}>
+          <TextWidget text={state.title} maxLines={2} truncate="END" style={{ fontSize: 16, fontWeight: '600', color: look.text }} />
+          <TextWidget text={state.artist} maxLines={1} truncate="END" style={{ fontSize: 13, color: look.muted, marginTop: 2 }} />
+          {state.album && field >= 124 ? (
+            <TextWidget text={state.album} maxLines={1} truncate="END" style={{ fontSize: 12, color: look.muted, marginTop: 1 }} />
+          ) : null}
+        </FlexWidget>
+        <Keys state={state} look={look} mode={mode} size={44} room={field} />
       </FlexWidget>
     </FlexWidget>
   );
@@ -134,29 +185,28 @@ function goalRing(share: number, accent: string, track: string) {
 }
 
 /** 2x2: today's minutes against the daily goal, and the streak. */
-function Today({ state }: { state: WidgetState }) {
-  const colors = colorsFor(state.dark);
+function Today({ state, look }: Props) {
   const met = state.goalMinutes > 0 && state.todayMinutes >= state.goalMinutes;
   const left = Math.max(0, state.goalMinutes - state.todayMinutes);
   return (
     <FlexWidget
       clickAction="OPEN_APP"
       accessibilityLabel={`Today ${state.todayMinutes} of ${state.goalMinutes} minutes`}
-      style={{ width: 'match_parent', height: 'match_parent', backgroundColor: colors.card, borderRadius: 24, padding: 14, flexDirection: 'column', justifyContent: 'space-between' }}
+      style={{ width: 'match_parent', height: 'match_parent', backgroundColor: look.plate, borderRadius: RADIUS, padding: 14, flexDirection: 'column', justifyContent: 'space-between' }}
     >
-      <TextWidget text="Today" style={{ fontSize: 13, fontWeight: '700', color: colors.muted }} />
+      <TextWidget text="Today" style={{ fontSize: 13, fontWeight: '700', color: look.muted }} />
       <FlexWidget style={{ flexDirection: 'row', alignItems: 'center', flexGap: 12 }}>
-        <SvgWidget svg={goalRing(state.goalMinutes > 0 ? state.todayMinutes / state.goalMinutes : 0, state.accent, colors.track)} style={{ width: 64, height: 64 }} />
+        <SvgWidget svg={goalRing(state.goalMinutes > 0 ? state.todayMinutes / state.goalMinutes : 0, state.accent, look.raised)} style={{ width: 64, height: 64 }} />
         <FlexWidget style={{ flexDirection: 'column' }}>
-          <TextWidget text={`${state.todayMinutes}m`} style={{ fontSize: 24, fontWeight: '800', color: colors.text }} />
-          <TextWidget text={met ? 'Goal met' : `${left}m to go`} style={{ fontSize: 12, color: met ? state.accent : colors.muted }} />
+          <TextWidget text={`${state.todayMinutes}m`} style={{ fontSize: 24, fontWeight: '800', color: look.text }} />
+          <TextWidget text={met ? 'Goal met' : `${left}m to go`} style={{ fontSize: 12, color: met ? look.accentText : look.muted }} />
         </FlexWidget>
       </FlexWidget>
       <TextWidget
         text={state.streak > 0 ? `${state.streak} ${state.streak === 1 ? 'day' : 'days'} 🔥` : 'Play today to start a streak'}
         maxLines={1}
         truncate="END"
-        style={{ fontSize: 13, fontWeight: '600', color: colors.text }}
+        style={{ fontSize: 13, fontWeight: '600', color: look.text }}
       />
     </FlexWidget>
   );
@@ -164,15 +214,15 @@ function Today({ state }: { state: WidgetState }) {
 
 /** The widget named `name`, drawn from `state`; `live`: Muse's player is running in this process. */
 export function renderMuseWidget(name: string, state: WidgetState, info: WidgetInfo, live: boolean) {
-  const mode = { live };
+  const props: Props = { state, info, mode: { live }, look: lookFor(state) };
   switch (name as WidgetName) {
     case 'NowPlayingBar':
-      return <NowPlayingBar state={state} mode={mode} />;
+      return <NowPlayingBar {...props} />;
     case 'NowPlayingLarge':
-      return <NowPlayingLarge state={state} info={info} mode={mode} />;
+      return <NowPlayingLarge {...props} />;
     case 'Today':
-      return <Today state={state} />;
+      return <Today {...props} />;
     default:
-      return <NowPlaying state={state} info={info} mode={mode} />;
+      return <NowPlaying {...props} />;
   }
 }

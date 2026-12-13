@@ -119,6 +119,14 @@ export function canShowVolumeSlider(): boolean {
   return readVolume() !== null;
 }
 
+/** Under the Volume slider switch (Settings, onboarding). Expo Go cannot read the phone's volume: there the slider is a demo, so say so. */
+export function volumeSwitchNote(): string {
+  if (VOLUME_DEMO) {
+    return "Expo Go demo: the phone's volume stays as it is";
+  }
+  return canShowVolumeSlider() ? "Moves the phone's media volume" : 'Needs the Muse app. Not available in Expo Go.';
+}
+
 /**
  * The phone's media volume as a control: the same one the volume buttons move, so each follows the other.
  * One behaviour for every skin (tap or drag anywhere along a VolumeTouch); each skin draws it its own way.

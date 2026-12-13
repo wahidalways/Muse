@@ -209,7 +209,7 @@ index 0000000..3877e7b
 +            boolean covers = targetWidth == width && top >= 0 && top <= needTop && bottom >= needBottom;
 +            // Up to one grid step above and one of slack below is normal; more means a view left.
 +            boolean tooTall = top >= 0 && (needTop - top) + (bottom - needBottom) > 3 * CROP_GRID;
-+            if (covers && !tooTall) {
++            if (covers && !tooTall && node.hasDisplayList()) { // Android drops display lists while the app is stopped (screen off, in the background)
 +                return false;
 +            }
 +            top = Math.max(0, Math.floorDiv(needTop, CROP_GRID) * CROP_GRID);
@@ -396,7 +396,7 @@ index 0000000..3877e7b
 +        int y = band.top - getTop();
 +        int width = Math.max(1, blurView.getWidth());
 +        int height = Math.max(1, blurView.getHeight());
-+        if (!force && x == placedX && y == placedY && width == placedWidth && height == placedHeight) {
++        if (!force && x == placedX && y == placedY && width == placedWidth && height == placedHeight && viewNode.hasDisplayList()) {
 +            return;
 +        }
 +        placedX = x;

@@ -33,15 +33,17 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Avatar, PRESETS } from '../components/Avatar';
-import { BrandMark, MakerCredit } from '../components/Brand';
+import { APP_VERSION, BrandMark, MakerCredit } from '../components/Brand';
 import { GoalPicker } from '../components/GoalPicker';
 import { ART_SETS, MuseArtTile } from '../components/MuseArt';
 import { Segmented, SettingsBlock, SettingsSection, SettingsSwitchRow, TILE } from '../components/SettingsList';
 import { opticalSize } from '../components/icons';
 import { EASE_OUT } from '../motion/motion';
 import { SEEK_BARS, SKIN_SAMPLE, PLAYER_SKINS, SkinPreview, seekBarHint, skinLabel } from '../player/PlayerSkinSheet';
-import { MUSE_LOOK, SAVER_LOOK, setPreference, usePreferences, useSeekBar, type ArtworkStyle, type MiniDock } from '../settings/preferences';
+import { MUSE_LOOK, SAVER_LOOK, setPreference, usePreferences, useSeekBar, useVolumeBar, type ArtworkStyle, type MiniDock } from '../settings/preferences';
+import { VOLUME_BARS, canShowVolumeSlider, volumeBarHint, volumeSwitchNote } from '../player/VolumeSlider';
 import { funkyName } from '../settings/funkyNames';
+import { shortVersion } from '../settings/updates';
 import { SurpriseButton } from '../components/SurpriseButton';
 import { NAME_LIMIT, setProfileName, setProfilePhoto, setProfilePreset, clearProfileImage, useProfile } from '../settings/profile';
 import { setGlassChoice, useGlassChoice } from '../theme/glassStyle';
@@ -353,7 +355,7 @@ export function Onboarding(props: Props) {
     case 'player':
       heading = <Heading title="Choose your player" text="Swipe to try each one. They all have the same controls, lyrics and Up Next." />;
       pinned = <PlayerPicker tracks={tracks} />;
-      body = <PlayerArtwork />;
+      body = <PlayerArtwork accent={props.accent} />;
       footer = nextButton();
       break;
     case 'you':
@@ -635,6 +637,7 @@ function Welcome({
         <ThemeToggle dark={tokens.dark} onChange={(dark) => onSelectAppearance(dark ? 'dark' : 'light')} />
       </View>
       <View style={[local.welcomeBody, { paddingBottom: insets.bottom + 20 }]}>
+        <Text style={styles.eyebrow}>MUSE {shortVersion(APP_VERSION)}</Text>
         <Text accessibilityRole="header" style={[local.welcomeTitle, { color: tokens.text }]}>
           Play the music on your phone.
         </Text>
@@ -1023,11 +1026,13 @@ function PlayerPicker({ tracks }: { tracks: MusicTrack[] }) {
   );
 }
 
-/** Under the pinned player: the chosen skin's seek bar, covers, and the Muse art that songs without one get. */
-function PlayerArtwork() {
+/** Under the pinned player: the chosen skin's seek bar and volume slider, covers, and the Muse art that songs without one get. */
+function PlayerArtwork({ accent }: { accent: Accent }) {
   const tokens = useTokens();
-  const { artworkStyle, artSet, playerSkin, seekBars } = usePreferences();
+  const { artworkStyle, artSet, playerSkin, seekBars, volumeBars, showVolumeSlider } = usePreferences();
   const seekBar = useSeekBar(playerSkin);
+  const volumeBar = useVolumeBar(playerSkin);
+  const volumeShown = showVolumeSlider && canShowVolumeSlider();
   return (
     <>
       {/* Per skin, as in Settings: the preview above shows it. */}
@@ -1040,6 +1045,29 @@ function PlayerArtwork() {
             onChange={(value) => setPreference('seekBars', { ...seekBars, [playerSkin]: value })}
           />
         </SettingsBlock>
+      </SettingsSection>
+      {/* As in Settings › Player: the switch, then its style for this skin. The preview above draws both. */}
+      <SettingsSection title="Volume slider" footer={volumeShown ? volumeBarHint(volumeBar, playerSkin) : undefined}>
+        <SettingsSwitchRow
+          icon="volume-high"
+          tint={TILE.purple}
+          title="Volume slider"
+          subtitle={volumeSwitchNote()}
+          value={volumeShown}
+          onValueChange={(value) => setPreference('showVolumeSlider', value)}
+          accent={accentOption(accent).swatch}
+          disabled={!canShowVolumeSlider()}
+        />
+        {volumeShown && (
+          <SettingsBlock>
+            <Segmented
+              label={`Volume slider in ${skinLabel(playerSkin)}`}
+              options={VOLUME_BARS}
+              value={volumeBar}
+              onChange={(value) => setPreference('volumeBars', { ...volumeBars, [playerSkin]: value })}
+            />
+          </SettingsBlock>
+        )}
       </SettingsSection>
       <SettingsSection
         title="Artwork"

@@ -8,15 +8,17 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Pressable } from './Pressable';
 import { Sheet } from './Sheet';
 import { useTokens } from '../onboarding/previews';
-import { PALETTE, contrast, hexToHsv, hsvToHex, parseHex } from '../theme/accentEngine';
+import { PALETTE_GROUPS, contrast, hexToHsv, hsvToHex, parseHex } from '../theme/accentEngine';
 import { accentOption, isPresetAccent, type Accent } from '../theme/theme';
 import { useAppStyles } from '../theme/styles';
 import { hapticSelection } from '../utils/haptics';
 
-const SQUARE = 156;
+const SQUARE = 116;
 const HUE_BAR = 26;
 const THUMB = 24;
 const HUES = ['#FF0000', '#FFFF00', '#00FF00', '#00FFFF', '#0000FF', '#FF00FF', '#FF0000'];
+/** Every preset with its group, to name the colour in use. */
+const PICKS = PALETTE_GROUPS.flatMap((group) => group.picks.map((pick) => ({ ...pick, group: group.title })));
 
 /** HSV to a colour string on the UI thread, for the thumbs and preview while a finger moves (no React render). */
 function hsvColor(h: number, s: number, v: number) {
@@ -67,8 +69,8 @@ export function PaletteSwatch({ accent, onPress }: { accent: Accent; onPress: ()
 }
 
 /**
- * Settings › Accent › Palette: any colour, from the picker (saturation and
- * brightness square, hue bar), a pasted or typed hex code, or a quick pick.
+ * Settings › Accent › Palette: any colour, from a named preset (Soft or Bold),
+ * a pasted or typed hex code, or the fine-tune square and hue bar.
  * Muse tunes it (accentEngine) so text on and in it reads in Light, Dark and
  * AMOLED. While a finger moves, only the thumbs and the preview change, on the
  * UI thread; the app takes the colour once, when the finger lifts.
@@ -103,6 +105,10 @@ function Picker({ accent, onSelectAccent }: { accent: Accent; onSelectAccent: (a
   const barWidth = useSharedValue(0);
   const [text, setText] = useState(picked(accent));
   const [hint, setHint] = useState(false);
+  const inUse = picked(accent);
+  const match = PICKS.find((pick) => pick.hex === inUse);
+  const name = match?.name ?? (isPresetAccent(accent) ? accentOption(accent).label : 'Your colour');
+  const kind = match ? match.group : isPresetAccent(accent) ? 'Muse preset' : 'Custom';
 
   const apply = (hex: string) => {
     setText(hex);
@@ -180,6 +186,12 @@ function Picker({ accent, onSelectAccent }: { accent: Accent; onSelectAccent: (a
     <View style={[styles.sheetBody, local.body]}>
       <View style={local.topRow}>
         <Animated.View style={[local.preview, current]} accessible={false} />
+        <View style={local.named} accessible accessibilityLabel={`${name}, ${kind}`}>
+          <Text numberOfLines={1} style={[local.name, { color: tokens.text }]}>
+            {name}
+          </Text>
+          <Text style={[local.kind, { color: tokens.muted }]}>{kind}</Text>
+        </View>
         <TextInput
           accessibilityLabel="Hex colour code"
           autoCapitalize="characters"
@@ -197,6 +209,39 @@ function Picker({ accent, onSelectAccent }: { accent: Accent; onSelectAccent: (a
       </View>
       {hint && <Text style={[local.hint, { color: tokens.muted }]}>Use a hex code like #A4D65E.</Text>}
 
+      {PALETTE_GROUPS.map((group) => (
+        <View key={group.title}>
+          <Text style={[local.label, { color: tokens.muted }]}>{group.title}</Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel={`${group.title} colours`} style={local.grid}>
+            {group.picks.map((pick) => {
+              const selected = pick.hex === inUse;
+              return (
+                <View key={pick.hex} style={local.cell}>
+                  <Pressable
+                    accessibilityRole="radio"
+                    accessibilityLabel={pick.name}
+                    accessibilityState={{ checked: selected }}
+                    onPress={() => {
+                      if (!selected) {
+                        hapticSelection();
+                        jumpTo(pick.hex);
+                      }
+                    }}
+                    hitSlop={3}
+                    style={[local.ring, { borderColor: selected ? pick.hex : 'transparent' }]}
+                  >
+                    <View style={[local.swatch, { backgroundColor: pick.hex }]}>
+                      {selected && <Ionicons accessible={false} name="checkmark" size={16} color={inkOn(pick.hex)} />}
+                    </View>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      ))}
+
+      <Text style={[local.label, { color: tokens.muted }]}>Fine-tune</Text>
       <GestureDetector gesture={square}>
         <Animated.View
           accessible
@@ -244,41 +289,13 @@ function Picker({ accent, onSelectAccent }: { accent: Accent; onSelectAccent: (a
         </View>
       </GestureDetector>
 
-      <Text style={[local.label, { color: tokens.muted }]}>Quick picks</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Quick picks" style={local.grid}>
-        {PALETTE.map((swatch, index) => {
-          const selected = swatch === picked(accent);
-          return (
-            <View key={swatch} style={local.cell}>
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityLabel={index === 18 ? 'Graphite' : `Colour ${swatch}`}
-                accessibilityState={{ checked: selected }}
-                onPress={() => {
-                  if (!selected) {
-                    hapticSelection();
-                    jumpTo(swatch);
-                  }
-                }}
-                hitSlop={3}
-                style={[local.ring, { borderColor: selected ? swatch : 'transparent' }]}
-              >
-                <View style={[local.swatch, { backgroundColor: swatch }]}>
-                  {selected && <Ionicons accessible={false} name="checkmark" size={13} color={inkOn(swatch)} />}
-                </View>
-              </Pressable>
-            </View>
-          );
-        })}
-      </View>
-
       {/* The accent as Muse will show it in each theme, so a pale pick is no surprise. */}
       <View style={local.samples} accessible accessibilityLabel="Preview of the accent in light and dark">
         <Sample dark={false} accent={accent} />
         <Sample dark accent={accent} />
       </View>
       <Text style={[local.note, { color: tokens.muted }]}>
-        Muse tunes the colour so text stays easy to read in Light, Dark and AMOLED.
+        Muse tunes it to read in Light, Dark and AMOLED.
       </Text>
     </View>
   );
@@ -292,8 +309,9 @@ function Sample({ dark, accent }: { dark: boolean; accent: Accent }) {
       <View style={[local.sampleChip, { backgroundColor: dark ? option.darkSurface : option.lightSurface }]}>
         <Text style={[local.sampleChipText, { color: text }]}>Playing now</Text>
       </View>
-      <View style={[local.samplePlay, { backgroundColor: text }]}>
-        <Ionicons accessible={false} name="play" size={14} color={dark ? option.darkSurface : '#FFFFFF'} />
+      {/* As the app's play buttons (icons.tsx): Light uses the fill tone, so a pale pick keeps its own colour. */}
+      <View style={[local.samplePlay, { backgroundColor: dark ? text : option.lightFill }]}>
+        <Ionicons accessible={false} name="play" size={14} color={dark ? option.darkSurface : option.onLightFill} />
       </View>
     </View>
   );
@@ -313,8 +331,19 @@ const local = StyleSheet.create({
     height: 44,
     borderRadius: 22,
   },
-  hexInput: {
+  named: {
     flex: 1,
+  },
+  name: {
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  kind: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  hexInput: {
+    width: 116,
     marginTop: 0,
     marginBottom: 0,
     fontVariant: ['tabular-nums'],
@@ -326,7 +355,6 @@ const local = StyleSheet.create({
   },
   square: {
     height: SQUARE,
-    marginTop: 14,
     borderRadius: 14,
     overflow: 'hidden',
   },
@@ -352,38 +380,38 @@ const local = StyleSheet.create({
   label: {
     fontSize: 12,
     fontWeight: '600',
-    marginTop: 16,
-    marginBottom: 6,
+    marginTop: 12,
+    marginBottom: 4,
   },
-  // Twelve to a row: the hues in order, then Graphite and the quieter tones.
+  // Six to a row: each group runs round the wheel over two rows.
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     rowGap: 4,
   },
   cell: {
-    width: `${100 / 12}%`,
+    width: `${100 / 6}%`,
     alignItems: 'center',
   },
   ring: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   swatch: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
   samples: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 16,
+    marginTop: 14,
   },
   sample: {
     flex: 1,
@@ -391,7 +419,7 @@ const local = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 10,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
@@ -414,6 +442,6 @@ const local = StyleSheet.create({
   note: {
     fontSize: 13,
     lineHeight: 18,
-    marginTop: 12,
+    marginTop: 10,
   },
 });

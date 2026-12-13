@@ -70,7 +70,7 @@ import type {
   Screen,
   Tab,
 } from './types';
-import { accentOption, type Accent, type Appearance, type Theme } from './theme/theme';
+import { type Accent, type Appearance, type Theme } from './theme/theme';
 import {
   getPreferences,
   preferencesReady,
@@ -111,6 +111,7 @@ import { MoreTab, type MoreRoute } from './screens/MoreTab';
 import { SongMenu } from './components/SongMenu';
 import { CoverHost } from './components/CoverSheets';
 import { removeFromAllPlaylists } from './library/playlists';
+import { isLeftOut } from './library/leaveOut';
 import { LibraryTab } from './screens/LibraryTab';
 import { MiniPlayer } from './player/MiniPlayer';
 import { SettingsTab, type SettingsPage } from './screens/SettingsTab';
@@ -363,18 +364,17 @@ export function MuseApp({
   const [folders, setFolders] = useState<MusicFolder[]>(() => (expoDemo ? [expoDemo.DEMO_FOLDER] : []));
   const [deviceTracks, setTracks] = useState<MusicTrack[]>(() => expoDemo?.DEMO_TRACKS ?? []);
   const preferences = usePreferences();
-  const { skipShortAudio, shortAudioSeconds, historyPaused, hiddenFormats } = preferences;
-  // Unknown lengths (0) stay: only clearly short files are voice notes or tones.
-  // Expo Go's demo songs (15-38 s) always stay, so testing never shows an empty library.
-  // File types turned off for a folder (Choose your folders) stay out too.
+  const { skipShortAudio, shortAudioSeconds, leaveOut, historyPaused, hiddenFormats } = preferences;
+  // Short audio and the Leave out kinds (WhatsApp, recordings...) stay out, as do file types turned off for a
+  // folder (Choose your folders). Expo Go's demo songs (15-38 s) always stay, so testing never shows an empty library.
   const tracks = useMemo(
     () =>
       deviceTracks.filter(
         (track) =>
-          (!skipShortAudio || track.duration <= 0 || track.duration >= shortAudioSeconds || track.folderId === demo?.DEMO_FOLDER.id) &&
+          (track.folderId === demo?.DEMO_FOLDER.id || !isLeftOut(track, { leaveOut, skipShortAudio, shortAudioSeconds })) &&
           !hiddenFormats[track.folderId]?.includes(formatOf(track)),
       ),
-    [deviceTracks, hiddenFormats, shortAudioSeconds, skipShortAudio],
+    [deviceTracks, hiddenFormats, leaveOut, shortAudioSeconds, skipShortAudio],
   );
   const [blockedFolderIds, setBlockedFolderIds] = useState<string[]>([]);
   /**
@@ -2024,6 +2024,7 @@ export function MuseApp({
                     onSetUpAgain={openSetupAgain}
                     onPreviewOnboarding={previewOnboarding}
                     tracks={tracks}
+                    deviceTracks={deviceTracks}
                     listenCount={listeningHistory.length}
                     onClearHistory={clearHistory}
                     onResetSettings={resetSettings}
@@ -2278,7 +2279,7 @@ export function MuseApp({
           history={visibleHistory}
           tracksById={tracksById}
           goalMinutes={goalMinutes}
-          accent={accentOption(accent).swatch}
+          accent={accent}
           dark={theme === 'dark'}
         />
       )}

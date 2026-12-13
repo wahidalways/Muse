@@ -65,21 +65,30 @@ export const DEMO_UPDATE: AvailableUpdate = {
   apkName: 'Muse-next.apk',
   apkSize: 17_500_000,
   apkSha256: null,
-  // Muse 1.9.3's notes, as on its GitHub release.
+  // Muse 2.0's notes, as the app shows them from its GitHub release (the picture line is left out: it only loads once v2.0 is tagged).
   notes: [
-    'A pre-release of Muse 1.9.3, for testing: a smoother, lighter Muse on top of 1.9.1.',
-    '## Smoother',
-    '- The player opens and closes more smoothly',
-    '- Switching tabs no longer redraws whole pages',
-    "- While music plays, Home's playing bars, the On repeat record and the mini player's line move together, on far fewer frames, which saves battery",
-    "- Where the phone's audio chip can, it decodes the music itself while the equalizer and bit-perfect are off",
-    '## New',
-    '- Covers you download or pick from photos stay saved for the song, as "Saved" tiles in Change cover; hold one to remove it',
-    "- Settings › Storage clears the whole cache, the same figure Android's App info shows",
+    'Muse 2.0, the first full release since 1.5: three new player designs, a new Home, and a smoother, lighter app.',
+    '## New designs',
+    '- Lens, Sleeve and Instrument join Classic, Full-bleed, Vinyl and Minimal',
+    "- A Waveform seek bar with each song's real shape, and a loupe as you scrub",
+    '- Pick the seek bar and the volume slider for each design',
+    "- The cover's colour washes behind every design",
+    '## Smoother and lighter',
+    '- Scrolling, tab switches and the player are much smoother',
+    '- Memory stays level instead of climbing the longer you listen',
+    '- Lighter on the battery while music plays',
+    '- Songs start sooner when you tap them',
+    '## Also new',
+    '- A new Home: Jump back in, your mixes, your week and your last 30 days',
+    '- Any accent colour, with Soft and Bold presets',
+    '- Skip audio from WhatsApp, Telegram, recordings and ringtones',
+    '- Home screen widgets in a new look',
+    '- Covers you pick stay saved for the song',
     '## Fixed',
-    '- The frosted glass shows the right part of the page behind it while the player closes and under sheets',
-    '- When the sleep timer ends, Muse just pauses: no notice on Home and no Skip in the player',
-    '- The Jump back in row on Home no longer gets stuck stretched at its ends',
+    '- No crash or slowdown after many quick skips',
+    '- Next then Previous goes back to the right song',
+    '- A saved Light theme stays Light with AMOLED black on',
+    '- The frosted glass no longer shifts under sheets',
   ].join('\n'),
   publishedAt: new Date().toISOString(),
 };
@@ -87,8 +96,12 @@ export const DEMO_UPDATE: AvailableUpdate = {
 /** The same notes as What's new after updating to this app's own version (Settings › Preview What's new). */
 export const DEMO_WHATS_NEW: AvailableUpdate = { ...DEMO_UPDATE, version: APP_VERSION };
 
-/** Player designs new in a version: its What's new leads with them (tagged NEW), to try and use. 1.6 was a pre-release, so most phones meet them in 1.7. */
-const NEW_SKINS: Record<string, PlayerSkin[]> = { '1.6': ['lens', 'sleeve', 'instrument'], '1.7': ['lens', 'sleeve', 'instrument'] };
+/** Player designs new in a version: its What's new leads with them (tagged NEW), to try and use. 1.6 to 1.9.3 were pre-releases, so most phones go from 1.5 straight to 2.0 and meet them there. */
+const NEW_SKINS: Record<string, PlayerSkin[]> = {
+  '1.6': ['lens', 'sleeve', 'instrument'],
+  '1.7': ['lens', 'sleeve', 'instrument'],
+  '2.0': ['lens', 'sleeve', 'instrument'],
+};
 
 /** What's new: the designs glide in from the right as the sheet rises. */
 const GLIDE_IN = { from: { opacity: 0, x: 120 }, duration: 620, delay: 140 };
@@ -127,10 +140,15 @@ const kindOf = (title: string): Kind =>
 /** Release notes as groups: each "## New" heading starts one, changes before any heading make their own. */
 function noteGroups(notes: string): Group[] {
   const groups: Group[] = [];
+  const hasHeadings = /^#/m.test(notes);
   for (const raw of notes.split('\n')) {
     const line = raw.trim();
     // The picture line shows in the window, not as a change.
     if (!line || line === '…' || releaseImage(line)) {
+      continue;
+    }
+    // The intro sentence above the first heading says what the window already says: not a change.
+    if (hasHeadings && groups.length === 0 && !line.startsWith('#') && !/^([-*•]|\d+\.)\s/.test(line)) {
       continue;
     }
     if (line.startsWith('#')) {

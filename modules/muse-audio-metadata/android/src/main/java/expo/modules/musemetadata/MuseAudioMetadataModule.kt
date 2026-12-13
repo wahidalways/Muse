@@ -30,6 +30,9 @@ import android.util.Size
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -82,6 +85,11 @@ class MuseAudioMetadataModule : Module() {
    */
   @Volatile
   private var artworkTrim: Thread? = null
+  /**
+   * The full player's reads (audio details, lyrics) run here, not on Expo's one
+   * shared async thread, where they waited behind every list cover being read.
+   */
+  private val playerReads = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
   override fun definition() = ModuleDefinition {
     Name("MuseAudioMetadata")
@@ -283,7 +291,7 @@ class MuseAudioMetadataModule : Module() {
       val context = appContext.reactContext
         ?: throw IllegalStateException("Muse cannot access the Android media library.")
       readLyrics(context.contentResolver, trackId)
-    }
+    }.runOnQueue(playerReads)
 
     // The song's loudness over time (Waveform.kt): `bars` values from 0 to 1,
     // measured once on Muse's own background thread and saved. Null when the
@@ -326,7 +334,7 @@ class MuseAudioMetadataModule : Module() {
       val context = appContext.reactContext
         ?: throw IllegalStateException("Muse cannot access the Android media library.")
       readAudioDetails(context.contentResolver, trackId)
-    }
+    }.runOnQueue(playerReads)
 
     // Runs off the UI thread (AsyncFunction default queue).
     AsyncFunction("getAudioLibrary") {

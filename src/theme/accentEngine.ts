@@ -185,12 +185,45 @@ export function parseHex(text: string): string | null {
 }
 
 /**
- * The palette Settings offers: 18 hues around the wheel at one lightness and
- * colourfulness, so they sit together, then quieter tones and Graphite (mono).
- * Any of them reads in every theme once accentTones has tuned it.
+ * The palette sheet's presets, picked to sit with Muse Lime on its deep pages.
+ * Soft: pastels at one lightness (OKLCH L 0.81-0.90), round the wheel from
+ * Muse's green, then two quiet neutrals. Bold: vivid colours in the same order,
+ * then Graphite (mono). Any of them reads in every theme once accentTones has tuned it.
  */
-export const PALETTE: string[] = [
-  ...Array.from({ length: 18 }, (_, index) => oklch(0.7, 0.15, 10 + index * 20)),
-  '#8E8E93',
-  ...[40, 100, 160, 220, 280].map((hue) => oklch(0.66, 0.07, hue)),
+export const PALETTE_GROUPS: { title: 'Soft' | 'Bold'; picks: { name: string; hex: string }[] }[] = [
+  {
+    title: 'Soft',
+    picks: [
+      { name: 'Pistachio', hex: '#C8E6A0' },
+      { name: 'Mint', hex: '#A6E3C4' },
+      { name: 'Seafoam', hex: '#9CDCD6' },
+      { name: 'Sky', hex: '#A9CFF5' },
+      { name: 'Periwinkle', hex: '#B7BCF7' },
+      { name: 'Lilac', hex: '#D2B8F2' },
+      { name: 'Orchid', hex: '#EEB4E0' },
+      { name: 'Petal', hex: '#F6B8C4' },
+      { name: 'Peach', hex: '#F8C3A4' },
+      { name: 'Butter', hex: '#F3DC94' },
+      { name: 'Sage', hex: '#BCCBA8' },
+      { name: 'Sand', hex: '#DCCBB0' },
+    ],
+  },
+  {
+    title: 'Bold',
+    picks: [
+      { name: 'Volt', hex: '#C5EE3B' },
+      { name: 'Emerald', hex: '#22B573' },
+      { name: 'Jade', hex: '#14AFA3' },
+      { name: 'Azure', hex: '#2A9DF4' },
+      { name: 'Cobalt', hex: '#3F6CF4' },
+      { name: 'Ultraviolet', hex: '#7350F2' },
+      { name: 'Fuchsia', hex: '#D443C8' },
+      { name: 'Hot pink', hex: '#F2457F' },
+      { name: 'Vermilion', hex: '#F2552F' },
+      { name: 'Tangerine', hex: '#FF8C24' },
+      { name: 'Saffron', hex: '#F5B700' },
+      { name: 'Graphite', hex: '#8E8E93' },
+    ],
+  },
 ];
+export const PALETTE: string[] = PALETTE_GROUPS.flatMap((group) => group.picks.map((pick) => pick.hex));
