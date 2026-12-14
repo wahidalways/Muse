@@ -16,6 +16,7 @@ import {
 } from 'react';
 import {
   BackHandler,
+  Keyboard,
   Platform,
   StyleSheet,
   Text,
@@ -46,7 +47,9 @@ import Animated, {
   withDelay,
   withTiming,
   type AnimatedRef,
+  type SharedValue,
 } from 'react-native-reanimated';
+import { HideView } from '../../modules/muse-audio-metadata/views';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EASE_OUT } from '../motion/motion';
@@ -178,26 +181,105 @@ const savedGroupSort = (saved: ListSort | undefined, choices: SortChoice[]): Gro
  * scroll offset on the UI thread (no JS work per frame). FlashList still
  * gets its own ref and plain onScroll; the animated ref rides alongside.
  */
-const FoldScrollContext = createContext<AnimatedRef<Animated.ScrollView> | null>(null);
+type FoldScroll = { ref: AnimatedRef<Animated.ScrollView>; offset: SharedValue<number> };
+const FoldScrollContext = createContext<FoldScroll | null>(null);
 const FoldScrollView = forwardRef(function FoldScrollView(
   props: ScrollViewProps,
   ref: Ref<ComponentRef<typeof Animated.ScrollView>>,
 ) {
-  const animatedRef = useContext(FoldScrollContext);
+  const fold = useContext(FoldScrollContext);
+  // A new list (first visit, or a new sort) starts at the top; the fold must not stay folded from the old one.
+  useEffect(() => {
+    fold?.offset.set(0);
+  }, [fold]);
   const setRef = useCallback(
     (node: ComponentRef<typeof Animated.ScrollView> | null) => {
-      animatedRef?.(node);
+      fold?.ref(node);
       if (typeof ref === 'function') {
         ref(node);
       } else if (ref) {
         ref.current = node;
       }
     },
-    [animatedRef, ref],
+    [fold, ref],
   );
   return <Animated.ScrollView {...props} ref={setRef} />;
 });
 const renderFoldScroll = (props: ScrollViewProps) => <FoldScrollView {...props} />;
+
+const HIDDEN_SLOT = { opacity: 0 };
+/** Skips renders while hidden, so a kept list costs nothing until it shows again. */
+const Frozen = memo(
+  function Frozen({ children }: { hidden: boolean; children: ReactNode }) {
+    return children;
+  },
+  (_, next) => next.hidden,
+);
+/**
+ * One view's list (Songs, Albums, Artists or Folders). It is built on the
+ * first visit and then kept, hidden and frozen, so switching back costs no
+ * rebuild: Artists to Songs spent ~350 ms building the songs list again.
+ * Each keeps its own scroll offset; the title fold follows the one in front.
+ */
+function ListSlot({ hidden, scrollY, children }: { hidden: boolean; scrollY: SharedValue<number>; children: ReactNode }) {
+  const ref = useAnimatedRef<Animated.ScrollView>();
+  const offset = useScrollOffset(ref);
+  const fold = useMemo(() => ({ ref, offset }), [ref, offset]);
+  useAnimatedReaction(
+    () => (hidden ? null : offset.get()),
+    (y) => {
+      if (y !== null) {
+        scrollY.set(y);
+      }
+    },
+    [hidden],
+  );
+  // Touches are refused by the plain View: RN's hit test ignores Android visibility, and HideView has no pointerEvents.
+  return (
+    <View
+      collapsable={false}
+      pointerEvents={hidden ? 'none' : 'auto'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      // Opacity too: Expo Go's HideView is a plain View.
+      style={[StyleSheet.absoluteFill, hidden && HIDDEN_SLOT]}
+    >
+      <HideView hidden={hidden} style={StyleSheet.absoluteFill}>
+        <FoldScrollContext.Provider value={fold}>
+          <Frozen hidden={hidden}>{children}</Frozen>
+        </FoldScrollContext.Provider>
+      </HideView>
+    </View>
+  );
+}
+
+type GroupView = Exclude<LibraryView, 'songs'>;
+/** Albums, artists and folders, built once per library and sort: a kept list gets the same rows back on a revisit. */
+const groupCache = new WeakMap<MusicTrack[], Partial<Record<GroupView, TrackGroup[]>>>();
+const sortedGroupCache = new WeakMap<TrackGroup[], Map<string, TrackGroup[]>>();
+function groupsOf(tracks: MusicTrack[], view: GroupView): TrackGroup[] {
+  let byView = groupCache.get(tracks);
+  if (!byView) {
+    byView = {};
+    groupCache.set(tracks, byView);
+  }
+  byView[view] ??= view === 'folders' ? folderGroups(tracks) : groupTracks(tracks, view === 'albums' ? 'album' : 'artist');
+  return byView[view];
+}
+function sortedGroupsOf(groups: TrackGroup[], sort: GroupSortState): TrackGroup[] {
+  let bySort = sortedGroupCache.get(groups);
+  if (!bySort) {
+    bySort = new Map();
+    sortedGroupCache.set(groups, bySort);
+  }
+  const key = `${sort.by}:${sort.direction}`;
+  let sorted = bySort.get(key);
+  if (!sorted) {
+    sorted = sortGroups(groups, sort.by, sort.direction);
+    bySort.set(key, sorted);
+  }
+  return sorted;
+}
 
 /** `text` with the parts the search matched picked out in `matchStyle`. */
 function withMatches(text: string, words: string[] | undefined, matchStyle: object): ReactNode {
@@ -532,11 +614,18 @@ function LibraryTabBase({
   const [isTabsSheetOpen, setIsTabsSheetOpen] = useState(false);
   // The tab lights up on the tap; the list follows straight after.
   const view = useDeferredValue(tabView);
+  // The views built so far: each keeps its list after the first visit (ListSlot).
+  const [built, setBuilt] = useState<LibraryView[]>([view]);
+  if (!built.includes(view)) {
+    setBuilt([...built, view]);
+  }
   // Typing stays responsive; filtering catches up a moment later.
   const deferredSearchText = useDeferredValue(searchText);
   const [isSortSheetOpen, setIsSortSheetOpen] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const listRef = useRef<FlashListRef<MusicTrack | TrackGroup>>(null);
+  // One list and one search field per kept view; the one in front is `view`'s.
+  const listRefs = useRef<Partial<Record<LibraryView, FlashListRef<MusicTrack | TrackGroup> | null>>>({});
+  const searchInputs = useRef<Partial<Record<LibraryView, ComponentRef<typeof TextInput> | null>>>({});
   const blockedFolders = useMemo(() => new Set(blockedFolderIds), [blockedFolderIds]);
   const includedFolders = useMemo(
     () => folders.filter((folder) => !blockedFolders.has(folder.id)),
@@ -566,38 +655,25 @@ function LibraryTabBase({
     return sortedTracks.filter((track) => matchesAllWords(searchIndex.get(track.id) ?? '', words));
   }, [sortedTracks, tracks, words]);
   // Albums and artists are built only when their tab is open, and once per
-  // library change, not on every keystroke. Each keeps its search text.
-  const allGroups = useMemo(
-    () =>
-      view === 'songs'
-        ? []
-        : view === 'folders'
-          ? folderGroups(includedTracks)
-          : groupTracks(includedTracks, view === 'albums' ? 'album' : 'artist'),
-    [includedTracks, view],
-  );
-  const groupText = useMemo(
-    () =>
-      new Map(
-        allGroups.map((group) => [group.key, normalizeSearch(`${group.title} ${group.subtitle ?? ''}`)]),
-      ),
-    [allGroups],
-  );
+  // library change, not on every keystroke or revisit.
+  const allGroups = useMemo(() => (view === 'songs' ? [] : groupsOf(includedTracks, view)), [includedTracks, view]);
   const listSorts = useListSorts();
   const albumSort = savedGroupSort(listSorts['library:albums'], ALBUM_SORTS);
   const artistSort = savedGroupSort(listSorts['library:artists'], ARTIST_SORTS);
   const folderSort = savedGroupSort(listSorts['library:folders'], FOLDER_SORTS);
   const groupSort = view === 'albums' ? albumSort : view === 'folders' ? folderSort : artistSort;
   const sortedGroups = useMemo(
-    () => (view === 'songs' ? [] : sortGroups(allGroups, groupSort.by, groupSort.direction)),
+    () => (view === 'songs' ? [] : sortedGroupsOf(allGroups, { by: groupSort.by, direction: groupSort.direction })),
     [allGroups, groupSort.by, groupSort.direction, view],
   );
   const groups = useMemo(
     () =>
       words.length === 0
         ? sortedGroups
-        : sortedGroups.filter((group) => matchesAllWords(groupText.get(group.key) ?? '', words)),
-    [groupText, sortedGroups, words],
+        : sortedGroups.filter((group) =>
+            matchesAllWords(normalizeSearch(`${group.title} ${group.subtitle ?? ''}`), words),
+          ),
+    [sortedGroups, words],
   );
   // The sort for whichever tab is open: songs, albums or artists.
   const sortChoices =
@@ -748,9 +824,17 @@ function LibraryTabBase({
     }
     hapticSelection();
     setSelection(null);
+    // The field typed in stays behind with its list.
+    Keyboard.dismiss();
     const nextIndex = views.findIndex((option) => option.id === next);
     clearTimeout(introTimer.current);
-    setIntro(nextIndex > viewIndex ? 'right' : 'left');
+    if (built.includes(next)) {
+      // A kept list shows as it was: no row intro, and nothing is built, so the line can go now.
+      setIntro(null);
+      placeLine(nextIndex, true);
+    } else {
+      setIntro(nextIndex > viewIndex ? 'right' : 'left');
+    }
     setView(next);
   };
 
@@ -783,9 +867,8 @@ function LibraryTabBase({
 
   const insets = useSafeAreaInsets();
   const slimBarHeight = insets.top + SLIM_BAR;
-  const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const scrollRef = useAnimatedRef<Animated.ScrollView>();
-  const scrollY = useScrollOffset(scrollRef);
+  // The scroll offset of the list in front (each ListSlot feeds it).
+  const scrollY = useSharedValue(0);
   /** Scroll offset where the header's search row has gone under the slim bar. */
   const searchGone = useSharedValue(Number.MAX_SAFE_INTEGER);
   const tools = useSharedValue(0);
@@ -825,8 +908,8 @@ function LibraryTabBase({
   const barScroll = useBarScroll();
   /** The slim bar's search: back up to the real field, ready to type. */
   const jumpToSearch = () => {
-    void listRef.current?.scrollToOffset({ offset: 0, animated: true });
-    setTimeout(() => searchInputRef.current?.focus(), 300);
+    void listRefs.current[view]?.scrollToOffset({ offset: 0, animated: true });
+    setTimeout(() => searchInputs.current[view]?.focus(), 300);
   };
   const playFromShown = useCallback(
     (track: MusicTrack) => onPlayTrack(track, filteredTracks, false, 'Library'),
@@ -854,7 +937,7 @@ function LibraryTabBase({
     };
   const jumpTo = useCallback(
     (index: number) => {
-      void listRef.current?.scrollToIndex({
+      void listRefs.current[view]?.scrollToIndex({
         // Albums sit two to a row.
         index: view === 'albums' ? Math.floor(index / albumColumns) * albumColumns : index,
         animated: false,
@@ -880,7 +963,7 @@ function LibraryTabBase({
       if (view !== 'songs' || currentIndex < 0) {
         return;
       }
-      void listRef.current?.scrollToIndex({ index: currentIndex, animated, viewPosition: 0.5 });
+      void listRefs.current.songs?.scrollToIndex({ index: currentIndex, animated, viewPosition: 0.5 });
       setGlowId(filteredTracks[currentIndex].id);
       timers.current.push(setTimeout(() => setGlowId(null), 920));
     },
@@ -950,10 +1033,6 @@ function LibraryTabBase({
 
   const listKey =
     view === 'songs' ? `songs:${listSortBy}:${listSortDirection}` : `${view}:${groupSort.by}:${groupSort.direction}`;
-  // A rebuilt list starts at the top; the fold must not stay folded from the old one.
-  useEffect(() => {
-    scrollY.set(0);
-  }, [listKey, scrollY]);
 
   // Sorting only changes the order; rows look the same under every sort.
   const renderTrack = useCallback<ListRenderItem<MusicTrack>>(
@@ -1075,9 +1154,10 @@ function LibraryTabBase({
     },
     [albumArt, intro, onOpenGroup, styles, view],
   );
+  // Song rows depend on the playing song and selection; album/artist rows don't, so a song change leaves them alone.
   const rowState = useMemo(
-    () => ({ currentTrackId, isPlaying, view, favoriteIds, intro, selection, glowId }),
-    [currentTrackId, favoriteIds, glowId, intro, isPlaying, selection, view],
+    () => ({ currentTrackId, isPlaying, favoriteIds, intro, selection, glowId }),
+    [currentTrackId, favoriteIds, glowId, intro, isPlaying, selection],
   );
   /** What Shuffle plays: the songs shown, or the songs of the albums or artists shown. */
   const shuffleList = useMemo(
@@ -1189,7 +1269,9 @@ function LibraryTabBase({
           ]}
         >
           <SearchInput
-            inputRef={searchInputRef}
+            inputRef={(input) => {
+              searchInputs.current[view] = input;
+            }}
             query={searchText}
             onChangeQuery={setSearchText}
             onFocusChange={setIsSearchFocused}
@@ -1262,6 +1344,68 @@ function LibraryTabBase({
       </View>
     );
 
+  // The list in front; ListSlot keeps the others as they were.
+  const frontList =
+    view === 'songs' ? (
+      <FlashList
+        // A new sort rebuilds the list, so the new order settles in from the top.
+        key={listKey}
+        ref={(songs: FlashListRef<MusicTrack> | null) => {
+          listRefs.current.songs = songs as FlashListRef<MusicTrack | TrackGroup> | null;
+        }}
+        data={filteredTracks}
+        keyExtractor={getTrackKey}
+        // Filtering must not scroll to wherever the old top row went (FlashList
+        // keeps it in view by default, which suits chats, not search).
+        maintainVisibleContentPosition={NO_ANCHOR}
+        renderItem={renderTrack}
+        renderScrollComponent={renderFoldScroll}
+        // Rows depend on the current song, play state and selection as well as the data.
+        extraData={rowState}
+        ListHeaderComponent={listHeader}
+        onLoad={slideLine}
+        ListEmptyComponent={listEmpty}
+        contentContainerStyle={contentContainerStyle}
+        keyboardShouldPersistTaps="handled"
+        // Scrolling the results puts the keyboard away, as in Search.
+        keyboardDismissMode="on-drag"
+        onScroll={barScroll}
+        // Also turns on Android's fling-end event, which carries the final offset: a
+        // throttled last scroll event left the titles folded with the list at the top.
+        onMomentumScrollEnd={barScroll}
+        scrollEventThrottle={32}
+        showsVerticalScrollIndicator={false}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={HALF_VISIBLE}
+      />
+    ) : (
+      <FlashList
+        key={listKey}
+        ref={(groups: FlashListRef<TrackGroup> | null) => {
+          listRefs.current[view] = groups as FlashListRef<MusicTrack | TrackGroup> | null;
+        }}
+        data={groups}
+        keyExtractor={getGroupKey}
+        numColumns={view === 'albums' ? albumColumns : 1}
+        maintainVisibleContentPosition={NO_ANCHOR}
+        renderItem={renderGroup}
+        renderScrollComponent={renderFoldScroll}
+        extraData={intro}
+        ListHeaderComponent={listHeader}
+        onLoad={slideLine}
+        ListEmptyComponent={listEmpty}
+        contentContainerStyle={contentContainerStyle}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        onScroll={barScroll}
+        // Also turns on Android's fling-end event, which carries the final offset: a
+        // throttled last scroll event left the titles folded with the list at the top.
+        onMomentumScrollEnd={barScroll}
+        scrollEventThrottle={32}
+        showsVerticalScrollIndicator={false}
+      />
+    );
+
   const selectedCount = selection?.size ?? 0;
   const groupKind = view === 'albums' ? 'ALBUM' : view === 'folders' ? 'FOLDER' : 'ARTIST';
   const closeGroupMenu = (then?: () => void) => {
@@ -1275,65 +1419,16 @@ function LibraryTabBase({
       {/*
         FlashList reuses row views as they scroll off instead of creating new
         ones, which keeps scrolling smooth on slow phones. Rows must not set
-        a `key` inside, or reuse is lost. Each tab is its own list.
+        a `key` inside, or reuse is lost. Each tab is its own list, kept
+        once built; only the one in front gets new props.
       */}
-      <FoldScrollContext.Provider value={scrollRef}>
-        {view === 'songs' ? (
-          <FlashList
-            // A new sort rebuilds the list, so the new order settles in from the top.
-            key={listKey}
-            ref={listRef as React.Ref<FlashListRef<MusicTrack>>}
-            data={filteredTracks}
-            keyExtractor={getTrackKey}
-            // Filtering must not scroll to wherever the old top row went (FlashList
-            // keeps it in view by default, which suits chats, not search).
-            maintainVisibleContentPosition={NO_ANCHOR}
-            renderItem={renderTrack}
-            renderScrollComponent={renderFoldScroll}
-            // Rows depend on the current song, play state and selection as well as the data.
-            extraData={rowState}
-            ListHeaderComponent={listHeader}
-            onLoad={slideLine}
-            ListEmptyComponent={listEmpty}
-            contentContainerStyle={contentContainerStyle}
-            keyboardShouldPersistTaps="handled"
-            // Scrolling the results puts the keyboard away, as in Search.
-            keyboardDismissMode="on-drag"
-            onScroll={barScroll}
-            // Also turns on Android's fling-end event, which carries the final offset: a
-            // throttled last scroll event left the titles folded with the list at the top.
-            onMomentumScrollEnd={barScroll}
-            scrollEventThrottle={32}
-            showsVerticalScrollIndicator={false}
-            onViewableItemsChanged={onViewableItemsChanged}
-            viewabilityConfig={HALF_VISIBLE}
-          />
-        ) : (
-          <FlashList
-            key={listKey}
-            ref={listRef as React.Ref<FlashListRef<TrackGroup>>}
-            data={groups}
-            keyExtractor={getGroupKey}
-            numColumns={view === 'albums' ? albumColumns : 1}
-            maintainVisibleContentPosition={NO_ANCHOR}
-            renderItem={renderGroup}
-            renderScrollComponent={renderFoldScroll}
-            extraData={rowState}
-            ListHeaderComponent={listHeader}
-            onLoad={slideLine}
-            ListEmptyComponent={listEmpty}
-            contentContainerStyle={contentContainerStyle}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            onScroll={barScroll}
-            // Also turns on Android's fling-end event, which carries the final offset: a
-            // throttled last scroll event left the titles folded with the list at the top.
-            onMomentumScrollEnd={barScroll}
-            scrollEventThrottle={32}
-            showsVerticalScrollIndicator={false}
-          />
-        )}
-      </FoldScrollContext.Provider>
+      {built
+        .filter((id) => views.some((option) => option.id === id))
+        .map((id) => (
+          <ListSlot key={id} hidden={id !== view} scrollY={scrollY}>
+            {id === view ? frontList : null}
+          </ListSlot>
+        ))}
 
       {/* Back to the playing song, only while it is out of view. */}
       {view === 'songs' && offScreen && playingRow && !selection ? (

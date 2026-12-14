@@ -7,6 +7,9 @@ import { useSecondsLeft } from './useSecondsLeft';
 import Animated from 'react-native-reanimated';
 import { SHEET_IN } from '../motion/motion';
 
+/** The sheet's corner (styles.sleepTimerSheet's top corners). */
+const HIDDEN_CORNER = 26;
+
 export function SleepTimerModal({
   visible,
   endsAt,
@@ -51,7 +54,9 @@ export function SleepTimerModal({
           entering={SHEET_IN}
           style={[
             styles.sleepTimerSheet,
-            { paddingBottom: Math.max(insets.bottom, 20) },
+            // All four corners rounded, the bottom two below the screen edge (as in Sheet): a top-only rounding was
+            // cut again on the CPU each frame while it rose and each second the countdown changed.
+            { borderRadius: HIDDEN_CORNER, paddingBottom: Math.max(insets.bottom, 20) + HIDDEN_CORNER, marginBottom: -HIDDEN_CORNER },
           ]}
         >
           <View style={styles.sleepTimerHandle} />

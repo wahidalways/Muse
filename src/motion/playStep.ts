@@ -1,8 +1,14 @@
 import { useEffect } from 'react';
-import { useFrameCallback, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { makeMutable, useFrameCallback, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
 /** 20 steps a second. */
 export const PLAY_STEP_MS = 50;
+
+/**
+ * True while the app steps back or forward (the full player or a sheet on its way; MuseApp sets it). The
+ * receding app is one picture then, and any step redrew all of it mid-flight: the steps wait those ~0.5 s.
+ */
+export const playStepsHeld = makeMutable(false);
 
 /**
  * A step count on one grid of frame time, shared by everything that moves while music plays: the
@@ -15,6 +21,9 @@ export const PLAY_STEP_MS = 50;
 export function usePlayStep(running: boolean, onStep?: () => void): SharedValue<number> {
   const step = useSharedValue(0);
   const clock = useFrameCallback(({ timestamp }) => {
+    if (playStepsHeld.get()) {
+      return;
+    }
     const now = Math.floor(timestamp / PLAY_STEP_MS);
     if (now !== step.get()) {
       step.set(now);
