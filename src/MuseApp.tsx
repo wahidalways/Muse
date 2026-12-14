@@ -18,6 +18,7 @@ import {
   AppState,
   BackHandler,
   Linking,
+  PixelRatio,
   Platform,
   ScrollView,
   Share,
@@ -52,6 +53,7 @@ import type { LibrarySort, SortDirection } from './library/sortTracks';
 import { getPlaybackController, shuffleTracks } from './playback/PlaybackController';
 import { SHEET_OPAQUE_AT, settlePlayer, usePlayerTransition } from './player/playerTransition';
 import { sheetDepth } from './motion/depth';
+import { playStepsHeld } from './motion/playStep';
 import { openFromTouch } from './motion/origin';
 import {
   addAudioBecomingNoisyListener,
@@ -1704,6 +1706,7 @@ export function MuseApp({
   // Stats slides over Home like a pushed page; switching tabs just fades.
   const statsDirection = useNavDirection(isStatsOpen ? 1 : 0, activeTab);
   const reduceMotion = useReducedMotion();
+  const widthPx = windowWidth * PixelRatio.get();
   // The app recedes behind the opening player, as behind an iOS sheet, and a
   // little less behind a bottom sheet (motion/depth.ts), following its drag.
   const recedeStyle = useAnimatedStyle(() => {
@@ -1716,7 +1719,9 @@ export function MuseApp({
     // Scale only. Rounded, clipped corners cost a clip of the whole app every
     // frame and wait behind React (not transform/opacity), and over the same
     // color behind they barely showed.
-    return { transform: [{ scale: interpolate(open, [0, 1], [1, 0.94]) }] };
+    // In whole device pixels across the width: until the layer (isReceding) arrives a few frames in, and in a
+    // close's last frames, the dock is drawn at this scale, and Skia kept a new blur of each shadow per scale.
+    return { transform: [{ scale: Math.round(interpolate(open, [0, 1], [1, 0.94]) * widthPx) / widthPx }] };
   });
   // While it recedes the app moves as one picture: drawn once into a layer and scaled. Redrawn at a new size
   // each frame, every word was rasterised again and every shadow blurred again, and Skia kept each size.
@@ -1726,6 +1731,19 @@ export function MuseApp({
     (now, before) => {
       if (now !== before) {
         scheduleOnRN(setIsReceding, now);
+      }
+    },
+  );
+  // While that picture moves, the playing bars and lines wait (see playStepsHeld).
+  useAnimatedReaction(
+    () => {
+      const player = playerTransition.progress.get();
+      const sheet = sheetDepth.get();
+      return (player > 0.001 && player < 0.999) || (sheet > 0.001 && sheet < 0.999);
+    },
+    (moving, before) => {
+      if (moving !== before) {
+        playStepsHeld.set(moving);
       }
     },
   );

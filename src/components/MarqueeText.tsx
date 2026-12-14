@@ -13,7 +13,7 @@ import Animated, {
   Easing,
   ReduceMotion,
   useAnimatedStyle,
-  useDerivedValue,
+  useFrameCallback,
   useReducedMotion,
   useSharedValue,
   withDelay,
@@ -36,6 +36,8 @@ const EASE_IN_MS = 600;
 const RETURN_MS = 380;
 /** Width of the soft fade at each edge (with `fadeColor`). */
 const FADE = 18;
+/** The least time between two moves: 60 a second, with 2 ms of slack for a frame that lands a little early. */
+const MIN_STEP_MS = 1000 / 60 - 2;
 
 /**
  * One line of text that scrolls when it is too long to fit, so the whole
@@ -75,13 +77,30 @@ export function MarqueeText({
   const overflows = !paused && !reduceMotion && tooLong && !isRested;
   const distance = textWidth + GAP;
 
+  // What is drawn: `offset` copied over at most 60 times a second while a pass runs. Under the glass each
+  // move redraws the whole screen; at reading speed 60 a second looks the same as the screen's 120.
+  const x = useSharedValue(0);
+  const shownAt = useSharedValue(0);
+  const copy = useFrameCallback(({ timestamp }) => {
+    const now = offset.get();
+    if (now !== x.get() && timestamp - shownAt.get() >= MIN_STEP_MS) {
+      x.set(now);
+      shownAt.set(timestamp);
+    }
+  }, false);
+
   useEffect(() => {
     cancelAnimation(offset);
     if (!overflows) {
+      copy.setActive(false);
+      // Asked of the pass, not of what is drawn: a pass that ended has jumped back to 0 even if no move showed it yet.
+      const midPass = offset.get() !== 0;
+      offset.set(0);
       // Back to the start: a glide if it stopped mid-pass, so the title never jumps.
-      offset.set(withTiming(0, { duration: offset.get() === 0 ? 0 : RETURN_MS, easing: Easing.out(Easing.cubic) }));
+      x.set(midPass ? withTiming(0, { duration: RETURN_MS, easing: Easing.out(Easing.cubic) }) : 0);
       return;
     }
+    cancelAnimation(x);
     const run = Math.max(0, distance - EASE_IN_DISTANCE);
     offset.set(
       withRepeat(
@@ -114,11 +133,13 @@ export function MarqueeText({
         },
       ),
     );
-    return () => cancelAnimation(offset);
-  }, [distance, offset, overflows, passes, text]);
+    copy.setActive(true);
+    return () => {
+      cancelAnimation(offset);
+      copy.setActive(false);
+    };
+  }, [copy, distance, offset, overflows, passes, text, x]);
 
-  // A running animation reports every frame, even through the rest between passes; this only changes when the title moves.
-  const x = useDerivedValue(() => offset.get());
   const scrollStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: x.get() }],
   }));

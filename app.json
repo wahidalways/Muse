@@ -2,7 +2,7 @@
   "expo": {
     "name": "Muse",
     "slug": "muse-offline-player",
-    "version": "1.9.9",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -142,7 +142,7 @@
     },
     "android": {
       "package": "com.muse.offlineplayer",
-      "versionCode": 13,
+      "versionCode": 14,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.WRITE_EXTERNAL_STORAGE",

@@ -656,12 +656,31 @@ export class PlaybackController {
     const now = Date.now();
     const burst = now - this.lastSkipAt < SKIP_BURST_MS;
     this.lastSkipAt = now;
+    // Sound first, as for a tapped song: a lone skip while playing, to a song the player already holds, switches
+    // now with one quick native call (~80 ms sooner); only the window refill and the lock screen wait for the frame.
+    const heldAt =
+      play && !burst && AppState.currentState === 'active' ? this.findInWindow(queueIndex) : null;
+    if (heldAt !== null) {
+      this.player.skipTo(heldAt);
+      this.resetFade();
+      this.nativeIndex = heldAt;
+    }
     // Reports from the song still playing describe the old one until the player follows.
-    this.windowEditedAt = now;
+    this.windowEditedAt = Date.now();
     this.showTrack({ queueIndex, currentTrack: track });
     this.hasCountedCurrentListen = false;
     this.setError('');
-    const load = () => this.skipToQueueIndex(queueIndex, play);
+    const load =
+      heldAt === null
+        ? () => this.skipToQueueIndex(queueIndex, play)
+        : () => {
+            this.refillWindow();
+            this.ensureAudioMode()
+              .then(() => this.startPlayback())
+              .catch((error: unknown) => {
+                this.setError(error instanceof Error ? error.message : 'Could not play this song.');
+              });
+          };
     if (AppState.currentState !== 'active') {
       // No screen to show first (a widget's Next), and no frame would ever come to run it.
       this.flushPendingLoad();

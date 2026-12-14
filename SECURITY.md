@@ -9,7 +9,7 @@ Fixes ship in a new release. Older versions are not patched, so update from [Rel
 | Version | Supported |
 | --- | --- |
 | 2.0.x (newest release) | :white_check_mark: |
-| 1.9.3 and older | :x: |
+| 1.9.9 and older | :x: |
 
 ## Reporting a vulnerability
 

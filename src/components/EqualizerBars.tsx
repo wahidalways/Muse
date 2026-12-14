@@ -19,8 +19,10 @@ export function EqualizerBars({ playing, size = 12 }: { playing: boolean; size?:
   // 0 at rest, 1 bouncing: the bars glide between the two.
   const motion = useSharedValue(0);
   useEffect(() => {
-    motion.set(withTiming(moving ? 1 : 0, { duration: 200 }));
-  }, [motion, moving]);
+    // Out of sight (the player over the page, or another tab) they take their place at once: gliding there
+    // redrew the whole receding app, and blurred the glass again, every frame of the player's slide.
+    motion.set(visible ? withTiming(playing ? 1 : 0, { duration: 200 }) : playing ? 1 : 0);
+  }, [motion, playing, visible]);
 
   return (
     <View style={[barStyles.row, { height: size }]} accessible={false}>

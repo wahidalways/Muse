@@ -55,7 +55,8 @@ export async function loadMusicLibrary(): Promise<CachedLibrary> {
       albumArtUri: item.albumArtUri,
       dateAdded: item.dateAdded,
       dateModified: item.dateModified ?? null,
-      duration: item.duration ?? 0,
+      // Android lists some files (a WhatsApp voice note) as Long.MAX µs long: past a week the length is unknown (0), not real.
+      duration: item.duration && item.duration < 7 * 24 * 3600 ? item.duration : 0,
     };
   });
 

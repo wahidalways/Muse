@@ -170,6 +170,8 @@ def meminfo():
 
 def ui_nodes():
     for _ in range(3):
+        # A failed dump (no idle state, as in Expo Go) leaves the last file behind: never read a stale screen.
+        sh("rm -f /sdcard/muse-ui.xml")
         sh("uiautomator dump /sdcard/muse-ui.xml", timeout=60)
         xml = sh("cat /sdcard/muse-ui.xml")
         if xml.strip().startswith("<?xml"):

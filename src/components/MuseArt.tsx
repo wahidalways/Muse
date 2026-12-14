@@ -148,20 +148,32 @@ export function MuseArtView({ art, size: s }: { art: Art; size: number }) {
               key={index}
               style={{ position: 'absolute', left: (index % 2) * cell, top: Math.floor(index / 2) * cell, width: cell, height: cell, backgroundColor: part.background, overflow: 'hidden' }}
             >
+              {/* Quarter and half circles are whole circles cut by the cell's square clip: a shape with only some
+                  corners rounded is redrawn on the CPU every frame anything on screen moves (a scrolling list). */}
               {part.kind === 'quarter' ? (
-                // A square with one corner rounded to its full side is a quarter circle.
-                <View style={[fill, { backgroundColor: part.color, [`border${part.corner}Radius`]: cell }]} />
+                // Centred on the corner opposite the rounded one.
+                <View
+                  style={{
+                    position: 'absolute',
+                    left: part.corner.endsWith('Left') ? 0 : -cell,
+                    top: part.corner.startsWith('Top') ? 0 : -cell,
+                    width: 2 * cell,
+                    height: 2 * cell,
+                    borderRadius: cell,
+                    backgroundColor: part.color,
+                  }}
+                />
               ) : part.kind === 'half' ? (
+                // A dome on the bottom edge.
                 <View
                   style={{
                     position: 'absolute',
                     left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: cell / 2,
+                    top: cell / 2,
+                    width: cell,
+                    height: cell,
+                    borderRadius: cell / 2,
                     backgroundColor: part.color,
-                    borderTopLeftRadius: cell / 2,
-                    borderTopRightRadius: cell / 2,
                   }}
                 />
               ) : part.kind === 'circle' ? (
