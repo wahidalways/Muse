@@ -43,7 +43,7 @@ import { usePlayStepFrames } from '../motion/playStep';
 import { getPlaybackController } from '../playback/PlaybackController';
 import { usePlaybackProgress } from '../playback/usePlayback';
 import { fixOn } from '../perf/round2';
-import { msToNextPixel, pixelOffset } from './pixelClock';
+import { JUMP_SECONDS, lineTime, msToNextPixel, pixelOffset } from './pixelClock';
 import { RepaintBox } from '../components/RepaintBox';
 import { useAppStyles } from '../theme/styles';
 import { formatTrackDuration } from '../utils/format';
@@ -52,8 +52,6 @@ import { hapticSelection } from '../utils/haptics';
 
 /** How far (in seconds) the glide may drift from the player before resyncing. */
 const MAX_DRIFT_SECONDS = 0.35;
-/** Past this the player really moved (a seek from elsewhere, a restart) and the bar jumps with it. */
-const JUMP_SECONDS = 2.5;
 /** The shortest a correction eases onto the player's line over. */
 const CATCH_UP_MS = 800;
 /** A thin bar is hard to hit. This widens the touch area, not the visual. */
@@ -214,13 +212,17 @@ function PixelTimerProgress({ fallbackDuration, isPlaying, live = true, trackSty
     const controller = getPlaybackController();
     const scale = PixelRatio.get();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // What the line last showed while moving: a report a little behind it must not pull the line back (lineTime).
+    let shown: { track: string | undefined; time: number } | null = null;
     const plan = () => {
       clearTimeout(timer);
       timer = undefined;
       const { currentTime, duration: reported } = controller.getProgress();
       const duration = reported > 0 ? reported : fallbackDuration;
       const moving = live && isPlaying && controller.getSnapshot().isPlaying && AppState.currentState === 'active';
-      const time = moving ? controller.getEstimatedTime() : currentTime;
+      const track = controller.getSnapshot().currentTrack?.id;
+      const time = moving ? lineTime(controller.getEstimatedTime(), shown, track) : currentTime;
+      shown = moving ? { track, time } : null;
       const next = pixelOffset(time, duration, width.current, scale);
       if (next !== offset.get()) {
         offset.set(next);
