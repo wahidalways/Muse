@@ -5,6 +5,7 @@ import { ScrollView } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   LinearTransition,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -1361,11 +1362,18 @@ function Record({ track, size, spinning }: { track: MusicTrack; size: number; sp
   const angle = useSharedValue(0);
   const entered = usePart(120, 760);
   const reduceMotion = useReducedMotion();
-  // One notch a step; stopped, it stays where it is, like a record lifted off the platter.
-  usePlayStep(spinning && !reduceMotion, () => {
-    'worklet';
-    angle.set(angle.get() + RECORD_STEP_DEG);
-  });
+  // One notch each time the step moves (either clock); stopped, it stays where it is, like a record lifted
+  // off the platter. A notch per change, not the steps since it started: a step held through a player open
+  // would otherwise turn it a quarter at once.
+  const step = usePlayStep(spinning && !reduceMotion);
+  useAnimatedReaction(
+    () => step.get(),
+    (now, previous) => {
+      if (previous !== null && now !== previous) {
+        angle.set(angle.get() + RECORD_STEP_DEG);
+      }
+    },
+  );
   const disc = Math.round(size * 0.9);
   const label = Math.round(size * 0.32);
   const left = Math.round(size * 0.39);

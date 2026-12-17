@@ -39,7 +39,7 @@ import Svg, { Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { EASE_OUT, clamp } from '../motion/motion';
-import { usePlayStep } from '../motion/playStep';
+import { usePlayStepFrames } from '../motion/playStep';
 import { getPlaybackController } from '../playback/PlaybackController';
 import { usePlaybackProgress } from '../playback/usePlayback';
 import { fixOn } from '../perf/round2';
@@ -292,7 +292,7 @@ function useSteppedFill(ratio: SharedValue<number>, width: SharedValue<number>, 
       offset.set(pixel);
     }
   };
-  usePlayStep(gliding, place);
+  usePlayStepFrames(gliding, place);
   useAnimatedReaction(
     () => Math.round((ratio.get() - 1) * width.get() * scale) / scale,
     () => {
