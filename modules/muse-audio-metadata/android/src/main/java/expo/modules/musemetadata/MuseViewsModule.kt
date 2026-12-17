@@ -14,13 +14,39 @@ import expo.modules.kotlin.views.ExpoView
  * views, layout and scroll spot, but the parent skips them when drawing.
  */
 class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  private var hidden = false
+
+  /**
+   * Leaves drawing while fully see-through, as the closed player is (fix C, src/player/FullPlayer.tsx). Opacity 0
+   * drew nothing, yet the render thread still walked the whole player every frame. Set from the opacity itself,
+   * on the UI thread, so the first frame of an open already draws it. An explicit `hidden` always wins.
+   */
+  var hideAtZeroAlpha = false
+    set(value) {
+      field = value
+      syncVisibility()
+    }
+
   init {
     // React Native views do not clip their children; LinearLayout does by default.
     clipChildren = false
   }
 
   fun setHidden(hidden: Boolean) {
-    visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+    this.hidden = hidden
+    syncVisibility()
+  }
+
+  override fun setAlpha(alpha: Float) {
+    super.setAlpha(alpha)
+    if (hideAtZeroAlpha) {
+      syncVisibility()
+    }
+  }
+
+  private fun syncVisibility() {
+    val out = hidden || (hideAtZeroAlpha && alpha <= 0.001f)
+    visibility = if (out) View.INVISIBLE else View.VISIBLE
   }
 }
 
@@ -41,6 +67,9 @@ class MuseViewsModule : Module() {
       // when repainting, where under React Native's non-clipping views it repaints the whole screen.
       Prop("clip") { view: MuseHideView, clip: Boolean ->
         view.clipChildren = clip
+      }
+      Prop("hideAtZeroAlpha") { view: MuseHideView, hide: Boolean ->
+        view.hideAtZeroAlpha = hide
       }
     }
   }
