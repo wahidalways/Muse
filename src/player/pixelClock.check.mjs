@@ -1,7 +1,7 @@
 // Self-check for the mini progress line's pixel timer.
 // Run: node src/player/pixelClock.check.mjs (Node 22.18+ runs TypeScript directly).
 import assert from 'node:assert/strict';
-import { msToNextPixel, pixelOffset } from './pixelClock.ts';
+import { lineTime, msToNextPixel, pixelOffset } from './pixelClock.ts';
 
 // The fill sits a whole screen pixel off the track's end, as useFillStyle rounds it.
 assert.equal(pixelOffset(0, 100, 300, 3), -300);
@@ -48,5 +48,15 @@ for (const { moved, wait } of walk(10)) {
   assert.ok(moved >= 1);
   assert.ok(moved === 1 || wait === 50, `moved ${moved} px after ${wait} ms`);
 }
+
+// Reports re-anchor the estimate, so one can land a little behind what the line shows (a tapped song starts a
+// moment late, a report is held up): in the same song the line waits for the song to catch up, never steps back.
+const shown = { track: 'a', time: 10.4 };
+assert.equal(lineTime(10.1, shown, 'a'), 10.4);
+assert.equal(lineTime(10.6, shown, 'a'), 10.6);
+// A seek back further than a glide would meet, another song, or nothing shown yet: it follows the song.
+assert.equal(lineTime(6, shown, 'a'), 6);
+assert.equal(lineTime(10.1, shown, 'b'), 10.1);
+assert.equal(lineTime(10.1, null, 'a'), 10.1);
 
 console.log('pixelClock ok');

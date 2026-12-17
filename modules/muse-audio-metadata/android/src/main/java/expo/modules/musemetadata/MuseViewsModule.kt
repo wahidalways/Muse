@@ -32,6 +32,14 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     clipChildren = false
   }
 
+  // React Native places the children, as in its own ReactViewGroup. Left to LinearLayout, they were lined up in a
+  // row: every child after the first sat past the right edge with no width (the open player drew nothing).
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    setMeasuredDimension(View.MeasureSpec.getSize(widthMeasureSpec), View.MeasureSpec.getSize(heightMeasureSpec))
+  }
+
+  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
+
   fun setHidden(hidden: Boolean) {
     this.hidden = hidden
     syncVisibility()
