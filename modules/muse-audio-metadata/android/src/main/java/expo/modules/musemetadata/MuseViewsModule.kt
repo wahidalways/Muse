@@ -37,6 +37,11 @@ class MuseViewsModule : Module() {
       Prop("hidden") { view: MuseHideView, hidden: Boolean ->
         view.setHidden(hidden)
       }
+      // A box that clips (src/components/RepaintBox.tsx): Android then keeps a change inside it to the box
+      // when repainting, where under React Native's non-clipping views it repaints the whole screen.
+      Prop("clip") { view: MuseHideView, clip: Boolean ->
+        view.clipChildren = clip
+      }
     }
   }
 }

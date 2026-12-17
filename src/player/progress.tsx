@@ -44,6 +44,7 @@ import { getPlaybackController } from '../playback/PlaybackController';
 import { usePlaybackProgress } from '../playback/usePlayback';
 import { fixOn } from '../perf/round2';
 import { msToNextPixel, pixelOffset } from './pixelClock';
+import { RepaintBox } from '../components/RepaintBox';
 import { useAppStyles } from '../theme/styles';
 import { formatTrackDuration } from '../utils/format';
 import { setPreference, usePreferences } from '../settings/preferences';
@@ -254,7 +255,10 @@ function PixelTimerProgress({ fallbackDuration, isPlaying, live = true, trackSty
         replan.current();
       }}
     >
-      <Animated.View style={[styles.miniPlayerProgress, progressStyles.fill, fillStyle]} />
+      {/* Each move repaints the track only. */}
+      <RepaintBox style={StyleSheet.absoluteFill}>
+        <Animated.View style={[styles.miniPlayerProgress, progressStyles.fill, fillStyle]} />
+      </RepaintBox>
     </View>
   );
 }
@@ -270,9 +274,11 @@ function SteppedProgress({ fallbackDuration, isPlaying, live = true, trackStyle 
       style={[styles.miniPlayerTrack, trackStyle]}
       onLayout={(event: LayoutChangeEvent) => width.set(event.nativeEvent.layout.width)}
     >
-      <Animated.View
-        style={[styles.miniPlayerProgress, progressStyles.fill, fillStyle]}
-      />
+      <RepaintBox style={StyleSheet.absoluteFill}>
+        <Animated.View
+          style={[styles.miniPlayerProgress, progressStyles.fill, fillStyle]}
+        />
+      </RepaintBox>
     </View>
   );
 }

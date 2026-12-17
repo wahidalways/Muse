@@ -6,10 +6,12 @@ import { View, type ViewProps } from 'react-native';
 type HideViewProps = ViewProps & {
   /** Out of drawing (Android INVISIBLE) while still mounted and laid out. */
   hidden: boolean;
+  /** Clips its children to its edges, so a change inside repaints only this box (default off, as React Native). */
+  clip?: boolean;
 };
 
 /** Expo Go has no Muse native views: a plain View there, always drawn. */
-function PlainHideView({ hidden: _hidden, ...props }: HideViewProps) {
+function PlainHideView({ hidden: _hidden, clip: _clip, ...props }: HideViewProps) {
   return <View {...props} />;
 }
 

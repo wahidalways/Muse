@@ -23,6 +23,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { RepaintBox } from './RepaintBox';
+
 /** Reading speed, in points per second. */
 const SCROLL_SPEED = 32;
 /** Rest before each pass, so the start of the title can be read. */
@@ -165,6 +167,8 @@ export function MarqueeText({
         text lays out at its full length and can be measured. It never
         scrolls itself; the row inside is moved with a transform.
       */}
+      {/* The scrolling line moves inside its own box: each move repaints the line only. */}
+      <RepaintBox>
       <ScrollView
         horizontal
         scrollEnabled={false}
@@ -187,6 +191,7 @@ export function MarqueeText({
           )}
         </Animated.View>
       </ScrollView>
+      </RepaintBox>
       {/* Too long but resting: the same line, cut with "…" at the edge instead of mid-letter. */}
       {tooLong && !overflows && (
         <Text numberOfLines={1} ellipsizeMode="tail" style={[style, marqueeStyles.resting]} importantForAccessibility="no-hide-descendants">

@@ -1,9 +1,10 @@
 import { useContext, useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { PLAY_STEP_MS, usePlayStep } from '../motion/playStep';
 import { useAppStyles } from '../theme/styles';
 import { PageVisible } from './TabLayer';
+import { RepaintBox } from './RepaintBox';
 
 /** Each bar bounces at its own pace (ms up, then as long down) so the three never move in step. */
 const BAR_SPEEDS = [420, 560, 360];
@@ -25,11 +26,12 @@ export function EqualizerBars({ playing, size = 12 }: { playing: boolean; size?:
   }, [motion, playing, visible]);
 
   return (
-    <View style={[barStyles.row, { height: size }]} accessible={false}>
+    // The bars bounce inside their own box, so each step repaints only them.
+    <RepaintBox style={[barStyles.row, { height: size }]} accessible={false}>
       {BAR_SPEEDS.map((speed, index) => (
         <Bar key={index} step={step} motion={motion} speed={speed} height={size} />
       ))}
-    </View>
+    </RepaintBox>
   );
 }
 
