@@ -102,7 +102,7 @@ import { PageVisible } from '../components/TabLayer';
 import { sidewaysDragLock } from '../motion/gestureLock';
 import { addToQueue, playNext } from '../playback/queueActions';
 import { usePlaybackProgress } from '../playback/usePlayback';
-import { formatListeningTime, formatTrackDuration } from '../utils/format';
+import { formatTrackDuration } from '../utils/format';
 
 const NO_ANCHOR = { disabled: true };
 const ROW_ART = 46;
@@ -1164,10 +1164,6 @@ function LibraryTabBase({
     () => (view === 'songs' ? filteredTracks : groups.flatMap((group) => group.tracks)).filter((track) => track.uri),
     [filteredTracks, groups, view],
   );
-  const totalSeconds = useMemo(
-    () => includedTracks.reduce((sum, track) => sum + (track.duration > 0 ? track.duration : 0), 0),
-    [includedTracks],
-  );
   const plural = (count: number, one: string, many: string) =>
     `${count.toLocaleString()} ${count === 1 ? one : many}`;
   // The title's summary counts everything, so this line only shows while searching.
@@ -1188,11 +1184,8 @@ function LibraryTabBase({
         <Text style={styles.libraryDescription}>
           {[
             plural(includedTracks.length, 'song', 'songs'),
-            totalSeconds > 0 ? formatListeningTime(totalSeconds) : null,
             plural(includedFolders.length, 'folder', 'folders'),
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+          ].join(' · ')}
         </Text>
       </Animated.View>
 

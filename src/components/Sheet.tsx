@@ -7,7 +7,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useAppStyles } from '../theme/styles';
 import { useKeyboardLift } from './useKeyboardLift';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { EASE_OUT, SHEET_IN, SNAP_BACK_SPRING, project, rubberband } from '../motion/motion';
+import { EASE_OUT, EASE_SHEET, SHEET_IN, SNAP_BACK_SPRING, project, rubberband } from '../motion/motion';
 import { settleSheetDepth, sheetDepth } from '../motion/depth';
 import { CloseIcon } from './icons';
 
@@ -34,6 +34,14 @@ type SheetProps = {
   closeLabel?: string;
   /** Drawn in place of the eyebrow, title and close row; it still drags the sheet. */
   header?: ReactNode;
+  /** No side or top padding; only the handle's drag strip (28 dp) lies over the content's top. */
+  bleed?: boolean;
+  /** The handle drawn light, for a picture under it. */
+  handleOver?: boolean;
+  /** A fixed height: this share of the window. */
+  heightRatio?: number;
+  /** Moves the sheet down this far (dp), as a transform, so it never resizes. */
+  drop?: number;
 };
 
 /**
@@ -58,7 +66,21 @@ export function Sheet(props: SheetProps) {
 }
 
 /** Mounts with each opening, so a drag never carries over to the next one. */
-function SheetPanel({ visible, eyebrow, title, onClose, children, tall = false, guarded = false, closeLabel, header }: SheetProps) {
+function SheetPanel({
+  visible,
+  eyebrow,
+  title,
+  onClose,
+  children,
+  tall = false,
+  guarded = false,
+  closeLabel,
+  header,
+  bleed = false,
+  handleOver = false,
+  heightRatio,
+  drop = 0,
+}: SheetProps) {
   const styles = useAppStyles();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -113,7 +135,11 @@ function SheetPanel({ visible, eyebrow, title, onClose, children, tall = false, 
       }
     },
   });
-  const dragStyle = useAnimatedStyle(() => ({ transform: [{ translateY: dragY.get() }] }));
+  const dropY = useSharedValue(drop);
+  useEffect(() => {
+    dropY.set(withTiming(drop, { duration: 280, easing: EASE_SHEET }));
+  }, [drop, dropY]);
+  const dragStyle = useAnimatedStyle(() => ({ transform: [{ translateY: dragY.get() + dropY.get() }] }));
 
   return (
     <View style={styles.sleepTimerBackdrop} accessibilityViewIsModal>
@@ -138,11 +164,18 @@ function SheetPanel({ visible, eyebrow, title, onClose, children, tall = false, 
               marginBottom: keyboardLift - HIDDEN,
             },
             tall && { height: height * 0.88 + HIDDEN },
+            heightRatio !== undefined && { height: height * heightRatio + HIDDEN },
+            bleed && styles.sheetBleed,
           ]}
         >
           <GestureDetector gesture={drag}>
+            {bleed ? (
+              <View style={styles.sheetBleedStrip}>
+                <View style={[styles.sleepTimerHandle, { marginBottom: 0 }, handleOver && styles.sheetHandleOver]} />
+              </View>
+            ) : (
             <View>
-              <View style={styles.sleepTimerHandle} />
+              <View style={[styles.sleepTimerHandle, handleOver && styles.sheetHandleOver]} />
               {header ?? <View style={styles.sleepTimerHeading}>
                 <View style={styles.sheetHeadingCopy}>
                   <Text style={styles.sleepTimerEyebrow}>{eyebrow}</Text>
@@ -170,6 +203,7 @@ function SheetPanel({ visible, eyebrow, title, onClose, children, tall = false, 
                 )}
               </View>}
             </View>
+            )}
           </GestureDetector>
           {children}
         </Animated.View>
