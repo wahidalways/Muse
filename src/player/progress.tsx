@@ -9,7 +9,7 @@ import {
   type ComponentRef,
   type ReactNode,
 } from 'react';
-import { PixelRatio, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { AppState, PixelRatio, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { useFirstLayout } from '../utils/useFirstLayout';
 import { PLAYER_SEEK, useRememberedSize } from '../utils/useRememberedSize';
@@ -42,6 +42,8 @@ import { EASE_OUT, clamp } from '../motion/motion';
 import { usePlayStep } from '../motion/playStep';
 import { getPlaybackController } from '../playback/PlaybackController';
 import { usePlaybackProgress } from '../playback/usePlayback';
+import { fixOn } from '../perf/round2';
+import { msToNextPixel, pixelOffset } from './pixelClock';
 import { useAppStyles } from '../theme/styles';
 import { formatTrackDuration } from '../utils/format';
 import { setPreference, usePreferences } from '../settings/preferences';
@@ -185,17 +187,80 @@ export function useFillStyle(ratio: SharedValue<number>, width: SharedValue<numb
   }));
 }
 
-export function MiniPlayerProgress({
-  fallbackDuration,
-  isPlaying,
-  live = true,
-  trackStyle,
-}: {
+type MiniProgressProps = {
   fallbackDuration: number;
   isPlaying: boolean;
   live?: boolean;
   trackStyle?: StyleProp<ViewStyle>;
-}) {
+};
+
+export function MiniPlayerProgress(props: MiniProgressProps) {
+  // Read once a launch (src/perf/round2.ts): the test build can switch fix A off to measure it.
+  return fixOn('A') ? <PixelTimerProgress {...props} /> : <SteppedProgress {...props} />;
+}
+
+/**
+ * The mini player's line, moved by a JS timer that wakes only when it shifts a whole screen pixel
+ * (pixelClock.ts): no per-frame work on either thread while a song plays. Paused, hidden or in the
+ * background it is set once and no timer runs.
+ */
+function PixelTimerProgress({ fallbackDuration, isPlaying, live = true, trackStyle }: MiniProgressProps) {
+  const styles = useAppStyles();
+  const offset = useSharedValue(0);
+  const width = useRef(0);
+  const replan = useRef(() => {});
+  useEffect(() => {
+    const controller = getPlaybackController();
+    const scale = PixelRatio.get();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const plan = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      const { currentTime, duration: reported } = controller.getProgress();
+      const duration = reported > 0 ? reported : fallbackDuration;
+      const moving = live && isPlaying && controller.getSnapshot().isPlaying && AppState.currentState === 'active';
+      const time = moving ? controller.getEstimatedTime() : currentTime;
+      const next = pixelOffset(time, duration, width.current, scale);
+      if (next !== offset.get()) {
+        offset.set(next);
+      }
+      const wait = moving ? msToNextPixel(time, duration, controller.getPlaybackSpeed(), width.current, scale) : Infinity;
+      if (Number.isFinite(wait)) {
+        timer = setTimeout(plan, wait);
+      }
+    };
+    replan.current = plan;
+    plan();
+    // Reports, seeks and speed changes come as progress; songs, play and pause as state.
+    const unsubscribeProgress = controller.subscribeProgress(plan);
+    const unsubscribeState = controller.subscribe(plan);
+    const appState = AppState.addEventListener('change', plan);
+    return () => {
+      clearTimeout(timer);
+      unsubscribeProgress();
+      unsubscribeState();
+      appState.remove();
+      replan.current = () => {};
+    };
+  }, [fallbackDuration, isPlaying, live, offset]);
+  const fillStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: offset.get() }],
+  }));
+  return (
+    <View
+      style={[styles.miniPlayerTrack, trackStyle]}
+      onLayout={(event: LayoutChangeEvent) => {
+        width.current = event.nativeEvent.layout.width;
+        replan.current();
+      }}
+    >
+      <Animated.View style={[styles.miniPlayerProgress, progressStyles.fill, fillStyle]} />
+    </View>
+  );
+}
+
+/** Before fix A: the glide on the UI thread, stepped on the shared play grid. Kept for the test build's off switch. */
+function SteppedProgress({ fallbackDuration, isPlaying, live = true, trackStyle }: MiniProgressProps) {
   const styles = useAppStyles();
   const { ratio } = useSmoothProgress(fallbackDuration, undefined, live);
   const width = useSharedValue(0);
