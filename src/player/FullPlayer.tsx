@@ -64,6 +64,9 @@ import { VOLUME_ROOM, VolumeSlider, canShowVolumeSlider } from './VolumeSlider';
 import { hapticImpact, hapticSelection } from '../utils/haptics';
 import { SPEED_OPTIONS, setTrackSpeed, useTrackSpeed } from '../library/trackSpeeds';
 import { MINIMAL_TITLE_LINES, minimalTitleSize, minimalTitleStyle } from './minimalType';
+import { HideView } from '../../modules/muse-audio-metadata/views';
+import { fixOn } from '../perf/round2';
+
 import { Sheet, SheetRow } from '../components/Sheet';
 import { SongMenu } from '../components/SongMenu';
 import { useSecondsLeft } from './useSecondsLeft';
@@ -78,6 +81,9 @@ import { LensSeek } from './skins/lens/LensSeek';
 import { lensColors, withAlpha } from './skins/lens/look';
 import { useBodySkin } from './skins/registry';
 import type { PlayerBodyProps } from './skins/types';
+
+// The player's root: the native box that leaves drawing while closed (fix C), animated like an Animated.View.
+const AnimatedHideView = Animated.createAnimatedComponent(HideView);
 
 // Module scope: layout-animation builders are not rebuilt on every render.
 /**
@@ -355,7 +361,7 @@ export const FullPlayer = memo(function FullPlayer({
 
   // Where this player sits in the window, to place the mini player's
   // window-measured rects in its own coordinates.
-  const rootRef = useRef<ComponentRef<typeof Animated.View>>(null);
+  const rootRef = useRef<ComponentRef<typeof View>>(null);
   const measureOrigin = useCallback(() => {
     rootRef.current?.measureInWindow((x, y) => transition.origin.set({ x, y }));
   }, [transition]);
@@ -1136,15 +1142,19 @@ export const FullPlayer = memo(function FullPlayer({
     : null;
 
   return (
-    <Animated.View
+    <View
       ref={rootRef}
       onLayout={measureOrigin}
-      style={[StyleSheet.absoluteFill, rootStyle]}
-      // Closed, it is invisible: taps go to the app, screen readers skip it.
+      style={StyleSheet.absoluteFill}
+      collapsable={false}
+      // Closed, it is invisible: taps go to the app, screen readers skip it. Kept on this plain view: React
+      // Native reads pointerEvents only from its own views, not from the native box below.
       pointerEvents={isOpen ? 'box-none' : 'none'}
       importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
       accessibilityElementsHidden={!isOpen}
     >
+    {/* Fully closed it draws nothing; with fix C it also leaves the render thread's walk (MuseViewsModule.kt). */}
+    <AnimatedHideView hidden={false} hideAtZeroAlpha={fixOn('C')} style={[StyleSheet.absoluteFill, rootStyle]}>
       <Animated.View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, sheetLayout.scrim, scrimStyle]}
@@ -1479,7 +1489,8 @@ export const FullPlayer = memo(function FullPlayer({
           <AlbumArtwork track={shown} size={artworkSize} radius={0} full />
         )}
       </Animated.View>
-    </Animated.View>
+    </AnimatedHideView>
+    </View>
   );
 });
 

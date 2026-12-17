@@ -5,6 +5,7 @@ import { ScrollView } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   LinearTransition,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -23,6 +24,7 @@ import { groupBoard, packRows, WIDGETS, type BoardItem, type WidgetId } from '..
 import { AlbumArtwork } from '../../components/AlbumArtwork';
 import { MixCover } from '../../components/CoverCollage';
 import { EqualizerBars } from '../../components/EqualizerBars';
+import { RepaintBox } from '../../components/RepaintBox';
 import { RollingLine, RollingText } from '../../components/RollingText';
 import { PressableScale } from '../../components/PressableScale';
 import { formatHour, formatListeningTime, formatTimeAgo, percentChange } from '../../utils/format';
@@ -1361,26 +1363,37 @@ function Record({ track, size, spinning }: { track: MusicTrack; size: number; sp
   const angle = useSharedValue(0);
   const entered = usePart(120, 760);
   const reduceMotion = useReducedMotion();
-  // One notch a step; stopped, it stays where it is, like a record lifted off the platter.
-  usePlayStep(spinning && !reduceMotion, () => {
-    'worklet';
-    angle.set(angle.get() + RECORD_STEP_DEG);
-  });
+  // One notch each time the step moves (either clock); stopped, it stays where it is, like a record lifted
+  // off the platter. A notch per change, not the steps since it started: a step held through a player open
+  // would otherwise turn it a quarter at once.
+  const step = usePlayStep(spinning && !reduceMotion);
+  useAnimatedReaction(
+    () => step.get(),
+    (now, previous) => {
+      if (previous !== null && now !== previous) {
+        angle.set(angle.get() + RECORD_STEP_DEG);
+      }
+    },
+  );
   const disc = Math.round(size * 0.9);
   const label = Math.round(size * 0.32);
   const left = Math.round(size * 0.39);
-  const discStyle = useAnimatedStyle(() => {
+  // The rise-in moves the box; only the turn happens inside it, so the box never cuts the record off.
+  const enterStyle = useAnimatedStyle(() => {
     const enter = entered.get();
-    return {
-      opacity: enter,
-      transform: [{ translateY: (1 - enter) * RISE }, { rotate: `${angle.get() - (1 - enter) * 90}deg` }],
-    };
+    return { opacity: enter, transform: [{ translateY: (1 - enter) * RISE }] };
   });
+  const spinStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${angle.get() - (1 - entered.get()) * 90}deg` }],
+  }));
   const groove = String(styles.lnGroove.color);
   return (
     // A row: the cover's frame centres itself (alignSelf), which in a column pushed it off the label's edge and over the record.
     <View style={{ width: left + disc + 8, height: size, flexDirection: 'row' }} accessible={false}>
-      <Animated.View style={[styles.lnDisc, { left, top: (size - disc) / 2, width: disc, height: disc, borderRadius: disc / 2 }, discStyle]}>
+      <Animated.View style={[{ position: 'absolute', left, top: (size - disc) / 2, width: disc, height: disc }, enterStyle]}>
+      {/* The record turns inside its own box: each notch repaints the record only. */}
+      <RepaintBox style={StyleSheet.absoluteFill}>
+      <Animated.View style={[styles.lnDisc, { left: 0, top: 0, width: disc, height: disc, borderRadius: disc / 2 }, spinStyle]}>
         {/* Drawn once; the whole disc turns, the drawing never changes. */}
         <Svg width={disc} height={disc} viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
           {GROOVES.map((radius) => (
@@ -1391,6 +1404,8 @@ function Record({ track, size, spinning }: { track: MusicTrack; size: number; sp
         </Svg>
         <AlbumArtwork track={track} size={label} radius={label / 2} />
         <View style={styles.lnDiscHole} />
+      </Animated.View>
+      </RepaintBox>
       </Animated.View>
       <AlbumArtwork track={track} size={size} radius={6} />
     </View>
