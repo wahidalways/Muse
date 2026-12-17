@@ -13,7 +13,14 @@ function PlainHideView({ hidden: _hidden, ...props }: HideViewProps) {
   return <View {...props} />;
 }
 
+const museViews = requireOptionalNativeModule<{ setPerfFlag(name: string, on: boolean): void }>('MuseViews');
+
 /** A page that can leave drawing without unmounting (MuseViewsModule.kt). */
-export const HideView: ComponentType<HideViewProps> = requireOptionalNativeModule('MuseViews')
+export const HideView: ComponentType<HideViewProps> = museViews
   ? requireNativeView<HideViewProps>('MuseViews')
   : PlainHideView;
+
+/** Tells native code whether a round-two fix is on (src/perf/round2.ts). Nothing to tell in Expo Go. */
+export function setPerfFlag(name: string, on: boolean) {
+  museViews?.setPerfFlag(name, on);
+}
