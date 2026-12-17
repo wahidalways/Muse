@@ -709,6 +709,16 @@ const styleDefinitions = {
     borderRadius: 2,
     marginBottom: 20,
   },
+  /** A full-bleed sheet (the update sheet): content runs to the edges, under the handle. */
+  sheetBleed: { paddingHorizontal: 0, paddingTop: 0, overflow: 'hidden' },
+  /** The handle's drag strip, laid over the content's top. */
+  sheetBleedStrip: { position: 'absolute', top: 0, left: 0, right: 0, height: 28, paddingTop: 12, zIndex: 2 },
+  /** The handle over a picture: a light pill with a hairline ring, readable on any picture. */
+  sheetHandleOver: {
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(0,0,0,0.12)',
+  },
   sleepTimerHeading: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2252,134 +2262,6 @@ const styleDefinitions = {
     fontWeight: '700',
   },
   // The update sheet: an accent hero, the changes in groups, then the action that fills as it downloads.
-  updateHero: {
-    backgroundColor: '#2B3821',
-    borderRadius: 24,
-    padding: 20,
-    gap: 4,
-  },
-  updateHeroTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  updateHeroEyebrow: {
-    color: colors.lime,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-    marginTop: 4,
-  },
-  updateHeroTitle: {
-    color: colors.text,
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -1,
-  },
-  updateHeroLead: {
-    color: colors.text,
-    fontSize: 15,
-    lineHeight: 21,
-    opacity: 0.85,
-  },
-  updateFacts: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: 14,
-    rowGap: 6,
-    marginTop: 10,
-  },
-  updateFact: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  updateFactText: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  updateFactGlyph: {
-    color: colors.text,
-    opacity: 0.7,
-  },
-  updateBody: {
-    flexShrink: 1,
-  },
-  updateList: {
-    flexShrink: 1,
-    marginTop: 18,
-  },
-  updateListContent: {
-    gap: 16,
-    paddingBottom: 2,
-  },
-  updateGroupHead: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 8,
-    marginBottom: 2,
-  },
-  updateGroupTitle: {
-    color: colors.text,
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-  },
-  updateGroupCount: {
-    color: colors.muted,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  updateChange: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    paddingVertical: 10,
-  },
-  updateChangeLine: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
-  updateChangeGlyph: {
-    width: 18,
-    marginTop: 1,
-    textAlign: 'center',
-    color: colors.lime,
-  },
-  updateChangeDot: {
-    width: 18,
-    marginTop: 7,
-    textAlign: 'center',
-    color: colors.lime,
-  },
-  updateChangeText: {
-    flex: 1,
-    color: colors.text,
-    fontSize: 14.5,
-    lineHeight: 21,
-  },
-  updateMore: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  updateMoreText: {
-    color: colors.lime,
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  updateFoot: {
-    marginTop: 12,
-    paddingTop: 14,
-    gap: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
   updateGo: {
     gap: 8,
   },
@@ -2403,13 +2285,6 @@ const styleDefinitions = {
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  updateGoSize: {
-    opacity: 0.72,
-    fontWeight: '600',
-  },
-  updateMoreGlyph: {
-    color: colors.lime,
   },
   updateGoGlyph: {
     color: '#202719',
@@ -2481,65 +2356,94 @@ const styleDefinitions = {
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  updateSteps: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  updateSheetBody: { flex: 1 },
+  /** The bottom of the update sheet's scroll fades, to show there is more. */
+  updateScrollFade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  /** "Remind me" over the top of the update sheet, which moves down to fit it. */
+  updateLaterPage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 1,
+    paddingTop: 30,
+    paddingHorizontal: 22,
+    backgroundColor: colors.background,
   },
-  updateStep: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  updateStepDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#818A72',
-  },
-  updateStepDotOn: {
-    backgroundColor: '#C4F078',
-  },
-  updateStepText: {
+  /** The update sheet's footer, pinned under its scroll. */
+  updateFooter: { paddingHorizontal: 22, paddingTop: 12 },
+  /** The row under the main button keeps its room in every state. */
+  updateUnder: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  /** The APK size beside Update, quieter than the word. */
+  updateSize: { fontWeight: '400', opacity: 0.78 },
+  updateErrorLine: { color: '#EAA38E', fontSize: 13.5, lineHeight: 19, textAlign: 'center' },
+  updateErrorLink: {
     color: colors.muted,
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  updateStepTextOn: {
-    color: colors.text,
-  },
-  updateStepTextDone: {
-    color: colors.lime,
-  },
-  updateStepLine: {
-    width: 14,
-    height: 1,
-    marginLeft: 1,
-    backgroundColor: '#30362A',
-  },
-  updateError: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    padding: 14,
-    borderRadius: 16,
-    backgroundColor: '#382724',
-  },
-  updateErrorGlyph: {
-    marginTop: 1,
-    color: '#EAA38E',
-  },
-  updateErrorTitle: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  updateErrorText: {
-    color: colors.text,
     fontSize: 13.5,
-    lineHeight: 19,
-    opacity: 0.85,
+    fontWeight: '500',
+    textAlign: 'center',
+    textDecorationLine: 'underline',
+    paddingVertical: 4,
   },
+  /** Update cards: a full-bleed 4:3 picture on the accent surface (seen while it loads), then the words. */
+  updateCardPicture: { overflow: 'hidden', backgroundColor: '#2B3821', alignItems: 'center', justifyContent: 'center' },
+  updateCardFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  updateCardMark: { opacity: 0.35 },
+  /** Every card is as tall as the tallest, so nothing jumps between them. */
+  updateCardBody: { minHeight: 140, paddingHorizontal: 22, paddingTop: 16, paddingBottom: 4, gap: 4 },
+  updateCardTitle: { color: colors.text, fontSize: 24, fontWeight: '700', letterSpacing: -0.4 },
+  updateCardText: { color: colors.muted, fontSize: 15.5, lineHeight: 22 },
+  updateCardFacts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 4, marginTop: 8 },
+  updateCardFactGlyph: { color: colors.lime },
+  updateCardFact: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  updateCardFactText: { color: colors.muted, fontSize: 13.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  updateCardTry: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 40,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  updateCardTryText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  /** A cover without a picture: the version, large, in the accent. */
+  updateCardVersion: { color: colors.lime, fontSize: 128, lineHeight: 136, fontWeight: '900', letterSpacing: -6 },
+  updateCardFrom: { color: colors.muted, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  updatePagerRow: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22 },
+  updateDots: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  updatePagerDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.border },
+  updatePagerDotOn: { width: 20, backgroundColor: colors.lime },
+  updateSeeAll: { marginLeft: 'auto', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  updateSeeAllText: { color: colors.lime, fontSize: 14, fontWeight: '700' },
+  /** The change log under the cards: a heading, sticky group tabs, then names and details, spacing only. */
+  updateLogHead: { paddingHorizontal: 22, paddingTop: 18, paddingBottom: 4 },
+  updateLogTitle: { color: colors.text, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
+  updateLogCount: { color: colors.muted, fontSize: 14, marginTop: 2 },
+  updateLogTabs: {
+    height: 56,
+    paddingTop: 18,
+    backgroundColor: colors.background,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  updateLogTabsRow: { paddingHorizontal: 22, gap: 22 },
+  updateLogTab: { height: 37, justifyContent: 'center' },
+  updateLogTabText: { color: colors.muted, fontSize: 15, fontWeight: '600' },
+  updateLogTabTextOn: { color: colors.text },
+  updateLogTabLine: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 2.5, borderRadius: 2, backgroundColor: colors.lime },
+  updateLogGroups: { paddingHorizontal: 22 },
+  updateLogGroup: { paddingTop: 22, gap: 14 },
+  updateLogGroupHead: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  updateLogGroupTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },
+  updateLogGroupCount: { color: colors.muted, fontSize: 14, fontVariant: ['tabular-nums'] },
+  updateLogName: { color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '500' },
+  updateLogDetail: { color: colors.muted, fontSize: 14.5, lineHeight: 20, marginTop: 2 },
+  updateLogEnd: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, marginTop: 18, marginBottom: 8 },
+  updateLogEndText: { color: colors.muted, fontSize: 14, fontWeight: '600' },
   updateLaterHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2584,151 +2488,6 @@ const styleDefinitions = {
     color: colors.muted,
     fontSize: 12.5,
     marginTop: 1,
-  },
-  /** The release's picture in the window (a PNG from GitHub, in its own colours). */
-  updateImage: {
-    height: 152,
-    marginTop: 12,
-    borderRadius: 16,
-    backgroundColor: '#252C20',
-  },
-  // What's new with new player designs: the window holds them, the changes follow under it.
-  updateWindow: {
-    backgroundColor: '#2B3821',
-    borderRadius: 24,
-    overflow: 'hidden',
-  },
-  updateWindowHead: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
-  },
-  updateWindowId: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  updateWindowTitle: {
-    color: colors.text,
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-    marginTop: 1,
-  },
-  updateWindowLead: {
-    color: colors.text,
-    fontSize: 14.5,
-    lineHeight: 20,
-    opacity: 0.86,
-    marginTop: 6,
-  },
-  updateCount: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    marginTop: -6,
-    marginRight: -8,
-    paddingLeft: 8,
-    paddingRight: 6,
-  },
-  updateRail: {
-    marginTop: 12,
-  },
-  updateTag: {
-    height: 19,
-    paddingHorizontal: 7,
-    borderRadius: 6,
-    justifyContent: 'center',
-  },
-  updateTagNew: {
-    backgroundColor: '#C4F078',
-  },
-  updateTagText: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-  },
-  updateTagNewText: {
-    color: '#202719',
-  },
-  /** On a design, where its status bar would be. */
-  updateLookTag: {
-    position: 'absolute',
-    top: 7,
-    alignSelf: 'center',
-  },
-  updateCaption: {
-    minHeight: 108,
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 14,
-  },
-  updateCaptionRow: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  updateCaptionName: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-  },
-  updateCaptionHint: {
-    color: colors.text,
-    fontSize: 14,
-    lineHeight: 18,
-    opacity: 0.84,
-    marginTop: 4,
-  },
-  updateTry: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingLeft: 12,
-    paddingRight: 14,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: '#46513A',
-  },
-  updateTryText: {
-    color: colors.text,
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  updateOkMark: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#C4F078',
-  },
-  /** Use beside Keep or Back: the wider of the two. */
-  updateUse: {
-    flex: 1.45,
-  },
-  // Try it: the design near full size over everything, its seek bar and Use under it.
-  updateFit: {
-    flex: 1,
-    paddingHorizontal: 16,
-    backgroundColor: colors.background,
-  },
-  updateFitStage: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  updateFitControls: {
-    marginTop: 12,
-    gap: 8,
-  },
-  updateFitLabel: {
-    color: colors.muted,
-    fontSize: 12.5,
-    fontWeight: '600',
-    paddingHorizontal: 4,
   },
   confirmNotes: {
     maxHeight: 220,
@@ -4758,8 +4517,8 @@ const styleDefinitions = {
 } as const;
 
 /** Accent-filled buttons and the text on them: the accent's fill colour and its label colour (theme.ts lightFill/onLightFill in light). */
-const ACTION_FILLS = new Set(['lnButtonAcc', 'lnPlay', 'primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone', 'updateStepDotOn', 'updateTagNew', 'updateOkMark']);
-const ACTION_LABELS = new Set(['lnButtonAccText', 'primaryButtonLabel', 'buttonArrow', 'sheetDoneText', 'coverSearchButtonText', 'updateBarFillText', 'updateGoGlyph', 'updateTagNewText']);
+const ACTION_FILLS = new Set(['lnButtonAcc', 'lnPlay', 'primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone']);
+const ACTION_LABELS = new Set(['lnButtonAccText', 'primaryButtonLabel', 'buttonArrow', 'sheetDoneText', 'coverSearchButtonText', 'updateBarFillText', 'updateGoGlyph']);
 
 function buildStyles(theme: Theme, accent: Accent, isAmoled: boolean) {
   return StyleSheet.create(

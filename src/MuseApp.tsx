@@ -55,7 +55,7 @@ import { SHEET_OPAQUE_AT, settlePlayer, usePlayerTransition } from './player/pla
 import { sheetDepth } from './motion/depth';
 import { playStepsHeld } from './motion/playStep';
 import { openFromTouch } from './motion/origin';
-import { round2Ready, savePerfLink } from './perf/round2';
+import { round2Ready } from './perf/round2';
 import {
   addAudioBecomingNoisyListener,
   addHeadphonesConnectedListener,
@@ -1402,9 +1402,6 @@ export function MuseApp({
     const take = (url: string | null | undefined) => {
       if (url === 'muse://player') {
         setPlayerLinks((count) => count + 1);
-      } else if (url) {
-        // muse://perf?off=… (round-two test switches), applied at the next launch.
-        void savePerfLink(url);
       }
     };
     void Linking.getInitialURL().then(take);

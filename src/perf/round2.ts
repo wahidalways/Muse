@@ -13,9 +13,12 @@ const KEY = '@muse-perf/round2/v1';
 
 let off: ReadonlySet<Round2Fix> = new Set();
 
-/** Whether a round-two fix is on (all are, unless a perf link turned it off before this launch). */
-export function fixOn(fix: Round2Fix): boolean {
-  return !off.has(fix);
+/**
+ * Whether a round-two fix is on: always, since 2.0.1 (MuseApp no longer takes the perf link, and a switch saved by a
+ * test build is ignored). shortcut: the switch code here and in perfLink stays until the full release removes it.
+ */
+export function fixOn(_fix: Round2Fix): boolean {
+  return true;
 }
 
 async function load() {

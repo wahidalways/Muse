@@ -1,6 +1,7 @@
 package expo.modules.musemetadata
 
 import android.content.Context
+import android.graphics.Canvas
 import android.view.View
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
@@ -20,12 +21,16 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
    * Leaves drawing while fully see-through, as the closed player is (fix C, src/player/FullPlayer.tsx). Opacity 0
    * drew nothing, yet the render thread still walked the whole player every frame. Set from the opacity itself,
    * on the UI thread, so the first frame of an open already draws it. An explicit `hidden` always wins.
+   * Its children are only left out of the drawing, not made INVISIBLE: INVISIBLE reached every image inside,
+   * and Fresco dropped and fetched again the player's covers at each close (one 32-40 ms frame).
    */
   var hideAtZeroAlpha = false
     set(value) {
       field = value
-      syncVisibility()
+      syncSkip()
     }
+
+  private var skipChildren = false
 
   init {
     // React Native views do not clip their children; LinearLayout does by default.
@@ -48,13 +53,27 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
   override fun setAlpha(alpha: Float) {
     super.setAlpha(alpha)
     if (hideAtZeroAlpha) {
-      syncVisibility()
+      syncSkip()
     }
   }
 
   private fun syncVisibility() {
-    val out = hidden || (hideAtZeroAlpha && alpha <= 0.001f)
-    visibility = if (out) View.INVISIBLE else View.VISIBLE
+    visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+  }
+
+  // Opacity is a render-node property and records nothing, so a change of skip must ask for a new recording.
+  private fun syncSkip() {
+    val skip = hideAtZeroAlpha && alpha <= 0.001f
+    if (skip != skipChildren) {
+      skipChildren = skip
+      invalidate()
+    }
+  }
+
+  override fun dispatchDraw(canvas: Canvas) {
+    if (!skipChildren) {
+      super.dispatchDraw(canvas)
+    }
   }
 }
 

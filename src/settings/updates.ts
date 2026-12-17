@@ -29,9 +29,18 @@ export type UpdateCheck =
       apkSha256: string | null;
       notes: string;
       publishedAt: string | null;
+      cards: ReleaseCards | null;
     }
   | { status: 'none' }
   | { status: 'error' };
+
+/** What a release card's button can do; the app owns the list. */
+export type CardAction = 'try-players';
+const CARD_ACTIONS: readonly CardAction[] = ['try-players'];
+export type ReleaseCard = { picture: string | null; title: string; text: string; action: CardAction | null };
+export type ReleaseCards = { cover: string | null; welcome: string | null; items: ReleaseCard[] };
+/** One release as What's new needs it. */
+export type ReleaseInfo = { notes: string; cards: ReleaseCards | null; url: string };
 
 /** "v1.2.0" -> [1, 2, 0]. */
 const parts = (version: string) =>
@@ -85,6 +94,7 @@ export async function checkForUpdate(currentVersion: string): Promise<UpdateChec
           ...apkOf(release),
           notes: releaseNotes(whatsNew(release.body ?? '')),
           publishedAt: release.published_at ?? null,
+          cards: releaseCards(release.body ?? '', release.tag_name),
         }
       : { status: 'latest' };
   } catch {
@@ -114,8 +124,8 @@ export function whatsNew(markdown: string): string {
   return (stop === -1 ? lines : lines.slice(0, stop)).join('\n').trim();
 }
 
-/** What's new in one version (for the note after updating): '' when it has no release or notes, null when GitHub cannot be reached. */
-export async function fetchReleaseNotes(version: string): Promise<string | null> {
+/** What's new in one version (for the sheet after updating): empty notes and no cards when it has no release, null when GitHub cannot be reached. */
+export async function fetchReleaseNotes(version: string): Promise<ReleaseInfo | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   try {
@@ -125,13 +135,18 @@ export async function fetchReleaseNotes(version: string): Promise<string | null>
       signal: controller.signal,
     });
     if (response.status === 404) {
-      return '';
+      return { notes: '', cards: null, url: '' };
     }
     if (!response.ok) {
       return null;
     }
     const release = (await response.json()) as Release;
-    return releaseNotes(whatsNew(release.body ?? ''));
+    const body = release.body ?? '';
+    return {
+      notes: releaseNotes(whatsNew(body)),
+      cards: releaseCards(body, release.tag_name ?? `v${shortVersion(version)}`),
+      url: release.html_url ?? '',
+    };
   } catch {
     return null;
   } finally {
@@ -158,7 +173,7 @@ export function releaseImage(notes: string): { uri: string; label: string } | nu
  * dropped, links kept as their text, list items as bullets, runs of blank
  * lines folded, a picture line kept whole. Long notes are cut at a line.
  */
-export function releaseNotes(markdown: string, limit = 1600): string {
+export function releaseNotes(markdown: string, limit = 4000): string {
   const lines = markdown
     .replace(/\r/g, '')
     .split('\n')
@@ -181,3 +196,63 @@ export function releaseNotes(markdown: string, limit = 1600): string {
   return text;
 }
 
+
+/** A picture named in the cards block: a plain file name in docs/releases/<version>/, or a full https address. */
+const PICTURE_NAME = /^[\w-][\w.-]*\.(?:png|webp|jpe?g)$/i;
+
+/**
+ * The `<!-- muse-cards … -->` block a release keeps after its Install line (so every Muse's
+ * whatsNew drops it): `cover:` / `welcome:` pictures, then `picture | title | text | action` lines.
+ * Null when the release has none.
+ */
+export function releaseCards(body: string, tag: string): ReleaseCards | null {
+  const block = /<!--\s*muse-cards\b([\s\S]*?)-->/.exec(body);
+  if (!block) {
+    return null;
+  }
+  const folder = `https://raw.githubusercontent.com/wahidalways/Muse/${tag}/docs/releases/${shortVersion(tag)}/`;
+  const picture = (value: string): string | null => {
+    const name = value.trim();
+    if (/^https:\/\/\S+$/.test(name)) {
+      return name;
+    }
+    return PICTURE_NAME.test(name) ? folder + name : null;
+  };
+  const cards: ReleaseCards = { cover: null, welcome: null, items: [] };
+  for (const line of block[1].replace(/\r/g, '').split('\n')) {
+    const named = /^\s*(cover|welcome):\s*(.+)$/i.exec(line);
+    if (named) {
+      cards[named[1].toLowerCase() as 'cover' | 'welcome'] = picture(named[2]);
+      continue;
+    }
+    const fields = line.split('|').map((field) => field.trim());
+    if (fields.length < 3 || !fields[1] || !fields[2] || cards.items.length === 5) {
+      continue;
+    }
+    const action = CARD_ACTIONS.find((known) => known === fields[3]) ?? null;
+    cards.items.push({ picture: picture(fields[0]), title: fields[1], text: fields[2], action });
+  }
+  return cards;
+}
+
+/** "Name: detail" (the first ": " within 40 characters) into its parts; otherwise all name. */
+export function splitChange(text: string): { name: string; detail: string | null } {
+  const at = text.indexOf(': ');
+  const detail = at >= 1 && at <= 40 ? text.slice(at + 2).trim() : '';
+  return detail
+    ? { name: text.slice(0, at).trim(), detail: detail[0].toUpperCase() + detail.slice(1) }
+    : { name: text, detail: null };
+}
+
+/** The plain sentence above the notes' first heading; null without one, or without headings at all. */
+export function noteIntro(notes: string): string | null {
+  const lines = notes
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !IMAGE_LINE.test(line));
+  const first = lines[0];
+  if (!first || !lines.some((line) => line.startsWith('## '))) {
+    return null;
+  }
+  return first.startsWith('## ') || first.startsWith('• ') || first === '…' ? null : first;
+}

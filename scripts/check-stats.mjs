@@ -633,7 +633,7 @@ console.log('queue order checks passed');
   const realFetch = globalThis.fetch;
   try {
     globalThis.fetch = async () => new Response('', { status: 404 });
-    assert.equal(await fetchReleaseNotes('9.9.0'), '', 'no release: empty notes');
+    assert.deepEqual(await fetchReleaseNotes('9.9.0'), { notes: '', cards: null, url: '' }, 'no release: nothing to show');
     globalThis.fetch = async () => new Response('', { status: 503 });
     assert.equal(await fetchReleaseNotes('9.9.0'), null, 'server trouble: try again');
     globalThis.fetch = async () => {
@@ -645,7 +645,7 @@ console.log('queue order checks passed');
       asked = String(url);
       return new Response(JSON.stringify({ body: '- Faster\n\n**Install:** get the APK' }), { status: 200 });
     };
-    assert.equal(await fetchReleaseNotes('9.9.0'), '• Faster', 'notes without the install line');
+    assert.equal((await fetchReleaseNotes('9.9.0'))?.notes, '• Faster', 'notes without the install line');
     assert.ok(asked.endsWith('/releases/tags/v9.9'), 'releases are tagged short: v9.9 for 9.9.0');
     await fetchReleaseNotes('1.0.1');
     assert.ok(asked.endsWith('/releases/tags/v1.0.1'), 'a real patch number stays in the tag');
@@ -654,6 +654,115 @@ console.log('queue order checks passed');
   }
 }
 console.log('update checks passed');
+
+// Update cards: the muse-cards block after the Install line.
+{
+  const { releaseCards, splitChange, noteIntro, releaseNotes, whatsNew, fetchReleaseNotes, checkForUpdate } = await import('../src/settings/updates.ts');
+  const raw = 'https://raw.githubusercontent.com/wahidalways/Muse/v2.1/docs/releases/2.1/';
+  const body = [
+    'Muse 2.1 brings new players.', '', '## New designs', '- Lens: a loupe', '', '**Install:** get the APK', '',
+    '<!-- muse-cards', 'cover: update.png', 'welcome: https://x.y/w.png',
+    'players.png | Three new players | Lens and Sleeve. | try-players',
+    '- | Smoother | Less memory.',
+    'home.png | A new Home | Your week. | dance',
+    'only two | fields',
+    '../evil.png | Bad path | Still a card.',
+    'http://x.y/a.png | Not https | Still a card.',
+    'a.png | Six | Over the limit.',
+    '-->',
+  ].join('\n');
+  assert.deepEqual(releaseCards(body, 'v2.1'), {
+    cover: raw + 'update.png',
+    welcome: 'https://x.y/w.png',
+    items: [
+      { picture: raw + 'players.png', title: 'Three new players', text: 'Lens and Sleeve.', action: 'try-players' },
+      { picture: null, title: 'Smoother', text: 'Less memory.', action: null },
+      { picture: raw + 'home.png', title: 'A new Home', text: 'Your week.', action: null },
+      { picture: null, title: 'Bad path', text: 'Still a card.', action: null },
+      { picture: null, title: 'Not https', text: 'Still a card.', action: null },
+    ],
+  }, 'unknown actions dropped, short lines skipped, odd picture names become art, five cards at most');
+  assert.equal(releaseCards('- One\n\n**Install:** x', 'v2.1'), null, 'no block');
+  assert.ok(!whatsNew(body).includes('muse-cards'), 'every Muse drops the block with the install lines');
+  assert.equal(releaseCards('<!-- muse-cards\ncover: a.webp\n-->', 'v1.0.1').cover, 'https://raw.githubusercontent.com/wahidalways/Muse/v1.0.1/docs/releases/1.0.1/a.webp');
+
+  assert.deepEqual(splitChange("Waveform seek bar: each song's real shape"), { name: 'Waveform seek bar', detail: "Each song's real shape" });
+  assert.deepEqual(splitChange('No crash after many quick skips'), { name: 'No crash after many quick skips', detail: null });
+  assert.deepEqual(splitChange('A very long change line that keeps going past forty: then a colon'), { name: 'A very long change line that keeps going past forty: then a colon', detail: null }, 'a colon after 40 characters is part of the name');
+  assert.deepEqual(splitChange('Sleep timer: ends at 3:00 now'), { name: 'Sleep timer', detail: 'Ends at 3:00 now' }, 'only the first ": " splits');
+
+  assert.equal(noteIntro(releaseNotes('Muse 2.1 brings new players.\n\n## ![x](https://x.y/a.png)\n## New\n- One')), 'Muse 2.1 brings new players.');
+  assert.equal(noteIntro(releaseNotes('## New\n- One')), null, 'no intro');
+  assert.equal(noteIntro(releaseNotes('One\nTwo')), null, 'without headings, plain lines are changes');
+
+  const lines = (n) => Array.from({ length: n }, (_, i) => `- Change ${String(i).padStart(3, '0')}`).join('\n');
+  assert.ok(!releaseNotes(lines(150)).endsWith('…'), 'about 2,000 characters are kept whole');
+  assert.ok(releaseNotes(lines(400)).endsWith('…'), 'past 4,000 the notes are cut at a line');
+
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ tag_name: 'v9.9', html_url: 'https://github.com/r', body: '- Faster\n\n**Install:** x\n\n<!-- muse-cards\n- | One | Two\n-->' }), { status: 200 });
+    assert.deepEqual(await fetchReleaseNotes('9.9.0'), { notes: '• Faster', cards: { cover: null, welcome: null, items: [{ picture: null, title: 'One', text: 'Two', action: null }] }, url: 'https://github.com/r' });
+    const found = await checkForUpdate('9.8.0');
+    assert.equal(found.status, 'available');
+    assert.equal(found.cards.items[0].title, 'One', 'the daily check carries the cards');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+console.log('update card checks passed');
+
+// Update cards: which cards, the log, the tab to light, the download amount.
+{
+  const { releaseNotes } = await import('../src/settings/updates.ts');
+  const { buildCards, logGroups, changeTotal, activeGroup, downloadAmount } = await import('../src/settings/updateCards.ts');
+  const notes = releaseNotes('Muse 2.1 brings new players.\n\n## ![Lens](https://x.y/a.png)\n## New designs\n- Lens: a loupe\n- Sleeve\n## Fixed\n- Next then Previous');
+  const cards = { cover: 'https://x.y/c.png', welcome: null, items: [
+    { picture: 'https://x.y/p.png', title: 'Three new players', text: 'Lens and Sleeve.', action: 'try-players' },
+    { picture: null, title: 'Smoother', text: 'Less memory.', action: null },
+  ] };
+  const up = buildCards({ mode: 'update', version: '2.1', notes, cards });
+  assert.deepEqual(up.map((c) => c.title), ['Muse 2.1 is ready', 'Three new players', 'Smoother']);
+  assert.deepEqual([up[0].text, up[0].picture, up[0].cover], ['Muse 2.1 brings new players.', 'https://x.y/c.png', true]);
+  assert.equal(up[1].action, null, 'Update available runs in the older app: no Try');
+  const wel = buildCards({ mode: 'welcome', version: '2.1', notes, cards });
+  assert.deepEqual([wel[0].title, wel[0].text], ["You're on Muse 2.1", "Thanks for updating. Swipe to see what's new."]);
+  assert.equal(wel[0].picture, 'https://x.y/c.png', 'no welcome picture: the cover picture');
+  assert.equal(wel[1].action, 'try-players');
+  // No block: the heading picture is the cover, and no cards follow it.
+  assert.deepEqual(buildCards({ mode: 'update', version: '2.1', notes, cards: null }).map((c) => c.picture), ['https://x.y/a.png']);
+  // Review focus 1: no block and no picture.
+  const plain = releaseNotes('## Fixed\n- One');
+  assert.deepEqual(buildCards({ mode: 'update', version: '2.1', notes: plain, cards: null })[0], { picture: null, title: 'Muse 2.1 is ready', text: 'A new version of Muse is ready.', cover: true, action: null });
+  assert.equal(buildCards({ mode: 'welcome', version: '2.1', notes: plain, cards: null })[0].text, "Thanks for updating. Here's what changed.");
+  assert.equal(buildCards({ mode: 'welcome', version: '2.1', notes: '', cards: null })[0].text, 'Thanks for updating.');
+  assert.equal(buildCards({ mode: 'update', version: '2.1', notes, cards: { cover: null, welcome: null, items: [] } })[0].picture, null, 'a block without a cover: art, not the heading picture');
+
+  assert.deepEqual(logGroups(notes), [
+    { title: 'New designs', changes: [{ name: 'Lens', detail: 'A loupe' }, { name: 'Sleeve', detail: null }] },
+    { title: 'Fixed', changes: [{ name: 'Next then Previous', detail: null }] },
+  ], 'the intro and the picture line are not changes');
+  assert.equal(changeTotal(logGroups(notes)), 3);
+  // Review focus 2.
+  assert.deepEqual(logGroups(releaseNotes('- One\n- Two')), [{ title: null, changes: [{ name: 'One', detail: null }, { name: 'Two', detail: null }] }]);
+  assert.deepEqual(logGroups(releaseNotes('## Empty\n## New\n- One')).map((g) => g.title), ['New']);
+  assert.equal(logGroups('## New\n• One\n…')[0].changes.length, 1, 'the cut mark is not a change');
+  assert.deepEqual(logGroups(''), []);
+
+  // Review focus 5: groups at 600, 900 and 1300; the tabs cover 56 at the top; 479 visible of 1500.
+  assert.equal(activeGroup([600, 900, 1300], 0, 479, 1500, 56), 0);
+  assert.equal(activeGroup([600, 900, 1300], 860, 479, 1500, 56), 1);
+  assert.equal(activeGroup([600, 900, 1300], 1021, 479, 1500, 56), 2, 'at the very end the short last group lights');
+  assert.equal(activeGroup([], 300, 479, 1500, 56), 0);
+
+  // Review focus 4.
+  const half = downloadAmount(6_815_744, 17_825_792);
+  assert.equal(half.text, '6.5 MB of 17 MB');
+  assert.ok(Math.abs(half.fraction - 0.3824) < 0.001);
+  assert.deepEqual(downloadAmount(3_000_000, 0), { fraction: 0, text: '2.9 MB so far' });
+  assert.equal(downloadAmount(20_000_000, 17_825_792).fraction, 1, 'never past full');
+}
+console.log('update sheet checks passed');
 
 // Onboarding › Surprise me: funky names fit the name limit and never repeat back to back.
 {

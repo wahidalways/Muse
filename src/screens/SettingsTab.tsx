@@ -420,7 +420,7 @@ function MainList({ onOpenPage, onPreviewOnboarding }: { onOpenPage: (page: Sett
             onPress={() => setIsDemoOpen(true)}
           />
         )}
-        {IS_PREVIEW && <SettingsRow icon="gift" tint={TILE.teal} title="Preview What's new" subtitle="Expo Go and web only: the sheet after updating, with the new designs" onPress={() => setIsWhatsNewOpen(true)} />}
+        {IS_PREVIEW && <SettingsRow icon="gift" tint={TILE.teal} title="Preview What's new" subtitle="Expo Go and web only: the sheet after updating" onPress={() => setIsWhatsNewOpen(true)} />}
         {IS_PREVIEW && <SettingsRow icon="rocket" tint={TILE.teal} title="Preview onboarding" subtitle="Expo Go and web only: setup from Welcome, as on a first run" onPress={onPreviewOnboarding} />}
       </SettingsSection>
     </>
