@@ -2,7 +2,11 @@ package expo.modules.musemetadata
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.RenderNode
+import android.os.Build
+import android.view.Choreographer
 import android.view.View
+import android.view.ViewGroup
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -31,6 +35,16 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     }
 
   private var skipChildren = false
+
+  /**
+   * Fix C's other cost. Left out of the drawing, the children leave the render thread's tree, and Android throws
+   * their recordings away (RenderNode.onRemovedFromTree). The first change anywhere inside (the clock, each second),
+   * or else the next open, then recorded the whole closed player again: about 460 views, one 20-25 ms frame. So once
+   * the box is skipped, its groups are recorded again here, deepest first, about 2 ms a frame.
+   */
+  private val toRecord = ArrayDeque<ViewGroup>()
+  private val planLater = Runnable { planRecording() }
+  private val recordFrame = Choreographer.FrameCallback { recordSome() }
 
   init {
     // React Native views do not clip their children; LinearLayout does by default.
@@ -67,7 +81,68 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     if (skip != skipChildren) {
       skipChildren = skip
       invalidate()
+      stopRecording()
+      if (skip) {
+        // After the close has landed, and after the render thread has dropped the recordings (the next frame).
+        postDelayed(planLater, RECORD_AFTER_MS)
+      }
     }
+  }
+
+  private fun stopRecording() {
+    removeCallbacks(planLater)
+    Choreographer.getInstance().removeFrameCallback(recordFrame)
+    toRecord.clear()
+  }
+
+  private fun planRecording() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !skipChildren || !isAttachedToWindow) return
+    for (i in 0 until childCount) {
+      val child = getChildAt(i)
+      if (plan(child) > 1 && child is ViewGroup && toRecord.lastOrNull() !== child) toRecord.addLast(child)
+    }
+    if (toRecord.isNotEmpty()) Choreographer.getInstance().postFrameCallback(recordFrame)
+  }
+
+  // Drawing a group records its children's own nodes (the group's own is recorded later by its parent, cheaply), so
+  // a group with enough views under it becomes one step, after its inner groups. Returns what a parent would record.
+  private fun plan(view: View): Int {
+    if (view.visibility != View.VISIBLE) return 0
+    if (view !is ViewGroup) return 1
+    var size = 1
+    for (i in 0 until view.childCount) size += plan(view.getChildAt(i))
+    if (size < RECORD_STEP_VIEWS) return size
+    toRecord.addLast(view)
+    return 1
+  }
+
+  private fun recordSome() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !skipChildren) {
+      toRecord.clear()
+      return
+    }
+    // A throwaway node, never drawn: only the children's own recordings are kept.
+    val scratch = RenderNode("MuseHideView recording")
+    val end = System.nanoTime() + RECORD_BUDGET_NS
+    while (toRecord.isNotEmpty() && System.nanoTime() < end) {
+      val group = toRecord.removeFirst()
+      if (group.isAttachedToWindow && group.visibility == View.VISIBLE) {
+        scratch.setPosition(0, 0, group.width, group.height)
+        val canvas = scratch.beginRecording()
+        try {
+          group.draw(canvas)
+        } finally {
+          scratch.endRecording()
+        }
+      }
+    }
+    scratch.discardDisplayList()
+    if (toRecord.isNotEmpty()) Choreographer.getInstance().postFrameCallback(recordFrame)
+  }
+
+  override fun onDetachedFromWindow() {
+    stopRecording()
+    super.onDetachedFromWindow()
   }
 
   override fun dispatchDraw(canvas: Canvas) {
@@ -76,6 +151,10 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     }
   }
 }
+
+private const val RECORD_AFTER_MS = 250L
+private const val RECORD_STEP_VIEWS = 8
+private const val RECORD_BUDGET_NS = 2_000_000L
 
 class MuseViewsModule : Module() {
   override fun definition() = ModuleDefinition {
