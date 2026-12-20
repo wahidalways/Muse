@@ -2412,7 +2412,6 @@ const styleDefinitions = {
   updateCardTryText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   /** A cover without a picture: the version, large, in the accent. */
   updateCardVersion: { color: colors.lime, fontSize: 128, lineHeight: 136, fontWeight: '900', letterSpacing: -6 },
-  updateCardFrom: { color: colors.muted, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
   updatePagerRow: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22 },
   updateDots: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   updatePagerDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.border },

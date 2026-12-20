@@ -452,6 +452,8 @@ function UpdateBody({
   const [index, setIndex] = useState(0);
   const [inLog, setInLog] = useState(false);
   const [active, setActive] = useState(0);
+  // The cards fill the visible scroll, so on taller screens the log never peeks out under them.
+  const [viewHeight, setViewHeight] = useState(0);
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   // Where the log and each group start in the scroll, for See all, the tabs and the lit tab.
   const logTop = useRef(0);
@@ -500,21 +502,24 @@ function UpdateBody({
           onScroll={onScroll}
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
+          onLayout={(event) => setViewHeight(event.nativeEvent.layout.height)}
           // The tabs (third child) stick under the sheet's top once reached.
           stickyHeaderIndices={groups.length > 1 ? [2] : undefined}
         >
-          <UpdateCards
-            cards={cards}
-            version={version}
-            index={index}
-            onIndexChange={setIndex}
-            onPastEnd={toLog}
-            onAction={onTry}
-            facts={facts}
-            total={total}
-            onSeeAll={toLog}
-            settle
-          />
+          <View style={{ minHeight: viewHeight }}>
+            <UpdateCards
+              cards={cards}
+              version={version}
+              index={index}
+              onIndexChange={setIndex}
+              onPastEnd={toLog}
+              onAction={onTry}
+              facts={facts}
+              total={total}
+              onSeeAll={toLog}
+              settle
+            />
+          </View>
           {total > 0 && (
             <View onLayout={(event) => (logTop.current = event.nativeEvent.layout.y)}>
               <LogHead version={version} total={total} />
