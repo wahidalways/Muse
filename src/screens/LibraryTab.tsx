@@ -325,7 +325,10 @@ function withFaintSeparators(
 ): ReactNode {
   const parts = text.split(separator);
   if (parts.length === 1) {
-    return withMatches(text, words, matchStyle);
+    // Nested even with nothing to style: React Native's Text adds a wrapper around its view once it holds nested
+    // text, so a recycled row going from a title with separators to one without threw its text view away and
+    // built a new one (233 a Library scroll pass; artifacts/performance/10).
+    return <Text>{withMatches(text, words, matchStyle)}</Text>;
   }
   return parts.map((part, index) => (
     <Fragment key={index}>
