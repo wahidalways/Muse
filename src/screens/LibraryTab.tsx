@@ -1035,13 +1035,13 @@ function LibraryTabBase({
   const listKey =
     view === 'songs' ? `songs:${listSortBy}:${listSortDirection}` : `${view}:${groupSort.by}:${groupSort.direction}`;
 
-  // Each row in a clipping box (RepaintBox) as wide as the list, padding included, so nothing a row shows today is
-  // cut: Android then skips whole rows outside what it draws (the glass band, the rows kept off-screen) with one
-  // check, where React Native's unclipped views made it walk every row's drawing.
-  const rowBox = useMemo(
-    () => ({ marginHorizontal: -Number(paddingHorizontal), paddingHorizontal: Number(paddingHorizontal) }),
-    [paddingHorizontal],
-  );
+  // Each row in a clipping box (RepaintBox) as wide as the list, padding included: Android then skips whole rows
+  // outside what it draws (the glass band, the rows kept off-screen) with one check, where React Native's unclipped
+  // views made it walk every row's drawing. A box clips its direct child to that child's own edges, so the child
+  // is a full-width view holding the padding (not flattened away): the playing row's wider card and a swiped row
+  // are not cut.
+  const rowBox = useMemo(() => ({ marginHorizontal: -Number(paddingHorizontal) }), [paddingHorizontal]);
+  const rowPad = useMemo(() => ({ paddingHorizontal: Number(paddingHorizontal) }), [paddingHorizontal]);
   // Sorting only changes the order; rows look the same under every sort.
   const renderTrack = useCallback<ListRenderItem<MusicTrack>>(
     ({ item, index }) => {
@@ -1050,26 +1050,28 @@ function LibraryTabBase({
       return (
         <Animated.View entering={intro && index < INTRO_ROWS ? rowIntro(index, intro) : undefined}>
           <RepaintBox style={rowBox}>
-            <LibraryTrackRow
-              track={item}
-              isCurrent={isCurrent}
-              isPlaying={isCurrent && isPlaying}
-              isFavorite={favoriteIds.has(item.id)}
-              valueLabel={null}
-              highlight={searching ? words : undefined}
-              note={hidden ? `${hidden.label}: ${hidden.value}` : undefined}
-              swipeable
-              selected={selection ? selection.has(item.id) : undefined}
-              glow={item.id === glowId}
-              onPlayTrack={selection ? toggleSelected : playFromShown}
-              onLongPress={selection ? toggleSelected : startSelection}
-              onMenu={onOpenTrackMenu}
-            />
+            <View collapsable={false} style={rowPad}>
+              <LibraryTrackRow
+                track={item}
+                isCurrent={isCurrent}
+                isPlaying={isCurrent && isPlaying}
+                isFavorite={favoriteIds.has(item.id)}
+                valueLabel={null}
+                highlight={searching ? words : undefined}
+                note={hidden ? `${hidden.label}: ${hidden.value}` : undefined}
+                swipeable
+                selected={selection ? selection.has(item.id) : undefined}
+                glow={item.id === glowId}
+                onPlayTrack={selection ? toggleSelected : playFromShown}
+                onLongPress={selection ? toggleSelected : startSelection}
+                onMenu={onOpenTrackMenu}
+              />
+            </View>
           </RepaintBox>
         </Animated.View>
       );
     },
-    [currentTrackId, favoriteIds, glowId, intro, isPlaying, onOpenTrackMenu, playFromShown, rowBox, searching, selection, startSelection, toggleSelected, words],
+    [currentTrackId, favoriteIds, glowId, intro, isPlaying, onOpenTrackMenu, playFromShown, rowBox, rowPad, searching, selection, startSelection, toggleSelected, words],
   );
   const albumArt = Math.floor((windowWidth - Number(paddingHorizontal) * 2 - 14) / 2);
   const renderGroup = useCallback<ListRenderItem<TrackGroup>>(
