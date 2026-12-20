@@ -91,6 +91,7 @@ import { LibraryTabsSheet } from '../components/LibraryTabsSheet';
 import { libraryTabViews, usePreferences } from '../settings/preferences';
 import { Sheet, SheetRow } from '../components/Sheet';
 import { SwipeQueue } from '../components/SwipeQueue';
+import { RepaintBox } from '../components/RepaintBox';
 import { PlaylistPickerSheet } from '../components/PlaylistPickerSheet';
 import { setListSort, useListSorts, type ListSort } from '../library/listSorts';
 import { AlphabetIndex, letterPositions } from '../components/AlphabetIndex';
@@ -1034,6 +1035,13 @@ function LibraryTabBase({
   const listKey =
     view === 'songs' ? `songs:${listSortBy}:${listSortDirection}` : `${view}:${groupSort.by}:${groupSort.direction}`;
 
+  // Each row in a clipping box (RepaintBox) as wide as the list, padding included, so nothing a row shows today is
+  // cut: Android then skips whole rows outside what it draws (the glass band, the rows kept off-screen) with one
+  // check, where React Native's unclipped views made it walk every row's drawing.
+  const rowBox = useMemo(
+    () => ({ marginHorizontal: -Number(paddingHorizontal), paddingHorizontal: Number(paddingHorizontal) }),
+    [paddingHorizontal],
+  );
   // Sorting only changes the order; rows look the same under every sort.
   const renderTrack = useCallback<ListRenderItem<MusicTrack>>(
     ({ item, index }) => {
@@ -1041,25 +1049,27 @@ function LibraryTabBase({
       const hidden = searching ? hiddenMatch(item, words) : null;
       return (
         <Animated.View entering={intro && index < INTRO_ROWS ? rowIntro(index, intro) : undefined}>
-          <LibraryTrackRow
-            track={item}
-            isCurrent={isCurrent}
-            isPlaying={isCurrent && isPlaying}
-            isFavorite={favoriteIds.has(item.id)}
-            valueLabel={null}
-            highlight={searching ? words : undefined}
-            note={hidden ? `${hidden.label}: ${hidden.value}` : undefined}
-            swipeable
-            selected={selection ? selection.has(item.id) : undefined}
-            glow={item.id === glowId}
-            onPlayTrack={selection ? toggleSelected : playFromShown}
-            onLongPress={selection ? toggleSelected : startSelection}
-            onMenu={onOpenTrackMenu}
-          />
+          <RepaintBox style={rowBox}>
+            <LibraryTrackRow
+              track={item}
+              isCurrent={isCurrent}
+              isPlaying={isCurrent && isPlaying}
+              isFavorite={favoriteIds.has(item.id)}
+              valueLabel={null}
+              highlight={searching ? words : undefined}
+              note={hidden ? `${hidden.label}: ${hidden.value}` : undefined}
+              swipeable
+              selected={selection ? selection.has(item.id) : undefined}
+              glow={item.id === glowId}
+              onPlayTrack={selection ? toggleSelected : playFromShown}
+              onLongPress={selection ? toggleSelected : startSelection}
+              onMenu={onOpenTrackMenu}
+            />
+          </RepaintBox>
         </Animated.View>
       );
     },
-    [currentTrackId, favoriteIds, glowId, intro, isPlaying, onOpenTrackMenu, playFromShown, searching, selection, startSelection, toggleSelected, words],
+    [currentTrackId, favoriteIds, glowId, intro, isPlaying, onOpenTrackMenu, playFromShown, rowBox, searching, selection, startSelection, toggleSelected, words],
   );
   const albumArt = Math.floor((windowWidth - Number(paddingHorizontal) * 2 - 14) / 2);
   const renderGroup = useCallback<ListRenderItem<TrackGroup>>(
