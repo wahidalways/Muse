@@ -65,7 +65,6 @@ import { hapticImpact, hapticSelection } from '../utils/haptics';
 import { SPEED_OPTIONS, setTrackSpeed, useTrackSpeed } from '../library/trackSpeeds';
 import { MINIMAL_TITLE_LINES, minimalTitleSize, minimalTitleStyle } from './minimalType';
 import { HideView } from '../../modules/muse-audio-metadata/views';
-import { fixOn } from '../perf/round2';
 
 import { Sheet, SheetRow } from '../components/Sheet';
 import { SongMenu } from '../components/SongMenu';
@@ -910,6 +909,8 @@ export const FullPlayer = memo(function FullPlayer({
             text={shown.title}
             style={[styles.fullPlayerTrackTitle, skin === 'bleed' && styles.playerBleedTitle]}
             paused={!isOpen || !isCover || !isPlaying}
+            // Then "…", as the mini player: a title that scrolls on keeps the open player drawing every frame.
+            passes={2}
           />
           {artistLine}
         </View>
@@ -1167,7 +1168,7 @@ export const FullPlayer = memo(function FullPlayer({
       accessibilityElementsHidden={!isOpen}
     >
     {/* Fully closed it draws nothing; with fix C it also leaves the render thread's walk (MuseViewsModule.kt). */}
-    <PlayerRootBox hidden={false} hideAtZeroAlpha={fixOn('C')} style={[StyleSheet.absoluteFill, rootStyle]}>
+    <PlayerRootBox hidden={false} hideAtZeroAlpha style={[StyleSheet.absoluteFill, rootStyle]}>
       <Animated.View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, sheetLayout.scrim, scrimStyle]}

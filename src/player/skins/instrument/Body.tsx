@@ -172,7 +172,7 @@ export function InstrumentBody({
               <SongStage motion={swipe.motion} songKey={track.id} look="rise" style={s.titles}>
                 <View style={s.titleLine}>
                   <View style={s.titleBox}>
-                    <MarqueeText text={track.title} style={s.title} paused={titleResting} fadeColor={titleFade} />
+                    <MarqueeText text={track.title} style={s.title} paused={titleResting} fadeColor={titleFade} passes={2} />
                   </View>
                   <View style={s.heart}>
                     <FavoriteButton trackId={track.id} title={track.title} size={22} />
@@ -295,7 +295,7 @@ export function InstrumentBody({
                 <AlbumArtwork track={track} size={THUMB} radius={thumbRadius} />
               </Animated.View>
               <View style={s.topCopy}>
-                <MarqueeText text={track.title} style={s.topTitle} paused={!isOpen || !isPlaying || isCover} fadeColor={titleFade} />
+                <MarqueeText text={track.title} style={s.topTitle} paused={!isOpen || !isPlaying || isCover} fadeColor={titleFade} passes={2} />
                 <Text numberOfLines={1} style={s.topArtist}>
                   {track.artist ?? 'Unknown artist'}
                 </Text>

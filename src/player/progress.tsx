@@ -24,7 +24,6 @@ import Animated, {
   Easing,
   ReduceMotion,
   useAnimatedProps,
-  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
@@ -39,10 +38,8 @@ import Svg, { Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { EASE_OUT, clamp } from '../motion/motion';
-import { usePlayStepFrames } from '../motion/playStep';
 import { getPlaybackController } from '../playback/PlaybackController';
 import { usePlaybackProgress } from '../playback/usePlayback';
-import { fixOn } from '../perf/round2';
 import { JUMP_SECONDS, lineTime, msToNextPixel, pixelOffset } from './pixelClock';
 import { RepaintBox } from '../components/RepaintBox';
 import { useAppStyles } from '../theme/styles';
@@ -194,8 +191,7 @@ type MiniProgressProps = {
 };
 
 export function MiniPlayerProgress(props: MiniProgressProps) {
-  // Read once a launch (src/perf/round2.ts): the test build can switch fix A off to measure it.
-  return fixOn('A') ? <PixelTimerProgress {...props} /> : <SteppedProgress {...props} />;
+  return <PixelTimerProgress {...props} />;
 }
 
 /**
@@ -263,56 +259,6 @@ function PixelTimerProgress({ fallbackDuration, isPlaying, live = true, trackSty
       </RepaintBox>
     </View>
   );
-}
-
-/** Before fix A: the glide on the UI thread, stepped on the shared play grid. Kept for the test build's off switch. */
-function SteppedProgress({ fallbackDuration, isPlaying, live = true, trackStyle }: MiniProgressProps) {
-  const styles = useAppStyles();
-  const { ratio } = useSmoothProgress(fallbackDuration, undefined, live);
-  const width = useSharedValue(0);
-  const fillStyle = useSteppedFill(ratio, width, live && isPlaying);
-  return (
-    <View
-      style={[styles.miniPlayerTrack, trackStyle]}
-      onLayout={(event: LayoutChangeEvent) => width.set(event.nativeEvent.layout.width)}
-    >
-      <RepaintBox style={StyleSheet.absoluteFill}>
-        <Animated.View
-          style={[styles.miniPlayerProgress, progressStyles.fill, fillStyle]}
-        />
-      </RepaintBox>
-    </View>
-  );
-}
-
-/**
- * The mini player's fill: while it glides it moves only on the shared play grid (motion/playStep), on the
- * same frames as the playing bars and the record, so under the glass their redraws don't add up. A whole
- * pixel at a time, as useFillStyle. Otherwise (paused, a new song, hidden) it follows at once.
- */
-function useSteppedFill(ratio: SharedValue<number>, width: SharedValue<number>, gliding: boolean) {
-  const scale = PixelRatio.get();
-  const offset = useSharedValue(0);
-  const place = () => {
-    'worklet';
-    const pixel = Math.round((ratio.get() - 1) * width.get() * scale) / scale;
-    if (pixel !== offset.get()) {
-      offset.set(pixel);
-    }
-  };
-  usePlayStepFrames(gliding, place);
-  useAnimatedReaction(
-    () => Math.round((ratio.get() - 1) * width.get() * scale) / scale,
-    () => {
-      if (!gliding) {
-        place();
-      }
-    },
-    [gliding],
-  );
-  return useAnimatedStyle(() => ({
-    transform: [{ translateX: offset.get() }],
-  }));
 }
 
 /**

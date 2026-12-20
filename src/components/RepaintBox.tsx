@@ -1,7 +1,6 @@
-import { View, type ViewProps } from 'react-native';
+import type { ViewProps } from 'react-native';
 
 import { HideView } from '../../modules/muse-audio-metadata/views';
-import { fixOn } from '../perf/round2';
 
 /**
  * Keeps a small part that moves while music plays (the bars, the mini line, a scrolling title, the record)
@@ -12,5 +11,5 @@ import { fixOn } from '../perf/round2';
  * change inside it repaints only the box. It cuts off whatever it holds at its edges: make it hold all of it.
  */
 export function RepaintBox(props: ViewProps) {
-  return fixOn('B') ? <HideView hidden={false} clip {...props} /> : <View {...props} />;
+  return <HideView hidden={false} clip {...props} />;
 }

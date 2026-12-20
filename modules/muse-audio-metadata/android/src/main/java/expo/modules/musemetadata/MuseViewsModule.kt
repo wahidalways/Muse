@@ -92,11 +92,6 @@ class MuseViewsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("MuseViews")
 
-    // Round-two test switches (src/perf/round2.ts): native code reads System.getProperty("muse.perf.<name>").
-    Function("setPerfFlag") { name: String, on: Boolean ->
-      System.setProperty("muse.perf.$name", on.toString())
-    }
-
     View(MuseHideView::class) {
       Prop("hidden") { view: MuseHideView, hidden: Boolean ->
         view.setHidden(hidden)
