@@ -83,7 +83,8 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
       invalidate()
       stopRecording()
       if (skip) {
-        // After the close has landed, and after the render thread has dropped the recordings (the next frame).
+        // As soon as the render thread has dropped the recordings (the frame that leaves the children out), and
+        // before the first change inside makes Android record them all in one frame: one came 290 ms after a close.
         postDelayed(planLater, RECORD_AFTER_MS)
       }
     }
@@ -152,7 +153,7 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
   }
 }
 
-private const val RECORD_AFTER_MS = 250L
+private const val RECORD_AFTER_MS = 40L
 private const val RECORD_STEP_VIEWS = 8
 private const val RECORD_BUDGET_NS = 2_000_000L
 
