@@ -11,4 +11,6 @@ android {
 dependencies {
   // Compile-time only: expo-audio ships ExoPlayer; the effects read its audio session.
   compileOnly "androidx.media3:media3-exoplayer:1.9.1"
+  // React Native's image loader, which the app already ships: keep in step with fresco in node_modules/react-native/gradle/libs.versions.toml.
+  compileOnly "com.facebook.fresco:fresco:3.7.0"
 }
