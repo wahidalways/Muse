@@ -30,6 +30,17 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
       syncSkip()
     }
 
+  /**
+   * Keeps drawing the children at opacity 0 while a finger is on the mini player (src/player/playerWarm.ts).
+   * Left out of drawing, the closed player's views lose their recordings, and an open's first frame recorded the
+   * whole player again (about 41 ms). Warm, that recording happens at the touch, before anything moves.
+   */
+  var warm = false
+    set(value) {
+      field = value
+      syncSkip()
+    }
+
   private var skipChildren = false
 
   init {
@@ -63,7 +74,7 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
 
   // Opacity is a render-node property and records nothing, so a change of skip must ask for a new recording.
   private fun syncSkip() {
-    val skip = hideAtZeroAlpha && alpha <= 0.001f
+    val skip = hideAtZeroAlpha && alpha <= 0.001f && !warm
     if (skip != skipChildren) {
       skipChildren = skip
       invalidate()
@@ -97,6 +108,9 @@ class MuseViewsModule : Module() {
       }
       Prop("hideAtZeroAlpha") { view: MuseHideView, hide: Boolean ->
         view.hideAtZeroAlpha = hide
+      }
+      Prop("warm") { view: MuseHideView, warm: Boolean ->
+        view.warm = warm
       }
     }
   }

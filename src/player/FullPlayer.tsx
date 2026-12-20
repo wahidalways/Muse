@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { memo, useCallback, useContext, useEffect, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -79,11 +79,18 @@ import { PlayerSkinSheet, skinLabel } from './PlayerSkinSheet';
 import { GROUP_GAP_MAX, SEEK_EVEN, classicArtSize, volumeDrop } from './playerFrame';
 import { LensSeek } from './skins/lens/LensSeek';
 import { lensColors, withAlpha } from './skins/lens/look';
+import { setPlayerWarm, usePlayerWarm } from './playerWarm';
 import { useBodySkin } from './skins/registry';
 import type { PlayerBodyProps } from './skins/types';
 
 // The player's root: the native box that leaves drawing while closed (fix C), animated like an Animated.View.
 const AnimatedHideView = Animated.createAnimatedComponent(HideView);
+
+/** The root box with the warm flag (playerWarm.ts): only this box re-renders when a finger lands on the mini player. */
+function PlayerRootBox(props: ComponentProps<typeof AnimatedHideView>) {
+  const warm = usePlayerWarm();
+  return <AnimatedHideView {...props} warm={warm} />;
+}
 
 // Module scope: layout-animation builders are not rebuilt on every render.
 /**
@@ -254,9 +261,9 @@ export const FullPlayer = memo(function FullPlayer({
   const [mode, setMode] = useState<PlayerMode>('cover');
   /** The pane on screen: stays set while it fades out, so it does not go blank. */
   const [pane, setPane] = useState<Exclude<PlayerMode, 'cover'> | null>(null);
-  // Up Next's list is built a beat after the player first opens, then kept (hidden,
-  // and still while away): built on the tap, its rows held the JS thread, the
-  // cover's flight started late and the songs came in long after it landed.
+  // Up Next's list is built a beat after the player opens, then kept (hidden, and
+  // still) until the player closes: built on the tap, its rows held the JS thread,
+  // the cover's flight started late and the songs came in long after it landed.
   const [queueKept, setQueueKept] = useState(false);
   if (!isOpen && (menu || sheet || mode !== 'cover' || pane)) {
     setMenu(null);
@@ -352,10 +359,16 @@ export const FullPlayer = memo(function FullPlayer({
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
   useEffect(() => {
-    if (!isOpen || queueKept) {
+    if (!isOpen) {
+      // A close starts: the box may leave drawing again once it is see-through (playerWarm.ts).
+      setPlayerWarm(false);
+    }
+    // Built a beat after the player opens; let go a beat after it closes. Left out of drawing while closed (fix C),
+    // a kept list only made the next open record its rows again.
+    if (isOpen === queueKept) {
       return;
     }
-    const timer = setTimeout(() => setQueueKept(true), PLAYER_SETTLE_MS);
+    const timer = setTimeout(() => setQueueKept(isOpen), PLAYER_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [isOpen, queueKept]);
 
@@ -1154,7 +1167,7 @@ export const FullPlayer = memo(function FullPlayer({
       accessibilityElementsHidden={!isOpen}
     >
     {/* Fully closed it draws nothing; with fix C it also leaves the render thread's walk (MuseViewsModule.kt). */}
-    <AnimatedHideView hidden={false} hideAtZeroAlpha={fixOn('C')} style={[StyleSheet.absoluteFill, rootStyle]}>
+    <PlayerRootBox hidden={false} hideAtZeroAlpha={fixOn('C')} style={[StyleSheet.absoluteFill, rootStyle]}>
       <Animated.View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, sheetLayout.scrim, scrimStyle]}
@@ -1489,7 +1502,7 @@ export const FullPlayer = memo(function FullPlayer({
           <AlbumArtwork track={shown} size={artworkSize} radius={0} full />
         )}
       </Animated.View>
-    </AnimatedHideView>
+    </PlayerRootBox>
     </View>
   );
 });

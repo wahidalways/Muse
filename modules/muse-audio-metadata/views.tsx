@@ -10,10 +10,12 @@ type HideViewProps = ViewProps & {
   clip?: boolean;
   /** Also out of drawing while its opacity is 0 (the closed player); `hidden` still wins. */
   hideAtZeroAlpha?: boolean;
+  /** Keeps drawing at opacity 0 anyway, so the next fade-in does not record everything in its first frame. */
+  warm?: boolean;
 };
 
 /** Expo Go has no Muse native views: a plain View there, always drawn. */
-function PlainHideView({ hidden: _hidden, clip: _clip, hideAtZeroAlpha: _hideAtZeroAlpha, ...props }: HideViewProps) {
+function PlainHideView({ hidden: _hidden, clip: _clip, hideAtZeroAlpha: _hideAtZeroAlpha, warm: _warm, ...props }: HideViewProps) {
   return <View {...props} />;
 }
 
