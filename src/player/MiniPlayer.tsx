@@ -6,7 +6,6 @@ import { useGlassStyle } from '../theme/glassStyle';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { NO_RECT, SHEET_OPAQUE_AT, type PlayerTransition } from './playerTransition';
-import { setPlayerWarm } from './playerWarm';
 import type { MusicTrack } from '../types';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { MiniPlayerProgress } from './progress';
@@ -20,8 +19,6 @@ import { usePlaybackProgress } from '../playback/usePlayback';
 import { formatTrackDuration } from '../utils/format';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-/** How often a lifted touch checks whether a drag still holds the player part-way open. */
-const COOL_CHECK_MS = 400;
 /** The cover's size and corners; the full player's morph starts from these. */
 export const MINI_ART_SIZE = 48;
 export const MINI_ART_RADIUS = 12;
@@ -124,37 +121,6 @@ export const MiniPlayer = memo(function MiniPlayer({
     measure();
     onOpenPlayer();
   };
-  // A finger on the card: the closed player keeps its drawing, so the open that may follow does not record the whole
-  // player in its first frame (playerWarm.ts). A tap opens after the finger lifts and a drag opens under it, so it
-  // only turns off once nothing opened; an opened player turns it off when it closes.
-  const coolTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const warmUp = () => {
-    if (coolTimer.current) {
-      clearTimeout(coolTimer.current);
-    }
-    setPlayerWarm(true);
-  };
-  const coolDown = () => {
-    const check = () => {
-      if (transition.target.get() === 1) {
-        return;
-      }
-      if (transition.progress.get() > 0) {
-        coolTimer.current = setTimeout(check, COOL_CHECK_MS);
-        return;
-      }
-      setPlayerWarm(false);
-    };
-    coolTimer.current = setTimeout(check, COOL_CHECK_MS);
-  };
-  useEffect(
-    () => () => {
-      if (coolTimer.current) {
-        clearTimeout(coolTimer.current);
-      }
-    },
-    [],
-  );
   // Back from the shrunk bar, where the song sat in the bar itself: the
   // player must grow from (and close into) this card again.
   const isBarFolded = useBarMinimized();
@@ -178,8 +144,6 @@ export const MiniPlayer = memo(function MiniPlayer({
             accessibilityRole="button"
             accessibilityLabel={`Open full music player for ${shown.title}${shown.artist ? ` by ${shown.artist}` : ''}`}
             onPress={openPlayer}
-            onPressIn={warmUp}
-            onPressOut={coolDown}
             onLongPress={onOpenMenu}
             style={[styles.miniPlayerInfo, swipe.style]}
           >
