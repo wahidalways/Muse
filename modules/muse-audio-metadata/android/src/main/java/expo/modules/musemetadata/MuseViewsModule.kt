@@ -1,6 +1,7 @@
 package expo.modules.musemetadata
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RenderNode
 import android.os.Build
@@ -194,15 +195,24 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     }
   }
 
-  // The images' own drawables, not their views: a view drawn here would join the render thread's tree for a frame
-  // and lose its recording when it left.
+  // The pictures themselves, not their views: a view drawn here would join the render thread's tree for a frame and
+  // lose its recording when it left. Images: their drawables. SVGs (react-native-svg draws each into a bitmap, about
+  // 3 ms of the uploads: the waveform, the buttons): that bitmap, by name, as its classes are kept whole.
   private fun drawPictures(group: ViewGroup, canvas: Canvas) {
     for (i in 0 until group.childCount) {
       val child = group.getChildAt(i) ?: continue // a group React is still building
       if (child.visibility != View.VISIBLE) continue
-      if (child is ImageView) child.drawable?.draw(canvas) else if (child is ViewGroup) drawPictures(child, canvas)
+      when {
+        child is ImageView -> child.drawable?.draw(canvas)
+        child.javaClass.name == SVG_VIEW -> svgBitmap(child)?.let { canvas.drawBitmap(it, 0f, 0f, null) }
+        child is ViewGroup -> drawPictures(child, canvas)
+      }
     }
   }
+
+  // Recycled once the SVG changes, until it draws again: those wait for the open.
+  private fun svgBitmap(svg: View): Bitmap? =
+    (runCatching { svg.javaClass.getMethod("getCurrentBitmap").invoke(svg) }.getOrNull() as? Bitmap)?.takeUnless { it.isRecycled }
 
   private fun stopPictures() {
     removeCallbacks(tryPictures)
@@ -251,6 +261,7 @@ private const val RECORD_BUDGET_NS = 2_000_000L
 private const val PICTURES_AFTER_MS = 1_500L
 private const val STILL_MS = 34L
 private const val STILL_CHECK_MS = 100L
+private const val SVG_VIEW = "com.horcrux.svg.SvgView"
 
 class MuseViewsModule : Module() {
   override fun definition() = ModuleDefinition {
