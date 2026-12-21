@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Pressable as NativePressable,
   StyleSheet,
@@ -19,6 +19,9 @@ const AnimatedPressable = Animated.createAnimatedComponent(NativePressable);
 
 /** A row's pressed background fades in instead of cutting. */
 const HIGHLIGHT_FADE = { transitionProperty: 'backgroundColor', transitionDuration: 120 } as const;
+/** After the fade back: Reanimated keeps a finished transition's colour and re-sends it on every React commit until
+ * the view unmounts (recycled list rows never do), so the transition is detached for one render, which drops it. */
+const FADE_SETTLED_MS = HIGHLIGHT_FADE.transitionDuration + 80;
 
 type Feedback = 'auto' | 'scale' | 'highlight' | 'none';
 
@@ -44,6 +47,14 @@ export function Pressable({ feedback = 'auto', style, children, onPressIn, onPre
   const scale = useSharedValue(1);
   const box = useRef({ width: 0, height: 0 });
   const [pressed, setPressed] = useState(false);
+  const [fadeAttached, setFadeAttached] = useState(true);
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    // The detached render must commit before the fade comes back: that second render is the point.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!fadeAttached) setFadeAttached(true);
+  }, [fadeAttached]);
+  useEffect(() => () => clearTimeout(settle.current), []);
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
 
   const state = (isPressed: boolean) => ({ pressed: isPressed, hovered: false }) as PressableStateCallbackType;
@@ -71,6 +82,7 @@ export function Pressable({ feedback = 'auto', style, children, onPressIn, onPre
       }}
       onPressIn={(event: GestureResponderEvent) => {
         setPressed(true);
+        clearTimeout(settle.current);
         // Where a page this opens grows from (motion/origin.ts).
         noteTouch(event.nativeEvent.pageX, event.nativeEvent.pageY);
         if (springs) {
@@ -80,12 +92,16 @@ export function Pressable({ feedback = 'auto', style, children, onPressIn, onPre
       }}
       onPressOut={(event: GestureResponderEvent) => {
         setPressed(false);
+        if (highlight) {
+          clearTimeout(settle.current);
+          settle.current = setTimeout(() => setFadeAttached(false), FADE_SETTLED_MS);
+        }
         if (springs) {
           scale.set(withSpring(1, PRESS_OUT_SPRING));
         }
         onPressOut?.(event);
       }}
-      style={[resolve(pressed), highlight ? HIGHLIGHT_FADE : springs ? animatedStyle : null]}
+      style={[resolve(pressed), highlight ? (fadeAttached ? HIGHLIGHT_FADE : null) : springs ? animatedStyle : null]}
     >
       {typeof children === 'function' ? children(state(pressed)) : children}
     </AnimatedPressable>
