@@ -135,6 +135,8 @@ const UNDERLINE_BASE = 100;
 const TOOLS_TIMING = { duration: 180, easing: EASE_OUT };
 /** Scroll positions arrive every 32 ms (scrollEventThrottle); the titles ease between them, so they move every frame. */
 const FOLD_STEP = { duration: 32, easing: Easing.linear };
+/** Where the header is fully folded: the fold styles' ranges end here. */
+const FOLD_END = 60;
 
 const getTrackKey = (track: MusicTrack) => track.id;
 const getGroupKey = (group: TrackGroup) => group.key;
@@ -888,8 +890,12 @@ function LibraryTabBase({
   );
   const foldY = useSharedValue(0);
   useAnimatedReaction(
-    () => scrollY.get(),
-    (y) => foldY.set(withTiming(y, FOLD_STEP)),
+    // Clamped, so a deep scroll stops feeding the fold: a style that keeps changing stays in Reanimated's registry,
+    // which re-sends it to native on every React commit.
+    () => Math.min(scrollY.get(), FOLD_END),
+    (y, was) => {
+      if (y !== was) foldY.set(withTiming(y, FOLD_STEP));
+    },
   );
   const titleFoldStyle = useAnimatedStyle(() => {
     const fold = interpolate(foldY.get(), [4, 48], [0, 1], Extrapolation.CLAMP);
