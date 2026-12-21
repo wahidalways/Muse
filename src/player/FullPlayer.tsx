@@ -897,7 +897,7 @@ export const FullPlayer = memo(function FullPlayer({
             style={[styles.fullPlayerTrackTitle, skin === 'bleed' && styles.playerBleedTitle]}
             paused={!isOpen || !isCover || !isPlaying}
             // Then "…", as the mini player: a title that scrolls on keeps the open player drawing every frame.
-            passes={2}
+            passes={1}
           />
           {artistLine}
         </View>
