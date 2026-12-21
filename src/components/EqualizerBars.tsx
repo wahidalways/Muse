@@ -1,5 +1,5 @@
 import { useContext, useEffect } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { PLAY_STEP_MS, usePlayStep } from '../motion/playStep';
 import { useAppStyles } from '../theme/styles';
@@ -26,11 +26,14 @@ export function EqualizerBars({ playing, size = 12 }: { playing: boolean; size?:
   }, [motion, playing, visible]);
 
   return (
-    // The bars bounce inside their own box, so each step repaints only them.
-    <RepaintBox style={[barStyles.row, { height: size }]} accessible={false}>
-      {BAR_SPEEDS.map((speed, index) => (
-        <Bar key={index} step={step} motion={motion} speed={speed} height={size} />
-      ))}
+    // The bars bounce inside their own box, so each step repaints only them. They sit in a view inside it
+    // (RepaintBox explains why), or on Home each step blurred the glass bar again.
+    <RepaintBox accessible={false}>
+      <View collapsable={false} style={[barStyles.row, { height: size }]}>
+        {BAR_SPEEDS.map((speed, index) => (
+          <Bar key={index} step={step} motion={motion} speed={speed} height={size} />
+        ))}
+      </View>
     </RepaintBox>
   );
 }

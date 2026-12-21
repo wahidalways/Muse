@@ -1393,6 +1393,7 @@ function Record({ track, size, spinning }: { track: MusicTrack; size: number; sp
       <Animated.View style={[{ position: 'absolute', left, top: (size - disc) / 2, width: disc, height: disc }, enterStyle]}>
       {/* The record turns inside its own box: each notch repaints the record only. */}
       <RepaintBox style={StyleSheet.absoluteFill}>
+      <View collapsable={false} style={StyleSheet.absoluteFill}>
       <Animated.View style={[styles.lnDisc, { left: 0, top: 0, width: disc, height: disc, borderRadius: disc / 2 }, spinStyle]}>
         {/* Drawn once; the whole disc turns, the drawing never changes. */}
         <Svg width={disc} height={disc} viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
@@ -1405,6 +1406,7 @@ function Record({ track, size, spinning }: { track: MusicTrack; size: number; sp
         <AlbumArtwork track={track} size={label} radius={label / 2} />
         <View style={styles.lnDiscHole} />
       </Animated.View>
+      </View>
       </RepaintBox>
       </Animated.View>
       <AlbumArtwork track={track} size={size} radius={6} />
