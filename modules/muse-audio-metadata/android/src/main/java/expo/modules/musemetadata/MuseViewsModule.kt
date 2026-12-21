@@ -4,10 +4,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.RenderNode
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -47,6 +49,21 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
   private val planLater = Runnable { planRecording() }
   private val recordFrame = Choreographer.FrameCallback { recordSome() }
 
+  /**
+   * Its pictures reach the GPU only when drawn. Skipped from launch, the player uploaded them all in its first open's
+   * first frame: about 8 ms of the render thread (Sleeve's two 1280x720 covers, 3 ms each), a 17-24 ms frame where
+   * later opens take about 8. So once the screen has been still a moment, the box carries a copy of its pictures for
+   * one frame: see-through, it shows nothing, but the render thread uploads them and the open finds them there.
+   * Again after a return from the background, which can empty the GPU's memory.
+   */
+  private var picturesUp = false
+  private var pictures: RenderNode? = null
+  private val tryPictures = Runnable { uploadPicturesWhenStill() }
+  private val dropPictures = Choreographer.FrameCallback {
+    pictures = null
+    invalidate()
+  }
+
   init {
     // React Native views do not clip their children; LinearLayout does by default.
     clipChildren = false
@@ -83,10 +100,12 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
       skipChildren = skip
       invalidate()
       stopRecording()
+      stopPictures()
       if (skip) {
         // As soon as the render thread has dropped the recordings (the frame that leaves the children out), and
         // before the first change inside makes Android record them all in one frame: one came 290 ms after a close.
         postDelayed(planLater, RECORD_AFTER_MS)
+        if (!picturesUp) postDelayed(tryPictures, PICTURES_AFTER_MS)
       }
     }
   }
@@ -147,14 +166,81 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     if (toRecord.isNotEmpty()) Choreographer.getInstance().postFrameCallback(recordFrame)
   }
 
+  // shortcut: a screen that never rests (Home's record turning while playing) never gets the copy; a deadline then.
+  private fun uploadPicturesWhenStill() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !skipChildren || picturesUp || !isAttachedToWindow) return
+    // getDrawingTime: when the window last drew. Mid-animation that is a frame ago; between the playing bars' steps
+    // 50 ms. The copy's frame redraws the screen once (nothing changes on it), so not during a scroll or a slide.
+    if (SystemClock.uptimeMillis() - drawingTime < STILL_MS) {
+      postDelayed(tryPictures, STILL_CHECK_MS)
+      return
+    }
+    val node = RenderNode("MuseHideView pictures")
+    node.setPosition(0, 0, width, height)
+    val canvas = node.beginRecording()
+    val drawn = try {
+      drawPictures(this, canvas)
+      true
+    } catch (e: RuntimeException) {
+      Log.w("MuseHideView", "picture upload skipped", e)
+      false
+    } finally {
+      node.endRecording()
+    }
+    picturesUp = true
+    if (drawn) {
+      pictures = node
+      invalidate()
+    }
+  }
+
+  // The images' own drawables, not their views: a view drawn here would join the render thread's tree for a frame
+  // and lose its recording when it left.
+  private fun drawPictures(group: ViewGroup, canvas: Canvas) {
+    for (i in 0 until group.childCount) {
+      val child = group.getChildAt(i) ?: continue // a group React is still building
+      if (child.visibility != View.VISIBLE) continue
+      if (child is ImageView) child.drawable?.draw(canvas) else if (child is ViewGroup) drawPictures(child, canvas)
+    }
+  }
+
+  private fun stopPictures() {
+    removeCallbacks(tryPictures)
+    Choreographer.getInstance().removeFrameCallback(dropPictures)
+    if (pictures != null) {
+      pictures = null
+      invalidate()
+    }
+  }
+
+  override fun onWindowVisibilityChanged(visibility: Int) {
+    super.onWindowVisibilityChanged(visibility)
+    if (visibility != View.VISIBLE) {
+      picturesUp = false
+      stopPictures()
+    } else if (skipChildren && !picturesUp) {
+      postDelayed(tryPictures, PICTURES_AFTER_MS)
+    }
+  }
+
   override fun onDetachedFromWindow() {
     stopRecording()
+    stopPictures()
     super.onDetachedFromWindow()
   }
 
   override fun dispatchDraw(canvas: Canvas) {
     if (!skipChildren) {
+      picturesUp = true // drawn, so uploaded
       super.dispatchDraw(canvas)
+      return
+    }
+    val copy = pictures ?: return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && canvas.isHardwareAccelerated) {
+      canvas.drawRenderNode(copy)
+      // One frame is enough: the render thread uploads as it takes this frame. The next frame lets the copy go.
+      Choreographer.getInstance().removeFrameCallback(dropPictures)
+      Choreographer.getInstance().postFrameCallback(dropPictures)
     }
   }
 }
@@ -162,6 +248,9 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
 private const val RECORD_AFTER_MS = 40L
 private const val RECORD_STEP_VIEWS = 8
 private const val RECORD_BUDGET_NS = 2_000_000L
+private const val PICTURES_AFTER_MS = 1_500L
+private const val STILL_MS = 34L
+private const val STILL_CHECK_MS = 100L
 
 class MuseViewsModule : Module() {
   override fun definition() = ModuleDefinition {
