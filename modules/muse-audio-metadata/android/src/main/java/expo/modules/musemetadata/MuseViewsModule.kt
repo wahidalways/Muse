@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.RenderNode
 import android.os.Build
+import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
@@ -132,6 +133,11 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
         val canvas = scratch.beginRecording()
         try {
           group.draw(canvas)
+        } catch (e: RuntimeException) {
+          // A group React is still building can hold a missing child (a crash at first launch, 2026-12-21). This
+          // recording only saves a later frame, so give up for this close: the next open records as before.
+          Log.w("MuseHideView", "pre-recording stopped", e)
+          toRecord.clear()
         } finally {
           scratch.endRecording()
         }
