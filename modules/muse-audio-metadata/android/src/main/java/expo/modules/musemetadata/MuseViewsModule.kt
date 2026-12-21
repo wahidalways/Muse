@@ -223,13 +223,17 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     }
   }
 
+  // In the background Android throws every recording away (ViewRootImpl.setWindowStopped) and the GPU may let the
+  // pictures go: the first open after a return recorded the whole player again (10.7 ms). So on return, both again.
   override fun onWindowVisibilityChanged(visibility: Int) {
     super.onWindowVisibilityChanged(visibility)
+    stopRecording()
+    stopPictures()
     if (visibility != View.VISIBLE) {
       picturesUp = false
-      stopPictures()
-    } else if (skipChildren && !picturesUp) {
-      postDelayed(tryPictures, PICTURES_AFTER_MS)
+    } else if (skipChildren) {
+      postDelayed(planLater, RECORD_AFTER_RETURN_MS)
+      if (!picturesUp) postDelayed(tryPictures, PICTURES_AFTER_MS)
     }
   }
 
@@ -256,6 +260,8 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
 }
 
 private const val RECORD_AFTER_MS = 40L
+/** After the return's own first frames, which record the page on screen. */
+private const val RECORD_AFTER_RETURN_MS = 300L
 private const val RECORD_STEP_VIEWS = 8
 private const val RECORD_BUDGET_NS = 2_000_000L
 private const val PICTURES_AFTER_MS = 1_500L
