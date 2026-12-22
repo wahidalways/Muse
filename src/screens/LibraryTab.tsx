@@ -16,6 +16,7 @@ import {
 } from 'react';
 import {
   BackHandler,
+  I18nManager,
   Keyboard,
   Platform,
   StyleSheet,
@@ -77,7 +78,7 @@ import {
   type GroupSort,
   type TrackGroup,
 } from '../library/browse';
-import type { MusicTrack, MusicFolder } from '../types';
+import type { MusicTrack } from '../types';
 import type { MoreRoute } from './MoreTab';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { CoverCollage } from '../components/CoverCollage';
@@ -107,7 +108,11 @@ import { formatTrackDuration } from '../utils/format';
 
 const NO_ANCHOR = { disabled: true };
 const ROW_ART = 52;
-const ROW_MENU_SLOP = { top: 4, bottom: 4, left: 4, right: 16 };
+// Touch areas are not mirrored on right-to-left phones, so the longer side is picked here.
+// shortcut: read once when Muse starts, so changing the phone's language moves it only after a restart.
+const ROW_MENU_SLOP = { top: 4, bottom: 4, left: I18nManager.isRTL ? 16 : 4, right: I18nManager.isRTL ? 4 : 16 };
+/** Right-to-left phones: marks that keep "12 plays" from turning its whole line around, into the artist's name. */
+const setApart = (value: string) => (I18nManager.isRTL ? `\u2068${value}\u2069` : value);
 /** Height of the slim bar under the status bar. */
 const SLIM_BAR = 52;
 /** View and sort changes: the first rows settle in, one after another. */
@@ -379,7 +384,7 @@ function PlayingTimeLeft({ duration }: { duration: number }) {
     return null;
   }
   return (
-    <Text style={styles.libraryPillTime}>
+    <Text numberOfLines={1} style={styles.libraryPillTime}>
       {`−${formatTrackDuration(Math.max(0, length - Math.min(currentTime, length)))}`}
     </Text>
   );
@@ -436,14 +441,15 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   const canQueue = swipeable && !selecting && Boolean(track.uri);
   const accent = String(styles.libraryTrackTitleCurrent.color);
   const faint = seeThrough(styles.libraryTrackSubtitle.color, '80');
+  // The row is read as one, so its label says the second line too; stars are said in words.
+  const value = valueLabel ?? (track.duration > 0 ? formatTrackDuration(track.duration) : '');
+  const spoken = [track.title, subtitle, isFavorite && 'Favorite', /^★+$/.test(value) ? `${value.length} of 5 stars` : value]
+    .filter(Boolean)
+    .join(', ');
   const row = (
       <Pressable
         accessibilityRole={selecting ? 'checkbox' : 'button'}
-        accessibilityLabel={
-          selecting
-            ? `${track.title}, ${subtitle}`
-            : `${isCurrent ? 'Open player for' : 'Play'} ${track.title}, ${subtitle}`
-        }
+        accessibilityLabel={selecting ? spoken : `${isCurrent ? 'Open player for' : 'Play'} ${spoken}`}
         accessibilityState={selecting ? { checked: selected } : { selected: isCurrent, disabled: !track.uri }}
         disabled={!selecting && !track.uri}
         onPress={() => onPlayTrack(track)}
@@ -516,7 +522,7 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
               <View style={[styles.libraryPlayingPill, { backgroundColor: seeThrough(accent, '26') }]}>
                 {isPlaying ? <EqualizerBars playing size={9} /> : <Ionicons name="pause" size={10} color={accent} />}
                 {valueLabel !== null ? (
-                  <Text style={styles.libraryPillTime}>{valueLabel}</Text>
+                  <Text numberOfLines={1} style={styles.libraryPillTime}>{valueLabel}</Text>
                 ) : (
                   <PlayingTimeLeft duration={track.duration} />
                 )}
@@ -526,7 +532,7 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
                 <Text numberOfLines={1} style={[styles.libraryTrackDuration, valueLabel !== null && styles.libraryTrackSortValue]}>
                   {/* A non-breaking space first: browsers drop a plain one at the start of a line. */}
                   <Text style={{ color: faint }}>{'\u00A0· '}</Text>
-                  {valueLabel ?? formatTrackDuration(track.duration)}
+                  {valueLabel === null ? formatTrackDuration(track.duration) : setApart(valueLabel)}
                 </Text>
               )
             )}
@@ -568,7 +574,6 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
 });
 
 function LibraryTabBase({
-  folders,
   folderCount,
   tracks,
   blockedFolderIds,
@@ -589,7 +594,6 @@ function LibraryTabBase({
   onChangeSortDirection: setSortDirection,
   contentContainerStyle,
 }: {
-  folders: MusicFolder[];
   /** Folders with songs to show, as the Folders view lists them. */
   folderCount: number;
   tracks: MusicTrack[];
@@ -618,7 +622,9 @@ function LibraryTabBase({
   contentContainerStyle: StyleProp<ViewStyle>;
 }) {
   const styles = useAppStyles();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  // A narrow phone or larger text: the gaps between the tabs and the sort close up first, so the sort's name stays whole longer.
+  const isHeaderTight = windowWidth / fontScale < 390;
   // The tab row follows the tap at once; the heavy list swap renders behind it,
   // so the line keeps sliding instead of freezing while albums/artists build.
   const [tabView, setView] = useState<LibraryView>('songs');
@@ -648,10 +654,6 @@ function LibraryTabBase({
   const listRefs = useRef<Partial<Record<LibraryView, FlashListRef<MusicTrack | TrackGroup> | null>>>({});
   const searchInputs = useRef<Partial<Record<LibraryView, ComponentRef<typeof TextInput> | null>>>({});
   const blockedFolders = useMemo(() => new Set(blockedFolderIds), [blockedFolderIds]);
-  const includedFolders = useMemo(
-    () => folders.filter((folder) => !blockedFolders.has(folder.id)),
-    [blockedFolders, folders],
-  );
   const includedTracks = useMemo(
     () => tracks.filter((track) => !blockedFolders.has(track.folderId)),
     [blockedFolders, tracks],
@@ -1234,7 +1236,7 @@ function LibraryTabBase({
 
       {/* Songs and two more views as text tabs (hold one to change them), the sort at the right of the same row. */}
       <View style={styles.libraryViewRow}>
-        <View accessibilityRole="tablist" style={styles.libraryViewTabs}>
+        <View accessibilityRole="tablist" style={[styles.libraryViewTabs, isHeaderTight && styles.libraryViewTabsTight]}>
           {views.map((option, index) => {
             const selected = option.id === tabView;
             return (
@@ -1265,13 +1267,13 @@ function LibraryTabBase({
           />
         </View>
         {/* The arrow reverses in one tap; the name opens the sheet. */}
-        <View style={styles.librarySortControls}>
+        <View style={[styles.librarySortControls, styles.librarySortBesideTabs]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Reverse order. Now ${directionLabels[shownDirection]}`}
             hitSlop={{ top: 6, bottom: 6, left: 8, right: 2 }}
             onPress={reverseSort}
-            style={[styles.librarySortReverse]}
+            style={[styles.librarySortReverse, isHeaderTight && styles.librarySortReverseTight]}
           >
             <ControlIcon name={shownDirection === 'ascending' ? 'sort-up' : 'sort-down'} size={14} tone="accent" />
           </Pressable>
@@ -1343,7 +1345,7 @@ function LibraryTabBase({
   );
 
   const listEmpty =
-    includedFolders.length === 0 ? (
+    tracks.length > 0 && includedTracks.length === 0 ? (
       <View style={styles.emptyRotation}>
         <Text style={styles.emptyTitle}>No music in your library</Text>
         <Text style={styles.emptyDescription}>

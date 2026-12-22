@@ -18,7 +18,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import type { MusicTrack, ListeningEvent, MusicFolder } from '../types';
+import type { MusicTrack, ListeningEvent } from '../types';
 import {
   computeStats,
   dayKey,
@@ -102,9 +102,8 @@ function HistoryPausedNote() {
 export const HomeTab = memo(function HomeTab({
   trackCount,
   folderCount,
+  hiddenFolderCount,
   tracks,
-  folders,
-  blockedFolderIds,
   tracksById,
   history: liveHistory,
   historyLoaded: liveLoaded,
@@ -132,10 +131,10 @@ export const HomeTab = memo(function HomeTab({
   trackCount: number;
   /** Folders with songs to show. */
   folderCount: number;
+  /** Folders with songs that are turned off in Settings › Library. */
+  hiddenFolderCount: number;
   /** Playable songs in included folders. */
   tracks: MusicTrack[];
-  folders: MusicFolder[];
-  blockedFolderIds: string[];
   tracksById: Map<string, MusicTrack>;
   /** Plays, already without hidden folders. */
   history: ListeningEvent[];
@@ -287,7 +286,6 @@ export const HomeTab = memo(function HomeTab({
     return () => clearTimeout(timer);
   }, [historyLoaded, revealed]);
 
-  const hiddenFolderCount = folders.filter((folder) => blockedFolderIds.includes(folder.id)).length;
   // The mini player has no room for errors, so Home says them under the greeting.
   // The live flag: the words go the moment history is read; the board follows with its numbers.
   const notice = playbackError || (!liveLoaded ? 'Loading your listening...' : historyError);

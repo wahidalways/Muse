@@ -249,7 +249,9 @@ type Props = {
   onSetUpAgain: () => void;
   /** Expo Go only: setup from Welcome, closing back to Home without saving anything about folders. */
   onPreviewOnboarding: () => void;
-  /** The library, for the song count and the Look & feel preview. */
+  /** Songs in included folders, the count Home and Library show. */
+  trackCount: number;
+  /** The library, for the Look & feel preview and backups. */
   tracks: MusicTrack[];
   /** Every song found, skipped ones included: Skip audio from counts each kind from these. */
   deviceTracks: MusicTrack[];
@@ -1127,7 +1129,7 @@ function PickedFolders({ accent, onRefresh }: { accent: Accent; onRefresh: () =>
   );
 }
 
-function LibraryPage({ accent, deviceTracks, isLoading, onManageFolders, onRefresh, onOpenPermissionSettings, tracks }: Props) {
+function LibraryPage({ accent, deviceTracks, isLoading, onManageFolders, onRefresh, onOpenPermissionSettings, trackCount }: Props) {
   const preferences = usePreferences();
   const [isTabsOpen, setIsTabsOpen] = useState(false);
   const switchColor = useSwitchColor(accent);
@@ -1137,7 +1139,7 @@ function LibraryPage({ accent, deviceTracks, isLoading, onManageFolders, onRefre
         <Find id="rescan">
           <SettingsRow
             title={isLoading ? 'Scanning…' : 'Rescan now'}
-            subtitle={isLoading ? 'Looking through your folders' : `${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'}`}
+            subtitle={isLoading ? 'Looking through your folders' : `${trackCount} ${trackCount === 1 ? 'song' : 'songs'}`}
             chevron={false}
             busy={isLoading}
             onPress={onRefresh}

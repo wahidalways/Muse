@@ -3109,12 +3109,16 @@ const styleDefinitions = {
     flexDirection: 'row',
     gap: 22,
   },
-  /** The views on the left, the sort on the right, one row. */
+  libraryViewTabsTight: {
+    gap: 12,
+  },
+  /** The views on the left, the sort on the right, one row (two when large text leaves the sort too little). */
   libraryViewRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    columnGap: 8,
     marginTop: 14,
   },
   /** The big title folds (fade and a little shrink) from its top-left corner. */
@@ -3384,11 +3388,21 @@ const styleDefinitions = {
     flexDirection: 'row',
     alignItems: 'center',
   },
+  /** Beside Library's tabs: fills what they leave and shortens its name there; with less than the basis it takes its own row. */
+  librarySortBesideTabs: {
+    flexGrow: 1,
+    flexBasis: 110,
+    maxWidth: '100%',
+    justifyContent: 'flex-end',
+  },
   librarySortReverse: {
     minWidth: 36,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  librarySortReverseTight: {
+    minWidth: 24,
   },
   librarySortLink: {
     flexShrink: 1,
@@ -3556,13 +3570,13 @@ const styleDefinitions = {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    height: 20,
-    // No taller than the words beside it, so the title keeps its place when a song starts.
+    // Grows with larger text, but no taller than the words beside it, so the title keeps its place when a song starts.
+    minHeight: 20,
     marginVertical: -1,
     marginLeft: 6,
     paddingLeft: 7,
     paddingRight: 8,
-    borderRadius: 10,
+    borderRadius: 999,
   },
   libraryPillTime: {
     color: colors.lime,
