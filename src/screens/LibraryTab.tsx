@@ -23,6 +23,8 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewProps,
   type StyleProp,
   type TextInput,
@@ -900,6 +902,16 @@ function LibraryTabBase({
     transform: [{ translateY: (1 - tools.get()) * 6 }],
   }));
   const barScroll = useBarScroll();
+  const settleAfterFling = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      barScroll(event);
+      // Some phones leave a list resting a few points past its top after a quick fling, until the next touch snaps it.
+      if (event.nativeEvent.contentOffset.y < 0) {
+        void listRefs.current[view]?.scrollToOffset({ offset: 0, animated: true });
+      }
+    },
+    [barScroll, view],
+  );
   /** The slim bar's search: back up to the real field, ready to type. */
   const jumpToSearch = () => {
     void listRefs.current[view]?.scrollToOffset({ offset: 0, animated: true });
@@ -1376,7 +1388,7 @@ function LibraryTabBase({
         onScroll={barScroll}
         // Also turns on Android's fling-end event, which carries the final offset: a
         // throttled last scroll event left the titles folded with the list at the top.
-        onMomentumScrollEnd={barScroll}
+        onMomentumScrollEnd={settleAfterFling}
         scrollEventThrottle={32}
         showsVerticalScrollIndicator={false}
         onViewableItemsChanged={onViewableItemsChanged}
@@ -1404,7 +1416,7 @@ function LibraryTabBase({
         onScroll={barScroll}
         // Also turns on Android's fling-end event, which carries the final offset: a
         // throttled last scroll event left the titles folded with the list at the top.
-        onMomentumScrollEnd={barScroll}
+        onMomentumScrollEnd={settleAfterFling}
         scrollEventThrottle={32}
         showsVerticalScrollIndicator={false}
       />
