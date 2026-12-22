@@ -14,6 +14,7 @@ import { SectionHeading } from './HomeTab';
 import type { MoreRoute } from './MoreTab';
 import { useAppStyles } from '../theme/styles';
 import { sortMusicTracks } from '../library/sortTracks';
+import { formatSongCount } from '../utils/format';
 
 type LibraryParts = {
   artists: TrackGroup[];
@@ -128,7 +129,7 @@ function SearchScreenBase({
         </Text>
         <Text style={styles.libraryDescription} accessibilityLiveRegion="polite">
           {!hasQuery
-            ? `${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} in your library`
+            ? `${formatSongCount(tracks.length)} in your library`
             : hasResults
               ? `Results for "${deferredQuery.trim()}"`
               : `Nothing found for "${deferredQuery.trim()}"`}
@@ -208,7 +209,7 @@ function SearchScreenBase({
               onPress={() => setFilter('songs')}
               style={styles.searchSeeAll}
             >
-              <Text style={styles.homeLinkLabel}>See all {results.songs.length} songs</Text>
+              <Text style={styles.homeLinkLabel}>See all {formatSongCount(results.songs.length)}</Text>
             </Pressable>
           )}
         </ResultSection>
@@ -221,7 +222,7 @@ function SearchScreenBase({
               key={group.key}
               leading={<AlbumArtwork track={group.tracks[0]} size={44} radius={22} />}
               title={group.title}
-              hint={songCount(group.tracks.length)}
+              hint={formatSongCount(group.tracks.length)}
               last={index === results.artists.length - 1}
               onPress={() => openGroup('artist', group)}
             />
@@ -236,7 +237,7 @@ function SearchScreenBase({
               key={group.key}
               leading={<AlbumArtwork track={group.tracks[0]} size={44} />}
               title={group.title}
-              hint={[group.subtitle, songCount(group.tracks.length)].filter(Boolean).join(' · ')}
+              hint={[group.subtitle, formatSongCount(group.tracks.length)].filter(Boolean).join(' · ')}
               last={index === results.albums.length - 1}
               onPress={() => openGroup('album', group)}
             />
@@ -251,7 +252,7 @@ function SearchScreenBase({
               key={playlist.id}
               leading={<PlaylistLeading playlist={playlist} byId={byId} />}
               title={playlist.name}
-              hint={songCount(playlist.trackIds.length)}
+              hint={formatSongCount(playlist.trackIds.length)}
               last={index === results.playlists.length - 1}
               onPress={() => onOpenRoute({ kind: 'playlist', id: playlist.id })}
             />
@@ -266,7 +267,7 @@ function SearchScreenBase({
               key={group.key}
               leading={<IconTile name="genre" />}
               title={group.title}
-              hint={songCount(group.tracks.length)}
+              hint={formatSongCount(group.tracks.length)}
               last={index === results.genres.length - 1}
               onPress={() => openGroup('genre', group)}
             />
@@ -281,7 +282,7 @@ function SearchScreenBase({
               key={folder.id}
               leading={<IconTile name="folder" />}
               title={folder.title}
-              hint={songCount(folder.trackCount)}
+              hint={formatSongCount(folder.trackCount)}
               last={index === results.folders.length - 1}
               onPress={() => onOpenRoute({ kind: 'folder', id: folder.id })}
             />
@@ -292,7 +293,6 @@ function SearchScreenBase({
   );
 }
 
-const songCount = (count: number) => `${count} ${count === 1 ? 'song' : 'songs'}`;
 
 /**
  * Before anything is typed: songs, not folders. What you played last, then
@@ -353,7 +353,7 @@ function SongsFirst({
         <>
           <SectionHeading
             title="Your songs"
-            hint={aToZ.length > BROWSE_SONGS ? `A to Z. Type to find any of your ${aToZ.length} songs.` : 'A to Z'}
+            hint={aToZ.length > BROWSE_SONGS ? `A to Z. Type to find any of your ${formatSongCount(aToZ.length)}.` : 'A to Z'}
           />
           <View style={styles.searchSection}>
             {browse.map((track, index) => (
@@ -378,7 +378,7 @@ function SongsFirst({
               <Pressable
                 key={genre.key}
                 accessibilityRole="button"
-                accessibilityLabel={`${genre.title}, ${songCount(genre.tracks.length)}`}
+                accessibilityLabel={`${genre.title}, ${formatSongCount(genre.tracks.length)}`}
                 onPress={() => onOpenGenre(genre)}
                 style={[styles.goalChip, styles.searchChip]}
               >
@@ -441,10 +441,10 @@ function TopResultCard({ result, onOpen }: { result: TopResult; onOpen: () => vo
     result.kind === 'song'
       ? `Song${result.track.artist ? ` · ${result.track.artist}` : ''}`
       : result.kind === 'artist'
-        ? `Artist · ${songCount(result.group.tracks.length)}`
+        ? `Artist · ${formatSongCount(result.group.tracks.length)}`
         : result.kind === 'album'
           ? `Album${result.group.subtitle ? ` · ${result.group.subtitle}` : ''}`
-          : `Playlist · ${songCount(result.playlist.trackIds.length)}`;
+          : `Playlist · ${formatSongCount(result.playlist.trackIds.length)}`;
   return (
     <Pressable
       accessibilityRole="button"

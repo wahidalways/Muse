@@ -126,6 +126,6 @@ export function getMixes(
   return shown.map((mix) => ({
     ...mix,
     covers: covers.get(mix.id) ?? [],
-    hint: `${mix.tracks.length} ${mix.tracks.length === 1 ? 'song' : 'songs'}`,
+    hint: `${mix.tracks.length.toLocaleString('en-US')} ${mix.tracks.length === 1 ? 'song' : 'songs'}`,
   }));
 }

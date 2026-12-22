@@ -104,7 +104,7 @@ import { PageVisible } from '../components/TabLayer';
 import { sidewaysDragLock } from '../motion/gestureLock';
 import { addToQueue, playNext } from '../playback/queueActions';
 import { usePlaybackProgress } from '../playback/usePlayback';
-import { formatTrackDuration } from '../utils/format';
+import { formatSongCount, formatTrackDuration } from '../utils/format';
 
 const NO_ANCHOR = { disabled: true };
 const ROW_ART = 52;
@@ -1082,7 +1082,7 @@ function LibraryTabBase({
   const albumArt = Math.floor((windowWidth - Number(paddingHorizontal) * 2 - 14) / 2);
   const renderGroup = useCallback<ListRenderItem<TrackGroup>>(
     ({ item, index }) => {
-      const count = `${item.tracks.length} ${item.tracks.length === 1 ? 'song' : 'songs'}`;
+      const count = formatSongCount(item.tracks.length);
       const entering = intro && index < INTRO_ROWS ? rowIntro(index, intro) : undefined;
       const open = () => {
         hapticSelection();
@@ -1183,13 +1183,13 @@ function LibraryTabBase({
     [filteredTracks, groups, view],
   );
   const plural = (count: number, one: string, many: string) =>
-    `${count.toLocaleString()} ${count === 1 ? one : many}`;
+    `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
   // The title's summary counts everything, so this line only shows while searching.
   const countLine = !searching
     ? null
     : view === 'songs'
-      ? `${filteredTracks.length.toLocaleString()} of ${plural(includedTracks.length, 'song', 'songs')}`
-      : `${groups.length.toLocaleString()} of ${plural(allGroups.length, view.slice(0, -1), view)}`;
+      ? `${filteredTracks.length.toLocaleString('en-US')} of ${plural(includedTracks.length, 'song', 'songs')}`
+      : `${groups.length.toLocaleString('en-US')} of ${plural(allGroups.length, view.slice(0, -1), view)}`;
 
   // The top, in order: the title and a one-line summary (they fold away),
   // the views with the sort beside them, then search with Shuffle beside it.
@@ -1532,7 +1532,7 @@ function LibraryTabBase({
             <Text style={styles.librarySelectButtonText}>Cancel</Text>
           </Pressable>
           <Text accessibilityLiveRegion="polite" style={styles.librarySelectCount}>
-            {selectedCount.toLocaleString()} selected
+            {selectedCount.toLocaleString('en-US')} selected
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -1631,7 +1631,7 @@ function LibraryTabBase({
                 <SheetRow
                   icon={<ControlIcon name="delete" size={18} tone="muted" />}
                   label="Delete from phone"
-                  detail={`${groupMenu.tracks.length} ${groupMenu.tracks.length === 1 ? 'song' : 'songs'}. Other files stay`}
+                  detail={`${formatSongCount(groupMenu.tracks.length)}. Other files stay`}
                   danger
                   onPress={() => {
                     const list = groupMenu.tracks;

@@ -27,7 +27,7 @@ import {
   searchLibrary,
   searchWords,
 } from '../src/library/search.ts';
-import { formatAudioDetails, formatBytes, formatPlayCount, formatSleepTimer } from '../src/utils/format.ts';
+import { formatAudioDetails, formatBytes, formatPlayCount, formatSleepTimer, formatSongCount } from '../src/utils/format.ts';
 import { accentForCover, tintTones } from '../src/theme/dynamicAccent.ts';
 import { savedSpot, withQueued } from '../src/playback/queueOrder.ts';
 import { minimalTitleSize } from '../src/player/minimalType.ts';
@@ -198,6 +198,7 @@ assert.equal(formatBytes(512), '1 KB');
 assert.equal(formatBytes(5 * 1024 * 1024 + 300_000), '5.3 MB');
 assert.equal(formatBytes(250 * 1024 * 1024), '250 MB');
 assert.equal(formatPlayCount(1), '1 play');
+assert.deepEqual([0, 1, 999, 1234].map(formatSongCount), ['0 songs', '1 song', '999 songs', '1,234 songs']);
 assert.equal(formatPlayCount(1200), '1,200 plays');
 
 // Dynamic accent: nearest Muse hue; grey or missing covers keep the chosen one.

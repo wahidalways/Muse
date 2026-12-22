@@ -150,6 +150,7 @@ import {
 } from './motion/motion';
 import { loadListeningHistory, saveListeningHistory } from './history/history';
 import { withListenedSeconds } from './history/stats';
+import { formatSongCount } from './utils/format';
 
 // The widget library needs Muse's own build; Expo Go never loads it.
 const WidgetSync: typeof WidgetSyncType | null =
@@ -1059,7 +1060,7 @@ export function MuseApp({
         setDeleteConfirm({
           picked,
           eyebrow: 'DELETE FROM PHONE',
-          title: list.length === 1 ? `Delete "${list[0].title}"?` : `Delete ${list.length} songs?`,
+          title: list.length === 1 ? `Delete "${list[0].title}"?` : `Delete ${formatSongCount(list.length)}?`,
           message:
             permanent === list.length
               ? 'These files cannot go to the trash, so they are deleted for good.'
@@ -1088,7 +1089,7 @@ export function MuseApp({
             ? 'Deleting songs needs Android 11 or newer.'
             : list.length === 1
               ? `Could not delete "${list[0].title}". It is still on your phone.`
-              : `Could not delete those ${list.length} songs. They are still on your phone.`,
+              : `Could not delete those ${formatSongCount(list.length)}. They are still on your phone.`,
         );
         return;
       }
@@ -1100,7 +1101,7 @@ export function MuseApp({
         perFolder.set(track.folderId, (perFolder.get(track.folderId) ?? 0) + 1);
       });
       if (list.length > 1) {
-        showToast(`Moved ${list.length} songs to the trash`, { icon: 'delete' });
+        showToast(`Moved ${formatSongCount(list.length)} to the trash`, { icon: 'delete' });
       }
       // Closing Android's confirm dialog can start a rescan, so this works
       // from the latest state and cache, not the lists from before the dialog.

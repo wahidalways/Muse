@@ -51,7 +51,7 @@ import { ACCENT_OPTIONS, accentOption, isPresetAccent, type Accent, type Appeara
 import { hexToOklch, oklch } from '../theme/accentEngine';
 import { useAppStyles } from '../theme/styles';
 import { hapticSelection } from '../utils/haptics';
-import { formatListeningTime } from '../utils/format';
+import { formatListeningTime, formatSongCount } from '../utils/format';
 import type { MusicFolder, MusicTrack } from '../types';
 import { FolderPicker } from '../components/FolderPicker';
 import { PaletteSheet, PaletteSwatch } from '../components/PaletteSheet';
@@ -272,7 +272,7 @@ export function Onboarding(props: Props) {
           ? "Couldn't find your music"
           : 'scanning'
         : foundOn === step
-          ? `Found ${trackCount.toLocaleString('en-US')} ${trackCount === 1 ? 'song' : 'songs'}`
+          ? `Found ${formatSongCount(trackCount)}`
           : null;
 
   if (step === 'welcome') {

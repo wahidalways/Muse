@@ -9,6 +9,7 @@ import { AlbumArtwork } from './AlbumArtwork';
 import { ControlIcon } from './icons';
 import { Sheet } from './Sheet';
 import { colors, useAppStyles } from '../theme/styles';
+import { formatSongCount } from '../utils/format';
 
 const NO_ANCHOR = { disabled: true };
 
@@ -120,7 +121,7 @@ export function AddSongsSheet({
         style={[styles.primaryButton, styles.sheetFooterButton]}
       >
         <Text style={styles.primaryButtonLabel}>
-          {picked.length > 0 ? `Add ${picked.length} ${picked.length === 1 ? 'song' : 'songs'}` : 'Add songs'}
+          {picked.length > 0 ? `Add ${formatSongCount(picked.length)}` : 'Add songs'}
         </Text>
       </Pressable>
     </Sheet>

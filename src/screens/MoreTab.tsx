@@ -84,7 +84,7 @@ import { ControlIcon, type ControlIconName } from '../components/icons';
 import { PageBar } from '../components/PageBar';
 import { starsLabel } from '../components/StarRating';
 import { UpNextList } from '../player/UpNextList';
-import { formatListeningTime, formatTimeAgo } from '../utils/format';
+import { formatListeningTime, formatSongCount, formatTimeAgo } from '../utils/format';
 import { hapticSelection } from '../utils/haptics';
 import { useBarScroll } from '../motion/barScroll';
 import { useAppStyles } from '../theme/styles';
@@ -220,7 +220,7 @@ const plural = (count: number, one: string) => `${count} ${count === 1 ? one : `
 const totalSeconds = (tracks: MusicTrack[]) => tracks.reduce((sum, track) => sum + track.duration, 0);
 /** "Genre · 12 songs · 48m", leaving out parts that are empty. */
 const songsMeta = (prefix: string | null, tracks: MusicTrack[]) =>
-  [prefix, tracks.length ? plural(tracks.length, 'song') : 'No songs yet', tracks.length ? formatListeningTime(totalSeconds(tracks)) : null]
+  [prefix, tracks.length ? formatSongCount(tracks.length) : 'No songs yet', tracks.length ? formatListeningTime(totalSeconds(tracks)) : null]
     .filter(Boolean)
     .join(' · ');
 
@@ -884,8 +884,8 @@ const PlaylistTile = memo(function PlaylistTile({
     sortBy === 'length'
       ? formatListeningTime(seconds)
       : sortBy === 'created'
-        ? `${plural(songs.length, 'song')} · ${formatShortDate(playlist.createdAt / 1000)}`
-        : plural(songs.length, 'song');
+        ? `${formatSongCount(songs.length)} · ${formatShortDate(playlist.createdAt / 1000)}`
+        : formatSongCount(songs.length);
   return (
     <Pressable
       accessibilityRole="button"
@@ -928,7 +928,7 @@ const SmartTile = memo(function SmartTile({ id, title, icon, tracks, onOpen }: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${empty ? 'nothing yet' : plural(tracks.length, 'song')}`}
+      accessibilityLabel={`${title}, ${empty ? 'nothing yet' : formatSongCount(tracks.length)}`}
       onPress={() =>
         onOpen({ kind: 'smart', id }, cover.current, (size) => <CoverCollage tracks={tracks} size={size} radius={HERO_RADIUS} emptyIcon={icon} />)
       }
@@ -941,7 +941,7 @@ const SmartTile = memo(function SmartTile({ id, title, icon, tracks, onOpen }: {
         {title}
       </Text>
       <Text numberOfLines={1} style={styles.collTileHint}>
-        {empty ? 'Nothing yet' : plural(tracks.length, 'song')}
+        {empty ? 'Nothing yet' : formatSongCount(tracks.length)}
       </Text>
     </Pressable>
   );
@@ -1038,7 +1038,7 @@ const GroupRow = memo(function GroupRow({ group, kind, onOpen }: { group: TrackG
   const styles = useAppStyles();
   const cover = useRef<ViewNode>(null);
   const albums = useMemo(() => new Set(group.tracks.map((track) => track.album ?? track.id)).size, [group.tracks]);
-  const label = `${plural(group.tracks.length, 'song')} · ${plural(albums, 'album')}`;
+  const label = `${formatSongCount(group.tracks.length)} · ${plural(albums, 'album')}`;
   return (
     <Pressable
       accessibilityRole="button"

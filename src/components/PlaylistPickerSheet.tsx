@@ -7,6 +7,7 @@ import { NamePrompt } from './NamePrompt';
 import { Sheet, SheetRow } from './Sheet';
 import { showToast } from './Toast';
 import { useAppStyles } from '../theme/styles';
+import { formatSongCount } from '../utils/format';
 
 /**
  * Adds several songs (a selection, an album) to a playlist, or to a new one.
@@ -29,7 +30,7 @@ export function PlaylistPickerSheet({ tracks, onClose }: { tracks: MusicTrack[] 
       <Sheet
         visible={!isNaming}
         eyebrow="ADD TO PLAYLIST"
-        title={tracks.length === 1 ? tracks[0].title : `${tracks.length} songs`}
+        title={tracks.length === 1 ? tracks[0].title : formatSongCount(tracks.length)}
         onClose={onClose}
       >
         <ScrollView style={styles.sheetList}>
@@ -43,7 +44,7 @@ export function PlaylistPickerSheet({ tracks, onClose }: { tracks: MusicTrack[] 
               key={playlist.id}
               icon={<ControlIcon name="playlist" size={18} tone="muted" />}
               label={playlist.name}
-              detail={`${playlist.trackIds.length} ${playlist.trackIds.length === 1 ? 'song' : 'songs'}`}
+              detail={formatSongCount(playlist.trackIds.length)}
               onPress={() => add(playlist.id, playlist.name)}
             />
           ))}

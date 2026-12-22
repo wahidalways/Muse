@@ -24,7 +24,7 @@ import {
   TimeChart,
 } from '../components/charts';
 import { GoalPicker } from '../components/GoalPicker';
-import { formatHour, formatListeningTime, percentChange } from '../utils/format';
+import { formatHour, formatListeningTime, formatSongCount, percentChange } from '../utils/format';
 import { useAppStyles } from '../theme/styles';
 import { EASE_OUT } from '../motion/motion';
 import { SectionHeading } from './HomeTab';
@@ -538,7 +538,7 @@ function StatsScreenBase({
               </View>
               <Meter ratio={coverage.played / coverage.total} />
               <Text style={styles.homeCardFootnote}>
-                You have played {coverage.played} of your {coverage.total} songs.
+                You have played {coverage.played.toLocaleString('en-US')} of your {formatSongCount(coverage.total)}.
               </Text>
             </View>
           )}

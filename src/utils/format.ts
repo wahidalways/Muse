@@ -85,6 +85,11 @@ export function formatPlayCount(count: number): string {
   return `${count.toLocaleString('en-US')} ${count === 1 ? 'play' : 'plays'}`;
 }
 
+/** A number of songs, as "1 song" or "1,234 songs". Rows ask for it while scrolling, so small numbers skip the slower formatter. */
+export function formatSongCount(count: number): string {
+  return `${count < 1000 ? count : count.toLocaleString('en-US')} ${count === 1 ? 'song' : 'songs'}`;
+}
+
 const FORMAT_NAMES: Record<string, string> = {
   'audio/mpeg': 'MP3',
   'audio/mp3': 'MP3',
