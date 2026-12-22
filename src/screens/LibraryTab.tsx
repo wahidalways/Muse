@@ -355,8 +355,8 @@ const seeThrough = (color: unknown, alpha: string) =>
  * change only re-renders the rows whose `isCurrent` or `isPlaying` changed.
  * The second line starts with a heart for favourites, then artist and album
  * (cut when long), then the length or the sort value (never cut). The playing
- * song has an accent name, a soft accent pill in its length's place (moving bars,
- * or a pause sign, and the time left); the mini player shows how far along it is.
+ * song sits on a soft grey card with moving bars (or a pause sign) on its cover and
+ * the time left in its length's place; the mini player shows how far along it is.
  * Tap plays; the ⋯ button opens the song menu. With `swipeable`, a drag
  * right is Play next and left is Add to queue. While `selected` is set the
  * row is in a selection: tap toggles it, and a check replaces the ⋯.
@@ -375,19 +375,11 @@ const HALF_VISIBLE = { itemVisiblePercentThreshold: 50, minimumViewTime: 0 };
 
 /** The playing row's time left. Its own component: it re-renders every second, the row does not. */
 function PlayingTimeLeft({ duration }: { duration: number }) {
-  const styles = useAppStyles();
   // Hidden pages stop the clock (it catches up when shown). Read here, so only the playing row follows page changes.
   const live = useContext(PageVisible);
   const { currentTime, duration: known } = usePlaybackProgress(live);
   const length = known > 0 ? known : duration;
-  if (length <= 0) {
-    return null;
-  }
-  return (
-    <Text numberOfLines={1} style={styles.libraryPillTime}>
-      {`−${formatTrackDuration(Math.max(0, length - Math.min(currentTime, length)))}`}
-    </Text>
-  );
+  return setApart(`−${formatTrackDuration(Math.max(0, length - Math.min(currentTime, length)))}`);
 }
 
 export const LibraryTrackRow = memo(function LibraryTrackRow({
@@ -401,7 +393,6 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   isFavorite = false,
   swipeable = false,
   selected,
-  glow = false,
   besideLetters = false,
   onPlayTrack,
   onLongPress,
@@ -409,8 +400,6 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
 }: {
   track: MusicTrack;
   isCurrent: boolean;
-  /** A short accent glow that points the row out (Library landing on the playing song). */
-  glow?: boolean;
   isPlaying: boolean;
   /** A small accent heart at the start of the second line. */
   isFavorite?: boolean;
@@ -483,25 +472,19 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
           // A child, not the row's own background, so a swipeable row stays opaque over its swipe strip.
           <View
             pointerEvents="none"
-            style={[StyleSheet.absoluteFill, styles.libraryRowGlow, { backgroundColor: seeThrough(accent, '14') }]}
-          />
-        )}
-        {glow && (
-          <Animated.View
-            pointerEvents="none"
-            entering={FadeIn.duration(220)}
-            exiting={FadeOut.duration(900)}
-            style={[StyleSheet.absoluteFill, styles.libraryRowGlow, { backgroundColor: `${String(styles.libraryTrackTitleCurrent.color)}40` }]}
+            style={[StyleSheet.absoluteFill, styles.libraryPlayingCard, { backgroundColor: seeThrough(styles.libraryTrackTitle.color, '12') }]}
           />
         )}
         <View style={styles.libraryArtWrap}>
           <AlbumArtwork track={track} size={ROW_ART} />
+          {isCurrent && (
+            <View style={styles.libraryArtOverlay}>
+              {isPlaying ? <EqualizerBars playing size={16} color="#FFFFFF" /> : <Ionicons name="pause" size={20} color="#FFFFFF" />}
+            </View>
+          )}
         </View>
         <View style={styles.libraryTrackCopy}>
-          <Text
-            style={[styles.libraryTrackTitle, isCurrent && styles.libraryTrackTitleCurrent]}
-            numberOfLines={1}
-          >
+          <Text style={styles.libraryTrackTitle} numberOfLines={1}>
             {withFaintSeparators(track.title, ' | ', highlight, styles.libraryMatch, { color: faint })}
           </Text>
           <View style={styles.libraryTrackDetails}>
@@ -517,24 +500,18 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
             >
               {withFaintSeparators(subtitle, ' · ', highlight, styles.libraryMatch, { color: faint })}
             </Text>
-            {isCurrent ? (
-              // In the length's place: moving bars (a pause sign when paused) and the time left, or the sort value.
-              <View style={[styles.libraryPlayingPill, { backgroundColor: seeThrough(accent, '26') }]}>
-                {isPlaying ? <EqualizerBars playing size={9} /> : <Ionicons name="pause" size={10} color={accent} />}
+            {(valueLabel !== null || track.duration > 0) && (
+              <Text numberOfLines={1} style={[styles.libraryTrackDuration, valueLabel !== null && styles.libraryTrackSortValue]}>
+                {/* A non-breaking space first: browsers drop a plain one at the start of a line. */}
+                <Text style={{ color: faint }}>{'\u00A0· '}</Text>
                 {valueLabel !== null ? (
-                  <Text numberOfLines={1} style={styles.libraryPillTime}>{valueLabel}</Text>
-                ) : (
+                  setApart(valueLabel)
+                ) : isCurrent ? (
                   <PlayingTimeLeft duration={track.duration} />
+                ) : (
+                  formatTrackDuration(track.duration)
                 )}
-              </View>
-            ) : (
-              (valueLabel !== null || track.duration > 0) && (
-                <Text numberOfLines={1} style={[styles.libraryTrackDuration, valueLabel !== null && styles.libraryTrackSortValue]}>
-                  {/* A non-breaking space first: browsers drop a plain one at the start of a line. */}
-                  <Text style={{ color: faint }}>{'\u00A0· '}</Text>
-                  {valueLabel === null ? formatTrackDuration(track.duration) : setApart(valueLabel)}
-                </Text>
-              )
+              </Text>
             )}
           </View>
         </View>
@@ -988,7 +965,6 @@ function LibraryTabBase({
     () => (currentTrackId ? filteredTracks.findIndex((track) => track.id === currentTrackId) : -1),
     [currentTrackId, filteredTracks],
   );
-  const [glowId, setGlowId] = useState<string | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const goToCurrent = useCallback(
@@ -997,10 +973,8 @@ function LibraryTabBase({
         return;
       }
       void listRefs.current.songs?.scrollToIndex({ index: currentIndex, animated, viewPosition: 0.5 });
-      setGlowId(filteredTracks[currentIndex].id);
-      timers.current.push(setTimeout(() => setGlowId(null), 920));
     },
-    [currentIndex, filteredTracks, view],
+    [currentIndex, view],
   );
   const hasLanded = useRef(false);
   useEffect(() => {
@@ -1093,7 +1067,6 @@ function LibraryTabBase({
                 note={hidden ? `${hidden.label}: ${hidden.value}` : undefined}
                 swipeable
                 selected={selection ? selection.has(item.id) : undefined}
-                glow={item.id === glowId}
                 besideLetters={besideLetters}
                 onPlayTrack={selection ? toggleSelected : playFromShown}
                 onLongPress={selection ? toggleSelected : startSelection}
@@ -1104,7 +1077,7 @@ function LibraryTabBase({
         </Animated.View>
       );
     },
-    [besideLetters, currentTrackId, favoriteIds, glowId, intro, isPlaying, onOpenTrackMenu, playFromShown, rowBox, rowPad, searching, selection, startSelection, toggleSelected, words],
+    [besideLetters, currentTrackId, favoriteIds, intro, isPlaying, onOpenTrackMenu, playFromShown, rowBox, rowPad, searching, selection, startSelection, toggleSelected, words],
   );
   const albumArt = Math.floor((windowWidth - Number(paddingHorizontal) * 2 - 14) / 2);
   const renderGroup = useCallback<ListRenderItem<TrackGroup>>(
@@ -1201,8 +1174,8 @@ function LibraryTabBase({
   );
   // Song rows depend on the playing song and selection; album/artist rows don't, so a song change leaves them alone.
   const rowState = useMemo(
-    () => ({ currentTrackId, isPlaying, favoriteIds, intro, selection, glowId }),
-    [currentTrackId, favoriteIds, glowId, intro, isPlaying, selection],
+    () => ({ currentTrackId, isPlaying, favoriteIds, intro, selection }),
+    [currentTrackId, favoriteIds, intro, isPlaying, selection],
   );
   /** What Shuffle plays: the songs shown, or the songs of the albums or artists shown. */
   const shuffleList = useMemo(

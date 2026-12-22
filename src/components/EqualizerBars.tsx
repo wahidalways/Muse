@@ -11,7 +11,7 @@ const BAR_SPEEDS = [420, 560, 360];
 const REST = 0.3;
 
 /** Three small bars that bounce while music plays and rest when paused or out of sight. */
-export function EqualizerBars({ playing, size = 12 }: { playing: boolean; size?: number }) {
+export function EqualizerBars({ playing, size = 12, color }: { playing: boolean; size?: number; /** The accent unless set. */ color?: string }) {
   const visible = useContext(PageVisible);
   const reduceMotion = useReducedMotion();
   const moving = playing && visible;
@@ -31,7 +31,7 @@ export function EqualizerBars({ playing, size = 12 }: { playing: boolean; size?:
     <RepaintBox accessible={false}>
       <View collapsable={false} style={[barStyles.row, { height: size }]}>
         {BAR_SPEEDS.map((speed, index) => (
-          <Bar key={index} step={step} motion={motion} speed={speed} height={size} />
+          <Bar key={index} step={step} motion={motion} speed={speed} height={size} color={color} />
         ))}
       </View>
     </RepaintBox>
@@ -47,13 +47,13 @@ function bounceAt(time: number, speed: number) {
   return 0.25 + 0.75 * eased;
 }
 
-function Bar({ step, motion, speed, height }: { step: SharedValue<number>; motion: SharedValue<number>; speed: number; height: number }) {
+function Bar({ step, motion, speed, height, color }: { step: SharedValue<number>; motion: SharedValue<number>; speed: number; height: number; color?: string }) {
   const styles = useAppStyles();
   const style = useAnimatedStyle(() => ({
     transform: [{ scaleY: REST + (bounceAt(step.get() * PLAY_STEP_MS, speed) - REST) * motion.get() }],
   }));
 
-  return <Animated.View style={[styles.chartFill, barStyles.bar, { height }, style]} />;
+  return <Animated.View style={[styles.chartFill, barStyles.bar, { height }, color !== undefined && { backgroundColor: color }, style]} />;
 }
 
 const barStyles = StyleSheet.create({

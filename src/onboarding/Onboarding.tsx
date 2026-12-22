@@ -134,6 +134,8 @@ type Props = {
   onRescan: () => void;
   /** What the scan found; null until it is done. */
   library: { folders: MusicFolder[]; tracks: MusicTrack[] } | null;
+  /** The songs Muse will show, counted as Home counts them: skipped audio, hidden file types and folders turned off are left out. */
+  trackCount: number;
   blockedFolderIds: string[];
   onToggleFolder: (folderId: string) => void;
   onIncludeAllFolders: () => void;
@@ -144,7 +146,7 @@ type Props = {
 };
 
 export function Onboarding(props: Props) {
-  const { mode, library, onRequestAccess, onFinish } = props;
+  const { mode, library, trackCount, onRequestAccess, onFinish } = props;
   const tokens = useTokens();
   const insets = useSafeAreaInsets();
   const flow = mode === 'replay' ? REPLAY_FLOW : FIRST_FLOW;
@@ -173,12 +175,6 @@ export function Onboarding(props: Props) {
     scroller.current?.scrollTo({ y: y + view * 0.6, animated: true });
   }, []);
 
-  // New installs start Joined; people who set Muse up before keep Floating.
-  useEffect(() => {
-    if (mode === 'first') {
-      setPreference('miniDock', 'joined');
-    }
-  }, [mode]);
   // Noted while rendering, the way React suggests for state that follows a prop.
   if (library && foundOn === null) {
     setFoundOn(step);
@@ -272,7 +268,7 @@ export function Onboarding(props: Props) {
       : !library
         ? 'scanning'
         : foundOn === step
-          ? `Found ${library.tracks.length.toLocaleString('en-US')} songs`
+          ? `Found ${trackCount.toLocaleString('en-US')} ${trackCount === 1 ? 'song' : 'songs'}`
           : null;
 
   if (step === 'welcome') {
@@ -280,7 +276,10 @@ export function Onboarding(props: Props) {
       <Welcome
         accent={props.accent}
         onSelectAppearance={props.onSelectAppearance}
-        onSetUp={() => go('access')}
+        onSetUp={() => {
+          setQuick(false);
+          go('access');
+        }}
         onQuickStart={() => {
           setQuick(true);
           go('access');

@@ -3504,13 +3504,12 @@ const styleDefinitions = {
     paddingVertical: 8,
     borderRadius: 14,
   },
-  /** The playing row widens into a faint card (tint set inline); padding keeps its contents in line with the other rows. */
+  /** The playing row widens into a faint grey card (set inline); padding keeps its contents in line with the other rows. */
   libraryTrackRowPlaying: {
     marginHorizontal: -10,
     paddingHorizontal: 10,
   },
-  /** The glow's (and the playing tint's) shape; its accent color is set inline. */
-  libraryRowGlow: {
+  libraryPlayingCard: {
     borderRadius: 14,
   },
   /** The "Playing song" chip floats above the dock, centered. */
@@ -3553,7 +3552,7 @@ const styleDefinitions = {
     color: '#B3B7A9',
     fontSize: 13,
   },
-  /** A song row's second line: heart, artist and album (they shrink), then the length or the playing pill. */
+  /** A song row's second line: heart, artist and album (they shrink), then the length. */
   libraryTrackDetails: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3564,25 +3563,6 @@ const styleDefinitions = {
   },
   libraryTrackDetailText: {
     flexShrink: 1,
-  },
-  /** The playing song's pill: moving bars (a pause sign when paused) and the time left. Its tint is set inline. */
-  libraryPlayingPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    // Grows with larger text, but no taller than the words beside it, so the title keeps its place when a song starts.
-    minHeight: 20,
-    marginVertical: -1,
-    marginLeft: 6,
-    paddingLeft: 7,
-    paddingRight: 8,
-    borderRadius: 999,
-  },
-  libraryPillTime: {
-    color: colors.lime,
-    fontSize: 12,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
   },
   libraryTrackDuration: {
     // Never cut: a long artist or album gives way instead.

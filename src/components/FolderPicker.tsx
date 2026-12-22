@@ -185,7 +185,7 @@ export function FolderPicker({
       <SkipAudioFrom tracks={tracks} />
       <View style={local.summary}>
         <Text style={[local.summaryText, { color: tokens.muted }]}>
-          <Text style={{ color: tokens.text }}>{songs.toLocaleString('en-US')} songs</Text> · {kept.length} of {listed.length} folders on
+          <Text style={{ color: tokens.text }}>{songs.toLocaleString('en-US')} {songs === 1 ? 'song' : 'songs'}</Text> · {kept.length} of {listed.length} folders on
         </Text>
         {blockedFolderIds.length > 0 && (
           <Pressable accessibilityRole="button" onPress={onIncludeAllFolders} style={local.linkButton}>
