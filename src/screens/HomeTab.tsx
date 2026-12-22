@@ -101,6 +101,7 @@ function HistoryPausedNote() {
 
 export const HomeTab = memo(function HomeTab({
   trackCount,
+  folderCount,
   tracks,
   folders,
   blockedFolderIds,
@@ -129,6 +130,8 @@ export const HomeTab = memo(function HomeTab({
   isLoading,
 }: {
   trackCount: number;
+  /** Folders with songs to show. */
+  folderCount: number;
   /** Playable songs in included folders. */
   tracks: MusicTrack[];
   folders: MusicFolder[];
@@ -371,7 +374,7 @@ export const HomeTab = memo(function HomeTab({
                 <Animated.View layout={FOOTER_LAYOUT}>
                   <Colophon
                     trackCount={trackCount}
-                    folderCount={folders.length - hiddenFolderCount}
+                    folderCount={folderCount}
                     hiddenFolderCount={hiddenFolderCount}
                     isLoading={isLoading}
                     onRefresh={onRefresh}

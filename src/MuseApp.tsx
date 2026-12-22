@@ -514,9 +514,10 @@ export function MuseApp({
       (track) => track.uri !== null && !blocked.has(track.folderId),
     );
   }, [blockedFolderIds, tracks]);
+  // The folders with songs to show: Search lists them, Home and Library count them.
   // Stable between keystrokes, so Search does not regroup the whole library.
   // Song counts from the songs shown (hidden file types and short clips left out); empty folders drop out.
-  const searchFolders = useMemo(() => {
+  const shownFolders = useMemo(() => {
     const counts = new Map<string, number>();
     for (const track of tracks) {
       counts.set(track.folderId, (counts.get(track.folderId) ?? 0) + 1);
@@ -1931,6 +1932,7 @@ export function MuseApp({
                     <Animated.View entering={statsDirection === 'back' ? POP_IN : undefined} style={styles.mainScroll}>
                       <HomeTab
                         trackCount={trackCount}
+                        folderCount={shownFolders.length}
                         tracks={playableTracks}
                         folders={folders}
                         blockedFolderIds={blockedFolderIds}
@@ -1968,6 +1970,7 @@ export function MuseApp({
               <LibraryTab
                 onSearchEverywhere={searchEverywhere}
                 folders={folders}
+                folderCount={shownFolders.length}
                 tracks={tracks}
                 blockedFolderIds={blockedFolderIds}
                 currentTrackId={currentTrack?.id ?? null}
@@ -2065,7 +2068,7 @@ export function MuseApp({
                 <SearchScreen
                   query={searchQuery}
                   tracks={playableTracks}
-                  folders={searchFolders}
+                  folders={shownFolders}
                   history={visibleHistory}
                   currentTrackId={currentTrack?.id ?? null}
                   isPlaying={isPlaying}

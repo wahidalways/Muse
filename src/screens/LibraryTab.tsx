@@ -569,6 +569,7 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
 
 function LibraryTabBase({
   folders,
+  folderCount,
   tracks,
   blockedFolderIds,
   currentTrackId,
@@ -589,6 +590,8 @@ function LibraryTabBase({
   contentContainerStyle,
 }: {
   folders: MusicFolder[];
+  /** Folders with songs to show, as the Folders view lists them. */
+  folderCount: number;
   tracks: MusicTrack[];
   blockedFolderIds: string[];
   currentTrackId: string | null;
@@ -1224,7 +1227,7 @@ function LibraryTabBase({
         <Text style={styles.libraryDescription}>
           {[
             plural(includedTracks.length, 'song', 'songs'),
-            plural(includedFolders.length, 'folder', 'folders'),
+            plural(folderCount, 'folder', 'folders'),
           ].join(' · ')}
         </Text>
       </Animated.View>
