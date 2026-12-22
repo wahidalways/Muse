@@ -19,6 +19,7 @@ import { StarRating } from './StarRating';
 import { useAppStyles } from '../theme/styles';
 import { getPlaybackController } from '../playback/PlaybackController';
 import { addToQueue, playNext } from '../playback/queueActions';
+import { formatSongCount } from '../utils/format';
 
 /**
  * Everything you can do to one song: rate it, love it, add it to or remove
@@ -131,7 +132,7 @@ function SongMenuBody({
               key={playlist.id}
               icon={<ControlIcon name={added ? 'check' : 'playlist'} size={18} tone={added ? 'accent' : 'muted'} />}
               label={playlist.name}
-              detail={added ? 'Added' : `${playlist.trackIds.length} songs`}
+              detail={added ? 'Added' : formatSongCount(playlist.trackIds.length)}
               onPress={() =>
                 added ? removeFromPlaylist(playlist.id, track.id) : addToPlaylist(playlist.id, [track.id])
               }

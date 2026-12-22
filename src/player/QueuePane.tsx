@@ -21,7 +21,7 @@ import { QueueDragGhost, QueueRow, ROW_NUMBER, useQueueDrag, type QueueScroller 
 import { PANE_ROW_HEIGHT } from './playerFrame';
 import { usePaneLook } from './skins/PaneLook';
 import { withAlpha } from './skins/lens/look';
-import { formatTrackDuration } from '../utils/format';
+import { formatSongCount, formatTrackDuration } from '../utils/format';
 
 /** Songs played before, shown above the current one once opened. */
 const HISTORY_SHOWN = 30;
@@ -162,7 +162,7 @@ export const QueuePane = memo(function QueuePane({
     setSheet(null);
     const songs = [current, ...upcoming].filter((track): track is MusicTrack => Boolean(track));
     addToPlaylist(createPlaylist(name), songs.map((track) => track.id));
-    showToast('Saved as playlist', { detail: `${name} · ${songs.length} ${songs.length === 1 ? 'song' : 'songs'}`, icon: 'playlist' });
+    showToast('Saved as playlist', { detail: `${name} · ${formatSongCount(songs.length)}`, icon: 'playlist' });
   };
 
   const renderItem = useCallback<ListRenderItem<Item>>(
@@ -326,7 +326,7 @@ export const QueuePane = memo(function QueuePane({
       <Sheet
         visible={sheet === 'menu'}
         eyebrow="UP NEXT"
-        title={`${upcoming.length} ${upcoming.length === 1 ? 'song' : 'songs'}`}
+        title={formatSongCount(upcoming.length)}
         onClose={() => setSheet(null)}
       >
         <View style={styles.sheetBody}>

@@ -50,7 +50,8 @@ function bounceAt(time: number, speed: number) {
 function Bar({ step, motion, speed, height, color }: { step: SharedValue<number>; motion: SharedValue<number>; speed: number; height: number; color?: string }) {
   const styles = useAppStyles();
   const style = useAnimatedStyle(() => ({
-    transform: [{ scaleY: REST + (bounceAt(step.get() * PLAY_STEP_MS, speed) - REST) * motion.get() }],
+    // The clock stands at 0 with Android's animations off: a moment later in the bounce, the bars stand at three heights.
+    transform: [{ scaleY: REST + (bounceAt(step.get() * PLAY_STEP_MS || 250, speed) - REST) * motion.get() }],
   }));
 
   return <Animated.View style={[styles.chartFill, barStyles.bar, { height }, color !== undefined && { backgroundColor: color }, style]} />;

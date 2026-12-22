@@ -47,6 +47,7 @@ import { RollingLine } from '../components/RollingText';
 import { greetingParts } from '../utils/greeting';
 import { useProfile } from '../settings/profile';
 import { RevealContext, RevealView, RiseIn, useLite } from './pulse/reveal';
+import { formatSongCount } from '../utils/format';
 
 /**
  * Home: your listening at a glance, as a board of widgets you can show,
@@ -594,7 +595,7 @@ function Colophon({
         </Pressable>
         <View style={styles.lnColophonLine}>
           <Text style={[styles.lnMeta, { textAlign: 'center' }]}>
-            {trackCount} {trackCount === 1 ? 'song' : 'songs'} · {folderCount} {folderCount === 1 ? 'folder' : 'folders'}
+            {formatSongCount(trackCount)} · {folderCount} {folderCount === 1 ? 'folder' : 'folders'}
             {hiddenFolderCount > 0 ? ` · ${hiddenFolderCount} hidden` : ''} ·
           </Text>
           {/* Its own button, so it is big enough to tap and screen readers can reach it. */}

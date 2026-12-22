@@ -12,6 +12,7 @@ import { getPreferences, setPreference, usePreferences } from '../settings/prefe
 import { accentOption, type Accent } from '../theme/theme';
 import { hapticSelection } from '../utils/haptics';
 import type { MusicFolder, MusicTrack } from '../types';
+import { formatSongCount } from '../utils/format';
 
 /** Chips shown before "+N more": the most common types; a folder with one more than this shows them all. */
 const FIRST_TYPES = 4;
@@ -185,7 +186,7 @@ export function FolderPicker({
       <SkipAudioFrom tracks={tracks} />
       <View style={local.summary}>
         <Text style={[local.summaryText, { color: tokens.muted }]}>
-          <Text style={{ color: tokens.text }}>{songs.toLocaleString('en-US')} {songs === 1 ? 'song' : 'songs'}</Text> · {kept.length} of {listed.length} folders on
+          <Text style={{ color: tokens.text }}>{formatSongCount(songs)}</Text> · {kept.length} of {listed.length} folders on
         </Text>
         {blockedFolderIds.length > 0 && (
           <Pressable accessibilityRole="button" onPress={onIncludeAllFolders} style={local.linkButton}>
@@ -196,7 +197,7 @@ export function FolderPicker({
       <SettingsSection>
         {listed.map((folder) => {
           const shown = shownCount(folder);
-          const count = `${shown.toLocaleString('en-US')} ${shown === 1 ? 'song' : 'songs'}`;
+          const count = formatSongCount(shown);
           const place = places.get(folder.id);
           const isOn = !blockedFolderIds.includes(folder.id);
           const types = formats.get(folder.id) ?? [];

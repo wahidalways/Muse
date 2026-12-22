@@ -104,7 +104,7 @@ import { PageVisible } from '../components/TabLayer';
 import { sidewaysDragLock } from '../motion/gestureLock';
 import { addToQueue, playNext } from '../playback/queueActions';
 import { usePlaybackProgress } from '../playback/usePlayback';
-import { formatTrackDuration } from '../utils/format';
+import { formatSongCount, formatTrackDuration } from '../utils/format';
 
 const NO_ANCHOR = { disabled: true };
 const ROW_ART = 52;
@@ -374,12 +374,13 @@ const SCROLL_SETTLE_MS = 180;
 const HALF_VISIBLE = { itemVisiblePercentThreshold: 50, minimumViewTime: 0 };
 
 /** The playing row's time left. Its own component: it re-renders every second, the row does not. */
-function PlayingTimeLeft({ duration }: { duration: number }) {
+function PlayingTimeLeft({ duration, dot }: { duration: number; dot: ReactNode }) {
   // Hidden pages stop the clock (it catches up when shown). Read here, so only the playing row follows page changes.
   const live = useContext(PageVisible);
   const { currentTime, duration: known } = usePlaybackProgress(live);
   const length = known > 0 ? known : duration;
-  return setApart(`−${formatTrackDuration(Math.max(0, length - Math.min(currentTime, length)))}`);
+  // Some files (voice notes) have no length until the player opens them.
+  return length > 0 ? <>{dot}{setApart(`−${formatTrackDuration(Math.max(0, length - Math.min(currentTime, length)))}`)}</> : null;
 }
 
 export const LibraryTrackRow = memo(function LibraryTrackRow({
@@ -430,6 +431,8 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   const canQueue = swipeable && !selecting && Boolean(track.uri);
   const accent = String(styles.libraryTrackTitleCurrent.color);
   const faint = seeThrough(styles.libraryTrackSubtitle.color, '80');
+  // A non-breaking space first: browsers drop a plain one at the start of a line.
+  const dot = <Text style={{ color: faint }}>{'\u00A0· '}</Text>;
   // The row is read as one, so its label says the second line too; stars are said in words.
   const value = valueLabel ?? (track.duration > 0 ? formatTrackDuration(track.duration) : '');
   const spoken = [track.title, subtitle, isFavorite && 'Favorite', /^★+$/.test(value) ? `${value.length} of 5 stars` : value]
@@ -468,7 +471,8 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
           pressed && styles.sortSheetOptionPressed,
         ]}
       >
-        {isCurrent && (
+        {/* Not while picking songs: a card means picked there. */}
+        {isCurrent && !selecting && (
           // A child, not the row's own background, so a swipeable row stays opaque over its swipe strip.
           <View
             pointerEvents="none"
@@ -500,16 +504,12 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
             >
               {withFaintSeparators(subtitle, ' · ', highlight, styles.libraryMatch, { color: faint })}
             </Text>
-            {(valueLabel !== null || track.duration > 0) && (
+            {(valueLabel !== null || isCurrent || track.duration > 0) && (
               <Text numberOfLines={1} style={[styles.libraryTrackDuration, valueLabel !== null && styles.libraryTrackSortValue]}>
-                {/* A non-breaking space first: browsers drop a plain one at the start of a line. */}
-                <Text style={{ color: faint }}>{'\u00A0· '}</Text>
-                {valueLabel !== null ? (
-                  setApart(valueLabel)
-                ) : isCurrent ? (
-                  <PlayingTimeLeft duration={track.duration} />
+                {valueLabel === null && isCurrent ? (
+                  <PlayingTimeLeft duration={track.duration} dot={dot} />
                 ) : (
-                  formatTrackDuration(track.duration)
+                  <>{dot}{valueLabel !== null ? setApart(valueLabel) : formatTrackDuration(track.duration)}</>
                 )}
               </Text>
             )}
@@ -1082,7 +1082,7 @@ function LibraryTabBase({
   const albumArt = Math.floor((windowWidth - Number(paddingHorizontal) * 2 - 14) / 2);
   const renderGroup = useCallback<ListRenderItem<TrackGroup>>(
     ({ item, index }) => {
-      const count = `${item.tracks.length} ${item.tracks.length === 1 ? 'song' : 'songs'}`;
+      const count = formatSongCount(item.tracks.length);
       const entering = intro && index < INTRO_ROWS ? rowIntro(index, intro) : undefined;
       const open = () => {
         hapticSelection();
@@ -1183,13 +1183,13 @@ function LibraryTabBase({
     [filteredTracks, groups, view],
   );
   const plural = (count: number, one: string, many: string) =>
-    `${count.toLocaleString()} ${count === 1 ? one : many}`;
+    `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
   // The title's summary counts everything, so this line only shows while searching.
   const countLine = !searching
     ? null
     : view === 'songs'
-      ? `${filteredTracks.length.toLocaleString()} of ${plural(includedTracks.length, 'song', 'songs')}`
-      : `${groups.length.toLocaleString()} of ${plural(allGroups.length, view.slice(0, -1), view)}`;
+      ? `${filteredTracks.length.toLocaleString('en-US')} of ${plural(includedTracks.length, 'song', 'songs')}`
+      : `${groups.length.toLocaleString('en-US')} of ${plural(allGroups.length, view.slice(0, -1), view)}`;
 
   // The top, in order: the title and a one-line summary (they fold away),
   // the views with the sort beside them, then search with Shuffle beside it.
@@ -1532,7 +1532,7 @@ function LibraryTabBase({
             <Text style={styles.librarySelectButtonText}>Cancel</Text>
           </Pressable>
           <Text accessibilityLiveRegion="polite" style={styles.librarySelectCount}>
-            {selectedCount.toLocaleString()} selected
+            {selectedCount.toLocaleString('en-US')} selected
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -1631,7 +1631,7 @@ function LibraryTabBase({
                 <SheetRow
                   icon={<ControlIcon name="delete" size={18} tone="muted" />}
                   label="Delete from phone"
-                  detail={`${groupMenu.tracks.length} ${groupMenu.tracks.length === 1 ? 'song' : 'songs'}. Other files stay`}
+                  detail={`${formatSongCount(groupMenu.tracks.length)}. Other files stay`}
                   danger
                   onPress={() => {
                     const list = groupMenu.tracks;

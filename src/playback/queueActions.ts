@@ -2,6 +2,7 @@ import type { MusicTrack } from '../types';
 import { getPlaybackController } from './PlaybackController';
 import { showToast } from '../components/Toast';
 import { hapticSuccess } from '../utils/haptics';
+import { formatSongCount } from '../utils/format';
 
 /**
  * Play next and Add to queue, with the confirmation every entry point shows
@@ -16,7 +17,7 @@ function queue(tracks: MusicTrack[], position: 'next' | 'end') {
     return;
   }
   hapticSuccess();
-  const detail = tracks.length === 1 ? tracks[0].title : `${count} songs`;
+  const detail = tracks.length === 1 ? tracks[0].title : formatSongCount(count);
   if (wasIdle) {
     showToast('Playing', { detail, icon: 'play' });
   } else if (position === 'next') {

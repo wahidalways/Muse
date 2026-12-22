@@ -32,7 +32,7 @@ import {
   SettingsSwitchRow,
   TILE,
 } from '../components/SettingsList';
-import { formatBytes } from '../utils/format';
+import { formatBytes, formatSongCount } from '../utils/format';
 import { useAppStyles } from '../theme/styles';
 import { GLASS_CHOICES, setGlassChoice, useGlassChoice } from '../theme/glassStyle';
 import {
@@ -1139,7 +1139,7 @@ function LibraryPage({ accent, deviceTracks, isLoading, onManageFolders, onRefre
         <Find id="rescan">
           <SettingsRow
             title={isLoading ? 'Scanning…' : 'Rescan now'}
-            subtitle={isLoading ? 'Looking through your folders' : `${trackCount} ${trackCount === 1 ? 'song' : 'songs'}`}
+            subtitle={isLoading ? 'Looking through your folders' : formatSongCount(trackCount)}
             chevron={false}
             busy={isLoading}
             onPress={onRefresh}
