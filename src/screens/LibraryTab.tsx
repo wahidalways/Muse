@@ -103,7 +103,7 @@ import { holdBar, setDockHidden, useBarScroll } from '../motion/barScroll';
 import { PageVisible } from '../components/TabLayer';
 import { sidewaysDragLock } from '../motion/gestureLock';
 import { addToQueue, playNext } from '../playback/queueActions';
-import { usePlaybackProgress } from '../playback/usePlayback';
+import { usePlaybackProgress, usePlaybackValue } from '../playback/usePlayback';
 import { formatSongCount, formatTrackDuration } from '../utils/format';
 
 const NO_ANCHOR = { disabled: true };
@@ -977,8 +977,11 @@ function LibraryTabBase({
     [currentIndex, view],
   );
   const hasLanded = useRef(false);
+  // Opened straight into Library, the list is up before the saved song is back: wait for it.
+  const isRestored = usePlaybackValue((snapshot) => snapshot.restored);
+  const isSongKnown = currentTrackId !== null || isRestored;
   useEffect(() => {
-    if (hasLanded.current || !pageVisible) {
+    if (hasLanded.current || !pageVisible || !isSongKnown) {
       return;
     }
     // Once per launch: later visits keep wherever you scrolled.
@@ -992,7 +995,7 @@ function LibraryTabBase({
         }, 120),
       );
     }
-  }, [currentIndex, goToCurrent, pageVisible, searching, view]);
+  }, [currentIndex, goToCurrent, isSongKnown, pageVisible, searching, view]);
 
   /** Which way the playing song is when it is off screen; null when it shows (or there is none). */
   const [offScreen, setOffScreen] = useState<'up' | 'down' | null>(null);
