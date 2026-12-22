@@ -1562,8 +1562,9 @@ function AboutPage({ accent }: Props) {
   const prompt = useUpdatePrompt();
   // When this page opened: a pause is judged against it (render stays pure).
   const [openedAt] = useState(() => Date.now());
-  // Before a check in this visit, the daily check's answer stands in.
-  const status = update === 'checking' ? null : update === null ? (prompt.waitingVersion ? 'available' : null) : update.status;
+  // Before a check in this visit, the daily check's answer stands in, unless that version is the one now installed.
+  const isWaiting = prompt.waitingVersion !== null && isNewer(prompt.waitingVersion, APP_VERSION);
+  const status = update === 'checking' ? null : update === null ? (isWaiting ? 'available' : null) : update.status;
   const lastChecked = Math.max(updateChecked ?? 0, prompt.lastCheck) || null;
   const paused = isSnoozed(prompt, openedAt) ? prompt.snoozeUntil : null;
   const checkedLine = update === 'checking' ? 'Checking GitHub…' : lastChecked ? `Checked ${checkedAgo(lastChecked)}` : 'Not checked yet';

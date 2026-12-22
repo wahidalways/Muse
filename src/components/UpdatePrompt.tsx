@@ -605,15 +605,19 @@ export function UpdatePrompt({ enabled }: { enabled: boolean }) {
           // Closed first, or GitHub out of reach: What's new waits for the next open, not lost.
           return;
         }
-        changeUpdatePrompt({ seenVersion: APP_VERSION, waitingVersion: null });
-        if (info.notes || info.cards) {
-          setWhatsNew(installedRelease(info));
+        if (info.url) {
+          changeUpdatePrompt({ seenVersion: APP_VERSION });
+          if (info.notes || info.cards) {
+            setWhatsNew(installedRelease(info));
+          }
+          return;
         }
-        return;
+        // Installed before its release is out: What's new waits for an open after that. The daily check still runs.
       } else if (prompt.seenVersion === null) {
         changeUpdatePrompt({ seenVersion: APP_VERSION });
       }
-      if (!isCheckDue(prompt, now)) {
+      // Read again: the listener may have turned this off, or checked, while GitHub answered.
+      if (!isCheckDue(getUpdatePrompt(), now)) {
         return;
       }
       const result = await checkForUpdate(APP_VERSION);

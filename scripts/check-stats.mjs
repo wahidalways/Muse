@@ -628,7 +628,7 @@ console.log('queue order checks passed');
   );
   assert.equal(whatsNew('- One change'), '- One change', 'no install line: all of it');
   assert.equal(releaseNotes(''), '');
-  // What's new after updating: no release is '' (done with), out of reach is null (try again next open).
+  // What's new after updating: no release has no url (not out yet), out of reach is null. Both try again next open.
   const { fetchReleaseNotes } = await import('../src/settings/updates.ts');
   const realFetch = globalThis.fetch;
   try {
