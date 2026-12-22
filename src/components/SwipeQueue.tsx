@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
 import Animated, {
@@ -55,12 +55,26 @@ export function SwipeQueue({
     const { onPlayNext: playNext, onAddToQueue: addToQueue } = actions.current;
     (side > 0 ? playNext : addToQueue)();
   }, []);
+  // The strip (about 20 views) is built once a swipe starts, and let go once the row is back: kept built, every
+  // frame of a scroll synced it, and built as the finger lands, it made each fling's first frame late.
+  const [stripBuilt, setStripBuilt] = useState(false);
+  const letGo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const buildStrip = useCallback(() => {
+    clearTimeout(letGo.current);
+    setStripBuilt(true);
+  }, []);
+  const letGoOfStrip = useCallback(() => {
+    clearTimeout(letGo.current);
+    letGo.current = setTimeout(() => setStripBuilt(false), BACK.duration + 200);
+  }, []);
+  useEffect(() => () => clearTimeout(letGo.current), []);
   const config = useMemo((): PanGestureConfig => ({
     enabled,
     activeOffsetX: [-14, 14],
     failOffsetY: [-10, 10],
     onActivate: () => {
       'worklet';
+      scheduleOnRN(buildStrip);
       sidewaysDragLock.set(true);
     },
     onUpdate: (event) => {
@@ -88,8 +102,9 @@ export function SwipeQueue({
     onFinalize: () => {
       'worklet';
       sidewaysDragLock.set(false);
+      scheduleOnRN(letGoOfStrip);
     },
-  }), [armed, commit, enabled, x]);
+  }), [armed, buildStrip, commit, enabled, letGoOfStrip, x]);
   const pan = usePanGesture(config);
 
   const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
@@ -104,18 +119,21 @@ export function SwipeQueue({
     transform: [{ scale: interpolate(-x.get(), [8, ARM], [0.85, 1], Extrapolation.CLAMP) }],
   }));
 
-  // Same tree whether or not it is enabled, so a selection starting never remounts the rows.
+  // Same tree whether or not it is enabled, so a selection starting never remounts the rows (the strip's slot
+  // stays first either way, so the row keeps its place).
   return (
     <View>
-      <Animated.View style={[StyleSheet.absoluteFill, styles.swipeStrip, stripStyle]} importantForAccessibility="no-hide-descendants">
-        <Animated.View style={[StyleSheet.absoluteFill, styles.swipeStripArmed, fillStyle]} />
-        <Animated.View style={[styles.swipeAction, nextStyle]}>
-          <Labels icon="return-down-forward-outline" label="Play next" armed={armed} side={1} />
+      {stripBuilt && (
+        <Animated.View style={[StyleSheet.absoluteFill, styles.swipeStrip, stripStyle]} importantForAccessibility="no-hide-descendants">
+          <Animated.View style={[StyleSheet.absoluteFill, styles.swipeStripArmed, fillStyle]} />
+          <Animated.View style={[styles.swipeAction, nextStyle]}>
+            <Labels icon="return-down-forward-outline" label="Play next" armed={armed} side={1} />
+          </Animated.View>
+          <Animated.View style={[styles.swipeAction, queueStyle]}>
+            <Labels icon="add-outline" label="Add to queue" armed={armed} side={-1} trailing />
+          </Animated.View>
         </Animated.View>
-        <Animated.View style={[styles.swipeAction, queueStyle]}>
-          <Labels icon="add-outline" label="Add to queue" armed={armed} side={-1} trailing />
-        </Animated.View>
-      </Animated.View>
+      )}
       <GestureDetector gesture={pan}>
         <Animated.View style={[styles.swipeRow, rowStyle]}>{children}</Animated.View>
       </GestureDetector>

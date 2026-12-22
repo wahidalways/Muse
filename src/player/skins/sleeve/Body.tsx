@@ -221,6 +221,7 @@ export function SleeveBody({
                           style={[styles.title, { color: ink, fontSize, lineHeight: Math.round(fontSize * 1.12), letterSpacing: -0.02 * fontSize }]}
                           paused={!isOpen || !isPlaying || !isCover}
                           fadeColor={board}
+                          passes={1}
                         />
                       </Pressable>
                       <View style={styles.heart}>

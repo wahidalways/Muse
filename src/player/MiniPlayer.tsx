@@ -160,7 +160,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                   // Also while a folded glass bar hides this card (HideWhenBarFolded).
                   paused={!isPlaying || isCovered || (isBarFolded && !isSolid)}
                   // Then "…": under the glass blur a scrolling title redraws the whole screen every frame.
-                  passes={2}
+                  passes={1}
                 />
               </View>
               {error.length > 0 ? (

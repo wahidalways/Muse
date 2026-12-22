@@ -9,6 +9,7 @@ import {
 } from 'expo-audio';
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { clearImageMemory } from '../../modules/muse-audio-metadata';
 import { lockScreenArtwork, lockScreenCoverKey } from './lockScreenArtwork';
 import { syncNotificationButtons } from './notificationButtons';
 import { subscribeSongCovers } from '../library/covers';
@@ -270,6 +271,10 @@ export class PlaybackController {
     if (partial.isPlaying !== undefined && partial.isPlaying !== this.snapshot.isPlaying) {
       // The estimate counts from here: no time passed in the song while paused.
       this.progressAt = Date.now();
+      // Paused while away (notification, headphones, sleep timer): covers go, as on leaving paused.
+      if (!partial.isPlaying && AppState.currentState !== 'active') {
+        clearImageMemory();
+      }
     }
     this.snapshot = { ...this.snapshot, ...partial };
     this.snapshotListeners.forEach((listener) => listener());
@@ -1378,6 +1383,10 @@ export class PlaybackController {
       // Frames stop in the background, so a waiting load runs now.
       this.flushPendingLoad();
       this.save();
+      // Away and paused, the covers held in memory go, as in Poweramp: React Native keeps them until the app closes.
+      if (!this.snapshot.isPlaying) {
+        clearImageMemory();
+      }
     }
   };
 

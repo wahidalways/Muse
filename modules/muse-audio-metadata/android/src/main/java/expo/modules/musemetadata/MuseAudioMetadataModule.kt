@@ -210,6 +210,12 @@ class MuseAudioMetadataModule : Module() {
         android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 
+    // Empties the covers React Native's image loader keeps in memory, which it otherwise holds until the app closes.
+    // Covers still on screen go once their views let them go; each decodes again from its file when shown.
+    Function("clearImageMemory") {
+      runCatching { com.facebook.drawee.backends.pipeline.Fresco.getImagePipeline().clearMemoryCaches() }.isSuccess
+    }
+
     // A phone with little memory: Android's own low-RAM flag, or under 3.5 GB (a "3 GB" phone
     // reports about 3.0, a "4 GB" one about 3.9). Home then draws its lighter look.
     Function("isLowEndDevice") {

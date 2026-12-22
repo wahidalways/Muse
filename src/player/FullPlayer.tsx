@@ -65,7 +65,6 @@ import { hapticImpact, hapticSelection } from '../utils/haptics';
 import { SPEED_OPTIONS, setTrackSpeed, useTrackSpeed } from '../library/trackSpeeds';
 import { MINIMAL_TITLE_LINES, minimalTitleSize, minimalTitleStyle } from './minimalType';
 import { HideView } from '../../modules/muse-audio-metadata/views';
-import { fixOn } from '../perf/round2';
 
 import { Sheet, SheetRow } from '../components/Sheet';
 import { SongMenu } from '../components/SongMenu';
@@ -108,6 +107,9 @@ const PAUSED_ARTWORK_SCALE = 0.86;
 const ARTWORK_SPRING = { duration: 500, dampingRatio: 0.72, reduceMotion: ReduceMotion.System } as const;
 /** Cover to Lyrics / Up Next and back: the cover flies to (or from) the top row. */
 const MODE_TIMING = { duration: 340, easing: Easing.bezier(0.3, 0.9, 0.25, 1), reduceMotion: ReduceMotion.System } as const;
+/** Up Next is built this long after the first open, once the opening's last motion is over (Sleeve's obi lands
+ * 420 ms after the player settles). Built at the settle, its ~290 views landed mid-drop: two 30 ms frames. */
+const QUEUE_BUILD_MS = PLAYER_SETTLE_MS + 450;
 /** The record turns once in this long: slow, like a calm 33. */
 const VINYL_TURN_MS = 7200;
 /** Minimal type's title is already display size, so the phone's text size grows it at most this much. */
@@ -355,7 +357,7 @@ export const FullPlayer = memo(function FullPlayer({
     if (!isOpen || queueKept) {
       return;
     }
-    const timer = setTimeout(() => setQueueKept(true), PLAYER_SETTLE_MS);
+    const timer = setTimeout(() => setQueueKept(true), QUEUE_BUILD_MS);
     return () => clearTimeout(timer);
   }, [isOpen, queueKept]);
 
@@ -897,6 +899,8 @@ export const FullPlayer = memo(function FullPlayer({
             text={shown.title}
             style={[styles.fullPlayerTrackTitle, skin === 'bleed' && styles.playerBleedTitle]}
             paused={!isOpen || !isCover || !isPlaying}
+            // Then "…", as the mini player: a title that scrolls on keeps the open player drawing every frame.
+            passes={1}
           />
           {artistLine}
         </View>
@@ -1154,7 +1158,7 @@ export const FullPlayer = memo(function FullPlayer({
       accessibilityElementsHidden={!isOpen}
     >
     {/* Fully closed it draws nothing; with fix C it also leaves the render thread's walk (MuseViewsModule.kt). */}
-    <AnimatedHideView hidden={false} hideAtZeroAlpha={fixOn('C')} style={[StyleSheet.absoluteFill, rootStyle]}>
+    <AnimatedHideView hidden={false} hideAtZeroAlpha style={[StyleSheet.absoluteFill, rootStyle]}>
       <Animated.View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, sheetLayout.scrim, scrimStyle]}

@@ -200,6 +200,7 @@ export function LensBody({
                           style={[b.title, { fontFamily: c.semibold, color: c.text }]}
                           paused={!isOpen || !isCover || !isPlaying}
                           fadeColor={c.glass}
+                          passes={1}
                         />
                       </View>
                     </Pressable>
@@ -338,7 +339,7 @@ export function LensBody({
             </Animated.View>
             <View accessible accessibilityLabel={`${track.title}, ${track.artist ?? 'Unknown artist'}`} style={b.topCopy}>
               <View importantForAccessibility="no-hide-descendants">
-                <MarqueeText text={track.title} style={[b.topTitle, { fontFamily: c.semibold, color: c.text }]} paused={!isOpen || isCover || !isPlaying} fadeColor={c.glass} />
+                <MarqueeText text={track.title} style={[b.topTitle, { fontFamily: c.semibold, color: c.text }]} paused={!isOpen || isCover || !isPlaying} fadeColor={c.glass} passes={1} />
               </View>
               <Text numberOfLines={1} style={[b.topArtist, { fontFamily: c.regular, color: c.muted }]}>
                 {track.artist ?? 'Unknown artist'}

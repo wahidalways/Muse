@@ -2412,7 +2412,6 @@ const styleDefinitions = {
   updateCardTryText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   /** A cover without a picture: the version, large, in the accent. */
   updateCardVersion: { color: colors.lime, fontSize: 128, lineHeight: 136, fontWeight: '900', letterSpacing: -6 },
-  updateCardFrom: { color: colors.muted, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
   updatePagerRow: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22 },
   updateDots: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   updatePagerDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.border },
@@ -3076,11 +3075,15 @@ const styleDefinitions = {
     justifyContent: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
+  /** The ⋯ (or a selection's check) ends on the page's right edge, in line with the sort and Shuffle above the list. */
   libraryRowMenu: {
     width: 36,
     height: 44,
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'center',
+  },
+  libraryRowMenuBesideLetters: {
+    alignItems: 'center',
   },
   librarySearchRow: {
     flexDirection: 'row',
@@ -3106,12 +3109,16 @@ const styleDefinitions = {
     flexDirection: 'row',
     gap: 22,
   },
-  /** The views on the left, the sort on the right, one row. */
+  libraryViewTabsTight: {
+    gap: 12,
+  },
+  /** The views on the left, the sort on the right, one row (two when large text leaves the sort too little). */
   libraryViewRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    columnGap: 8,
     marginTop: 14,
   },
   /** The big title folds (fade and a little shrink) from its top-left corner. */
@@ -3230,12 +3237,12 @@ const styleDefinitions = {
   libraryTrackRowSolid: {
     backgroundColor: colors.background,
   },
+  /** Wider like the playing row, with padding that keeps its contents in line with the other rows. */
   libraryTrackRowSelected: {
     backgroundColor: '#252C20',
     borderRadius: 14,
     marginHorizontal: -10,
-    paddingLeft: 10,
-    paddingRight: 4,
+    paddingHorizontal: 10,
   },
   libraryCheck: {
     width: 24,
@@ -3381,11 +3388,21 @@ const styleDefinitions = {
     flexDirection: 'row',
     alignItems: 'center',
   },
+  /** Beside Library's tabs: fills what they leave and shortens its name there; with less than the basis it takes its own row. */
+  librarySortBesideTabs: {
+    flexGrow: 1,
+    flexBasis: 110,
+    maxWidth: '100%',
+    justifyContent: 'flex-end',
+  },
   librarySortReverse: {
     minWidth: 36,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  librarySortReverseTight: {
+    minWidth: 24,
   },
   librarySortLink: {
     flexShrink: 1,
@@ -3480,19 +3497,17 @@ const styleDefinitions = {
   },
   // The current sort, as a chip that opens the sort sheet.
   libraryTrackRow: {
-    minHeight: 64,
+    minHeight: 72,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingLeft: 2,
     paddingVertical: 8,
     borderRadius: 14,
   },
   /** The playing row widens into a faint card (tint set inline); padding keeps its contents in line with the other rows. */
   libraryTrackRowPlaying: {
     marginHorizontal: -10,
-    paddingLeft: 12,
-    paddingRight: 10,
+    paddingHorizontal: 10,
   },
   /** The glow's (and the playing tint's) shape; its accent color is set inline. */
   libraryRowGlow: {
@@ -3538,12 +3553,14 @@ const styleDefinitions = {
     color: '#B3B7A9',
     fontSize: 13,
   },
-  /** A song row's second line: heart, the playing pill, then artist and album. */
+  /** A song row's second line: heart, artist and album (they shrink), then the length or the playing pill. */
   libraryTrackDetails: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     minWidth: 0,
+  },
+  libraryTrackHeart: {
+    marginRight: 6,
   },
   libraryTrackDetailText: {
     flexShrink: 1,
@@ -3553,10 +3570,13 @@ const styleDefinitions = {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    height: 20,
+    // Grows with larger text, but no taller than the words beside it, so the title keeps its place when a song starts.
+    minHeight: 20,
+    marginVertical: -1,
+    marginLeft: 6,
     paddingLeft: 7,
     paddingRight: 8,
-    borderRadius: 10,
+    borderRadius: 999,
   },
   libraryPillTime: {
     color: colors.lime,
@@ -3565,11 +3585,13 @@ const styleDefinitions = {
     fontVariant: ['tabular-nums'],
   },
   libraryTrackDuration: {
+    // Never cut: a long artist or album gives way instead.
+    flexShrink: 0,
+    // Bangla letters make a line taller below the words only: from the top, the time still sits level with the name.
+    alignSelf: 'flex-start',
     color: '#B3B7A9',
-    minWidth: 38,
-    fontSize: 12,
+    fontSize: 13,
     fontVariant: ['tabular-nums'],
-    textAlign: 'right',
   },
   libraryTrackSortValue: {
     color: colors.lime,

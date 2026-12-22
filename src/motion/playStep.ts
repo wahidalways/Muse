@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
-import { makeMutable, useAnimatedReaction, useFrameCallback, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { makeMutable, useAnimatedReaction, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
-import { fixOn } from '../perf/round2';
 import { PLAY_STEP_MS, msToNextStep } from './stepClock';
 
 export { PLAY_STEP_MS };
@@ -20,36 +19,10 @@ export const playStepsHeld = makeMutable(false);
  * move on the same frames, 20 a second at most. Counts only while `running`.
  *
  * The grid comes from one JS timer that runs only while something is moving and Muse is on screen: the UI
- * thread does nothing between steps (artifacts/performance/06, fix A). The test build can switch fix A off,
- * back to a frame callback that checks the time every frame.
+ * thread does nothing between steps (artifacts/performance/06, fix A).
  */
 export function usePlayStep(running: boolean): SharedValue<number> {
-  // Both, always (hook rules); fixOn is fixed for the process, so one of them never runs.
-  const frames = usePlayStepFrames(running && !fixOn('A'));
-  const timer = usePlayStepTimer(running && fixOn('A'));
-  return fixOn('A') ? timer : frames;
-}
-
-/**
- * Before fix A: the grid from a frame callback, every vsync. `onStep` (a worklet) runs at each step, before the
- * frame's styles: a value it sets is drawn in that same frame, where one set by a reaction would wait for the next.
- */
-export function usePlayStepFrames(running: boolean, onStep?: () => void): SharedValue<number> {
-  const step = useSharedValue(0);
-  const clock = useFrameCallback(({ timestamp }) => {
-    if (playStepsHeld.get()) {
-      return;
-    }
-    const now = Math.floor(timestamp / PLAY_STEP_MS);
-    if (now !== step.get()) {
-      step.set(now);
-      onStep?.();
-    }
-  }, running);
-  useEffect(() => {
-    clock.setActive(running);
-  }, [clock, running]);
-  return step;
+  return usePlayStepTimer(running);
 }
 
 /** The step every running timer user follows; set from JS once a step. */

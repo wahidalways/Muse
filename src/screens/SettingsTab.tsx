@@ -249,7 +249,9 @@ type Props = {
   onSetUpAgain: () => void;
   /** Expo Go only: setup from Welcome, closing back to Home without saving anything about folders. */
   onPreviewOnboarding: () => void;
-  /** The library, for the song count and the Look & feel preview. */
+  /** Songs in included folders, the count Home and Library show. */
+  trackCount: number;
+  /** The library, for the Look & feel preview and backups. */
   tracks: MusicTrack[];
   /** Every song found, skipped ones included: Skip audio from counts each kind from these. */
   deviceTracks: MusicTrack[];
@@ -1127,7 +1129,7 @@ function PickedFolders({ accent, onRefresh }: { accent: Accent; onRefresh: () =>
   );
 }
 
-function LibraryPage({ accent, deviceTracks, isLoading, onManageFolders, onRefresh, onOpenPermissionSettings, tracks }: Props) {
+function LibraryPage({ accent, deviceTracks, isLoading, onManageFolders, onRefresh, onOpenPermissionSettings, trackCount }: Props) {
   const preferences = usePreferences();
   const [isTabsOpen, setIsTabsOpen] = useState(false);
   const switchColor = useSwitchColor(accent);
@@ -1137,7 +1139,7 @@ function LibraryPage({ accent, deviceTracks, isLoading, onManageFolders, onRefre
         <Find id="rescan">
           <SettingsRow
             title={isLoading ? 'Scanning…' : 'Rescan now'}
-            subtitle={isLoading ? 'Looking through your folders' : `${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'}`}
+            subtitle={isLoading ? 'Looking through your folders' : `${trackCount} ${trackCount === 1 ? 'song' : 'songs'}`}
             chevron={false}
             busy={isLoading}
             onPress={onRefresh}
@@ -1562,8 +1564,9 @@ function AboutPage({ accent }: Props) {
   const prompt = useUpdatePrompt();
   // When this page opened: a pause is judged against it (render stays pure).
   const [openedAt] = useState(() => Date.now());
-  // Before a check in this visit, the daily check's answer stands in.
-  const status = update === 'checking' ? null : update === null ? (prompt.waitingVersion ? 'available' : null) : update.status;
+  // Before a check in this visit, the daily check's answer stands in, unless that version is the one now installed.
+  const isWaiting = prompt.waitingVersion !== null && isNewer(prompt.waitingVersion, APP_VERSION);
+  const status = update === 'checking' ? null : update === null ? (isWaiting ? 'available' : null) : update.status;
   const lastChecked = Math.max(updateChecked ?? 0, prompt.lastCheck) || null;
   const paused = isSnoozed(prompt, openedAt) ? prompt.snoozeUntil : null;
   const checkedLine = update === 'checking' ? 'Checking GitHub…' : lastChecked ? `Checked ${checkedAgo(lastChecked)}` : 'Not checked yet';

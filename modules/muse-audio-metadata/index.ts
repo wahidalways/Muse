@@ -82,6 +82,8 @@ type MuseAudioMetadataModule = {
   isLowEndDevice?(): boolean;
   // Missing from builds made before crash reports.
   takeLastCrash?(): string | null;
+  // Missing from builds made before covers were let go in the background.
+  clearImageMemory?(): boolean;
   addListener(
     event: 'onVolumeChange',
     listener: (event: { volume: number }) => void,
@@ -262,6 +264,15 @@ export function systemColorScheme(): 'dark' | 'light' | null {
 export function isLowEndDevice(): boolean {
   try {
     return nativeModule?.isLowEndDevice?.() ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** Empties the covers held in memory; false in Expo Go and older builds. */
+export function clearImageMemory(): boolean {
+  try {
+    return nativeModule?.clearImageMemory?.() ?? false;
   } catch {
     return false;
   }

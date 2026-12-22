@@ -55,7 +55,6 @@ import { SHEET_OPAQUE_AT, settlePlayer, usePlayerTransition } from './player/pla
 import { sheetDepth } from './motion/depth';
 import { playStepsHeld } from './motion/playStep';
 import { openFromTouch } from './motion/origin';
-import { round2Ready } from './perf/round2';
 import {
   addAudioBecomingNoisyListener,
   addHeadphonesConnectedListener,
@@ -515,16 +514,20 @@ export function MuseApp({
       (track) => track.uri !== null && !blocked.has(track.folderId),
     );
   }, [blockedFolderIds, tracks]);
+  // The folders with songs to show: Search lists them, Home and Library count them.
   // Stable between keystrokes, so Search does not regroup the whole library.
   // Song counts from the songs shown (hidden file types and short clips left out); empty folders drop out.
-  const searchFolders = useMemo(() => {
+  // Home also says how many are turned off; a folder with nothing to show counts in neither.
+  const { shownFolders, hiddenFolderCount } = useMemo(() => {
     const counts = new Map<string, number>();
     for (const track of tracks) {
       counts.set(track.folderId, (counts.get(track.folderId) ?? 0) + 1);
     }
-    return folders
-      .filter((folder) => !blockedFolderIds.includes(folder.id) && (counts.get(folder.id) ?? 0) > 0)
+    const withSongs = folders
+      .filter((folder) => counts.has(folder.id))
       .map((folder) => ({ ...folder, trackCount: counts.get(folder.id) ?? 0 }));
+    const shown = withSongs.filter((folder) => !blockedFolderIds.includes(folder.id));
+    return { shownFolders: shown, hiddenFolderCount: withSongs.length - shown.length };
   }, [blockedFolderIds, folders, tracks]);
 
   useEffect(() => {
@@ -881,8 +884,6 @@ export function MuseApp({
         AsyncStorage.getItem(LIBRARY_VIEW_KEY),
         // "Open on launch" decides the first tab, so it must be loaded first.
         preferencesReady,
-        // The app screen mounts with the test build's switches already read.
-        round2Ready,
       ]);
 
       // Unreadable folder choices just mean asking for them again.
@@ -1934,9 +1935,9 @@ export function MuseApp({
                     <Animated.View entering={statsDirection === 'back' ? POP_IN : undefined} style={styles.mainScroll}>
                       <HomeTab
                         trackCount={trackCount}
+                        folderCount={shownFolders.length}
+                        hiddenFolderCount={hiddenFolderCount}
                         tracks={playableTracks}
-                        folders={folders}
-                        blockedFolderIds={blockedFolderIds}
                         tracksById={tracksById}
                         history={visibleHistory}
                         historyLoaded={isHistoryLoaded}
@@ -1970,7 +1971,7 @@ export function MuseApp({
             <TabLayer active={!isSearchOpen && activeTab === 'library'} order={PAGE_ORDER.library} from={pageSwitch.from} to={pageSwitch.to} warm={warmTabs > 1} swipe={pendingSwipe}>
               <LibraryTab
                 onSearchEverywhere={searchEverywhere}
-                folders={folders}
+                folderCount={shownFolders.length}
                 tracks={tracks}
                 blockedFolderIds={blockedFolderIds}
                 currentTrackId={currentTrack?.id ?? null}
@@ -2044,6 +2045,7 @@ export function MuseApp({
                     onOpenPermissionSettings={openSettings}
                     onSetUpAgain={openSetupAgain}
                     onPreviewOnboarding={previewOnboarding}
+                    trackCount={trackCount}
                     tracks={tracks}
                     deviceTracks={deviceTracks}
                     listenCount={listeningHistory.length}
@@ -2068,7 +2070,7 @@ export function MuseApp({
                 <SearchScreen
                   query={searchQuery}
                   tracks={playableTracks}
-                  folders={searchFolders}
+                  folders={shownFolders}
                   history={visibleHistory}
                   currentTrackId={currentTrack?.id ?? null}
                   isPlaying={isPlaying}

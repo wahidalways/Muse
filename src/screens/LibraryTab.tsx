@@ -16,6 +16,7 @@ import {
 } from 'react';
 import {
   BackHandler,
+  I18nManager,
   Keyboard,
   Platform,
   StyleSheet,
@@ -77,7 +78,7 @@ import {
   type GroupSort,
   type TrackGroup,
 } from '../library/browse';
-import type { MusicTrack, MusicFolder } from '../types';
+import type { MusicTrack } from '../types';
 import type { MoreRoute } from './MoreTab';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { CoverCollage } from '../components/CoverCollage';
@@ -91,6 +92,7 @@ import { LibraryTabsSheet } from '../components/LibraryTabsSheet';
 import { libraryTabViews, usePreferences } from '../settings/preferences';
 import { Sheet, SheetRow } from '../components/Sheet';
 import { SwipeQueue } from '../components/SwipeQueue';
+import { RepaintBox } from '../components/RepaintBox';
 import { PlaylistPickerSheet } from '../components/PlaylistPickerSheet';
 import { setListSort, useListSorts, type ListSort } from '../library/listSorts';
 import { AlphabetIndex, letterPositions } from '../components/AlphabetIndex';
@@ -105,7 +107,12 @@ import { usePlaybackProgress } from '../playback/usePlayback';
 import { formatTrackDuration } from '../utils/format';
 
 const NO_ANCHOR = { disabled: true };
-const ROW_ART = 46;
+const ROW_ART = 52;
+// Touch areas are not mirrored on right-to-left phones, so the longer side is picked here.
+// shortcut: read once when Muse starts, so changing the phone's language moves it only after a restart.
+const ROW_MENU_SLOP = { top: 4, bottom: 4, left: I18nManager.isRTL ? 16 : 4, right: I18nManager.isRTL ? 4 : 16 };
+/** Right-to-left phones: marks that keep "12 plays" from turning its whole line around, into the artist's name. */
+const setApart = (value: string) => (I18nManager.isRTL ? `\u2068${value}\u2069` : value);
 /** Height of the slim bar under the status bar. */
 const SLIM_BAR = 52;
 /** View and sort changes: the first rows settle in, one after another. */
@@ -134,6 +141,8 @@ const UNDERLINE_BASE = 100;
 const TOOLS_TIMING = { duration: 180, easing: EASE_OUT };
 /** Scroll positions arrive every 32 ms (scrollEventThrottle); the titles ease between them, so they move every frame. */
 const FOLD_STEP = { duration: 32, easing: Easing.linear };
+/** Where the header is fully folded: the fold styles' ranges end here. */
+const FOLD_END = 60;
 
 const getTrackKey = (track: MusicTrack) => track.id;
 const getGroupKey = (group: TrackGroup) => group.key;
@@ -324,7 +333,10 @@ function withFaintSeparators(
 ): ReactNode {
   const parts = text.split(separator);
   if (parts.length === 1) {
-    return withMatches(text, words, matchStyle);
+    // Nested even with nothing to style: React Native's Text adds a wrapper around its view once it holds nested
+    // text, so a recycled row going from a title with separators to one without threw its text view away and
+    // built a new one (233 a Library scroll pass; artifacts/performance/10).
+    return <Text>{withMatches(text, words, matchStyle)}</Text>;
   }
   return parts.map((part, index) => (
     <Fragment key={index}>
@@ -341,10 +353,10 @@ const seeThrough = (color: unknown, alpha: string) =>
 /**
  * One song row, shared with More's lists. Memoized so a play/pause or song
  * change only re-renders the rows whose `isCurrent` or `isPlaying` changed.
- * The length (or the sort value) sits on the right; the second line starts
- * with a heart for favourites, then artist and album. The playing song has an
- * accent name, a soft accent pill in its length's place (moving bars, or a
- * pause sign, and the time left); the mini player shows how far along it is.
+ * The second line starts with a heart for favourites, then artist and album
+ * (cut when long), then the length or the sort value (never cut). The playing
+ * song has an accent name, a soft accent pill in its length's place (moving bars,
+ * or a pause sign, and the time left); the mini player shows how far along it is.
  * Tap plays; the ⋯ button opens the song menu. With `swipeable`, a drag
  * right is Play next and left is Add to queue. While `selected` is set the
  * row is in a selection: tap toggles it, and a check replaces the ⋯.
@@ -372,7 +384,7 @@ function PlayingTimeLeft({ duration }: { duration: number }) {
     return null;
   }
   return (
-    <Text style={styles.libraryPillTime}>
+    <Text numberOfLines={1} style={styles.libraryPillTime}>
       {`−${formatTrackDuration(Math.max(0, length - Math.min(currentTime, length)))}`}
     </Text>
   );
@@ -390,6 +402,7 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   swipeable = false,
   selected,
   glow = false,
+  besideLetters = false,
   onPlayTrack,
   onLongPress,
   onMenu,
@@ -413,6 +426,8 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   swipeable?: boolean;
   /** Undefined outside a selection; otherwise whether this row is picked. */
   selected?: boolean;
+  /** The A-Z strip shows on the right edge: the ⋯ stays clear of the letters. */
+  besideLetters?: boolean;
   onPlayTrack: (track: MusicTrack) => void;
   /** A long press: the song menu, or (Library) starting a selection. */
   onLongPress?: (track: MusicTrack) => void;
@@ -426,14 +441,15 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   const canQueue = swipeable && !selecting && Boolean(track.uri);
   const accent = String(styles.libraryTrackTitleCurrent.color);
   const faint = seeThrough(styles.libraryTrackSubtitle.color, '80');
+  // The row is read as one, so its label says the second line too; stars are said in words.
+  const value = valueLabel ?? (track.duration > 0 ? formatTrackDuration(track.duration) : '');
+  const spoken = [track.title, subtitle, isFavorite && 'Favorite', /^★+$/.test(value) ? `${value.length} of 5 stars` : value]
+    .filter(Boolean)
+    .join(', ');
   const row = (
       <Pressable
         accessibilityRole={selecting ? 'checkbox' : 'button'}
-        accessibilityLabel={
-          selecting
-            ? `${track.title}, ${subtitle}`
-            : `${isCurrent ? 'Open player for' : 'Play'} ${track.title}, ${subtitle}`
-        }
+        accessibilityLabel={selecting ? spoken : `${isCurrent ? 'Open player for' : 'Play'} ${spoken}`}
         accessibilityState={selecting ? { checked: selected } : { selected: isCurrent, disabled: !track.uri }}
         disabled={!selecting && !track.uri}
         onPress={() => onPlayTrack(track)}
@@ -490,7 +506,9 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
           </Text>
           <View style={styles.libraryTrackDetails}>
             {/* First on every row, so hearts line up down the list. */}
-            {isFavorite && <Ionicons accessibilityLabel="Favorite" name="heart" size={11} color={accent} />}
+            {isFavorite && (
+              <Ionicons accessibilityLabel="Favorite" name="heart" size={11} color={accent} style={styles.libraryTrackHeart} />
+            )}
             <Text
               style={[styles.libraryTrackSubtitle, styles.libraryTrackDetailText]}
               numberOfLines={1}
@@ -499,23 +517,27 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
             >
               {withFaintSeparators(subtitle, ' · ', highlight, styles.libraryMatch, { color: faint })}
             </Text>
-          </View>
-        </View>
-        {isCurrent ? (
-          // In the length's place: moving bars (a pause sign when paused) and the time left, or the sort value.
-          <View style={[styles.libraryPlayingPill, { backgroundColor: seeThrough(accent, '26') }]}>
-            {isPlaying ? <EqualizerBars playing size={9} /> : <Ionicons name="pause" size={10} color={accent} />}
-            {valueLabel !== null ? (
-              <Text style={styles.libraryPillTime}>{valueLabel}</Text>
+            {isCurrent ? (
+              // In the length's place: moving bars (a pause sign when paused) and the time left, or the sort value.
+              <View style={[styles.libraryPlayingPill, { backgroundColor: seeThrough(accent, '26') }]}>
+                {isPlaying ? <EqualizerBars playing size={9} /> : <Ionicons name="pause" size={10} color={accent} />}
+                {valueLabel !== null ? (
+                  <Text numberOfLines={1} style={styles.libraryPillTime}>{valueLabel}</Text>
+                ) : (
+                  <PlayingTimeLeft duration={track.duration} />
+                )}
+              </View>
             ) : (
-              <PlayingTimeLeft duration={track.duration} />
+              (valueLabel !== null || track.duration > 0) && (
+                <Text numberOfLines={1} style={[styles.libraryTrackDuration, valueLabel !== null && styles.libraryTrackSortValue]}>
+                  {/* A non-breaking space first: browsers drop a plain one at the start of a line. */}
+                  <Text style={{ color: faint }}>{'\u00A0· '}</Text>
+                  {valueLabel === null ? formatTrackDuration(track.duration) : setApart(valueLabel)}
+                </Text>
+              )
             )}
           </View>
-        ) : valueLabel !== null ? (
-          <Text style={[styles.libraryTrackDuration, styles.libraryTrackSortValue]}>{valueLabel}</Text>
-        ) : (
-          track.duration > 0 && <Text style={styles.libraryTrackDuration}>{formatTrackDuration(track.duration)}</Text>
-        )}
+        </View>
         {selecting ? (
           // In the ⋯'s place, so nothing in the row moves.
           <View style={styles.libraryRowMenu}>
@@ -528,9 +550,11 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
             // Web: the row is already a <button> and HTML can't nest one; the row's "Song options" action covers it.
             accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
             accessibilityLabel={`More options for ${track.title}`}
-            hitSlop={4}
+            // The dots sit at the right end of their box, so the touch area reaches on into the page's margin
+            // (not beside the letters: a near miss on one would open a menu).
+            hitSlop={besideLetters ? 4 : ROW_MENU_SLOP}
             onPress={() => openMenu(track)}
-            style={styles.libraryRowMenu}
+            style={[styles.libraryRowMenu, besideLetters && styles.libraryRowMenuBesideLetters]}
           >
             <ControlIcon name="more" size={16} tone="muted" />
           </Pressable>
@@ -550,7 +574,7 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
 });
 
 function LibraryTabBase({
-  folders,
+  folderCount,
   tracks,
   blockedFolderIds,
   currentTrackId,
@@ -570,7 +594,8 @@ function LibraryTabBase({
   onChangeSortDirection: setSortDirection,
   contentContainerStyle,
 }: {
-  folders: MusicFolder[];
+  /** Folders with songs to show, as the Folders view lists them. */
+  folderCount: number;
   tracks: MusicTrack[];
   blockedFolderIds: string[];
   currentTrackId: string | null;
@@ -597,7 +622,9 @@ function LibraryTabBase({
   contentContainerStyle: StyleProp<ViewStyle>;
 }) {
   const styles = useAppStyles();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  // A narrow phone or larger text: the gaps between the tabs and the sort close up first, so the sort's name stays whole longer.
+  const isHeaderTight = windowWidth / fontScale < 390;
   // The tab row follows the tap at once; the heavy list swap renders behind it,
   // so the line keeps sliding instead of freezing while albums/artists build.
   const [tabView, setView] = useState<LibraryView>('songs');
@@ -627,10 +654,6 @@ function LibraryTabBase({
   const listRefs = useRef<Partial<Record<LibraryView, FlashListRef<MusicTrack | TrackGroup> | null>>>({});
   const searchInputs = useRef<Partial<Record<LibraryView, ComponentRef<typeof TextInput> | null>>>({});
   const blockedFolders = useMemo(() => new Set(blockedFolderIds), [blockedFolderIds]);
-  const includedFolders = useMemo(
-    () => folders.filter((folder) => !blockedFolders.has(folder.id)),
-    [blockedFolders, folders],
-  );
   const includedTracks = useMemo(
     () => tracks.filter((track) => !blockedFolders.has(track.folderId)),
     [blockedFolders, tracks],
@@ -884,8 +907,12 @@ function LibraryTabBase({
   );
   const foldY = useSharedValue(0);
   useAnimatedReaction(
-    () => scrollY.get(),
-    (y) => foldY.set(withTiming(y, FOLD_STEP)),
+    // Clamped, so a deep scroll stops feeding the fold: a style that keeps changing stays in Reanimated's registry,
+    // which re-sends it to native on every React commit.
+    () => Math.min(scrollY.get(), FOLD_END),
+    (y, was) => {
+      if (y !== was) foldY.set(withTiming(y, FOLD_STEP));
+    },
   );
   const titleFoldStyle = useAnimatedStyle(() => {
     const fold = interpolate(foldY.get(), [4, 48], [0, 1], Extrapolation.CLAMP);
@@ -917,17 +944,23 @@ function LibraryTabBase({
   );
 
   // The A-Z strip: on Songs for alphabetical sorts, always on Albums/Artists.
-  const letterKey = view === 'songs' ? LETTER_KEYS[listSortBy] : undefined;
+  const letterKey = LETTER_KEYS[listSortBy];
+  // Whichever view is in front, so coming back to Songs does not render its rows again.
+  const songLetters = useMemo(
+    () => (letterKey ? letterPositions(filteredTracks.map(letterKey)) : []),
+    [filteredTracks, letterKey],
+  );
+  const besideLetters = songLetters.length > 1;
   const positions = useMemo(() => {
     if (view === 'songs') {
-      return letterKey ? letterPositions(filteredTracks.map(letterKey)) : [];
+      return songLetters;
     }
     // Albums and artists: by name, or albums by artist; other orders are not A to Z.
     if (groupSort.by === 'name') {
       return letterPositions(groups.map((group) => group.title));
     }
     return groupSort.by === 'artist' ? letterPositions(groups.map((group) => group.subtitle)) : [];
-  }, [filteredTracks, groupSort.by, groups, letterKey, view]);
+  }, [groupSort.by, groups, songLetters, view]);
   const albumColumns = 2;
   const { paddingTop = 0, paddingBottom = 0, paddingHorizontal = 24 } =
     (StyleSheet.flatten(contentContainerStyle) ?? {}) as {
@@ -1034,32 +1067,44 @@ function LibraryTabBase({
   const listKey =
     view === 'songs' ? `songs:${listSortBy}:${listSortDirection}` : `${view}:${groupSort.by}:${groupSort.direction}`;
 
-  // Sorting only changes the order; rows look the same under every sort.
+  // Each row in a clipping box (RepaintBox) as wide as the list, padding included: Android then skips whole rows
+  // outside what it draws (the glass band, the rows kept off-screen) with one check, where React Native's unclipped
+  // views made it walk every row's drawing. A box clips its direct child to that child's own edges, so the child
+  // is a full-width view holding the padding (not flattened away): the playing row's wider card and a swiped row
+  // are not cut.
+  const rowBox = useMemo(() => ({ marginHorizontal: -Number(paddingHorizontal) }), [paddingHorizontal]);
+  const rowPad = useMemo(() => ({ paddingHorizontal: Number(paddingHorizontal) }), [paddingHorizontal]);
+  // Sorting only changes the order; rows look the same under every sort, but for the ⋯ making room for the A-Z strip.
   const renderTrack = useCallback<ListRenderItem<MusicTrack>>(
     ({ item, index }) => {
       const isCurrent = item.id === currentTrackId;
       const hidden = searching ? hiddenMatch(item, words) : null;
       return (
         <Animated.View entering={intro && index < INTRO_ROWS ? rowIntro(index, intro) : undefined}>
-          <LibraryTrackRow
-            track={item}
-            isCurrent={isCurrent}
-            isPlaying={isCurrent && isPlaying}
-            isFavorite={favoriteIds.has(item.id)}
-            valueLabel={null}
-            highlight={searching ? words : undefined}
-            note={hidden ? `${hidden.label}: ${hidden.value}` : undefined}
-            swipeable
-            selected={selection ? selection.has(item.id) : undefined}
-            glow={item.id === glowId}
-            onPlayTrack={selection ? toggleSelected : playFromShown}
-            onLongPress={selection ? toggleSelected : startSelection}
-            onMenu={onOpenTrackMenu}
-          />
+          <RepaintBox style={rowBox}>
+            <View collapsable={false} style={rowPad}>
+              <LibraryTrackRow
+                track={item}
+                isCurrent={isCurrent}
+                isPlaying={isCurrent && isPlaying}
+                isFavorite={favoriteIds.has(item.id)}
+                valueLabel={null}
+                highlight={searching ? words : undefined}
+                note={hidden ? `${hidden.label}: ${hidden.value}` : undefined}
+                swipeable
+                selected={selection ? selection.has(item.id) : undefined}
+                glow={item.id === glowId}
+                besideLetters={besideLetters}
+                onPlayTrack={selection ? toggleSelected : playFromShown}
+                onLongPress={selection ? toggleSelected : startSelection}
+                onMenu={onOpenTrackMenu}
+              />
+            </View>
+          </RepaintBox>
         </Animated.View>
       );
     },
-    [currentTrackId, favoriteIds, glowId, intro, isPlaying, onOpenTrackMenu, playFromShown, searching, selection, startSelection, toggleSelected, words],
+    [besideLetters, currentTrackId, favoriteIds, glowId, intro, isPlaying, onOpenTrackMenu, playFromShown, rowBox, rowPad, searching, selection, startSelection, toggleSelected, words],
   );
   const albumArt = Math.floor((windowWidth - Number(paddingHorizontal) * 2 - 14) / 2);
   const renderGroup = useCallback<ListRenderItem<TrackGroup>>(
@@ -1184,14 +1229,14 @@ function LibraryTabBase({
         <Text style={styles.libraryDescription}>
           {[
             plural(includedTracks.length, 'song', 'songs'),
-            plural(includedFolders.length, 'folder', 'folders'),
+            plural(folderCount, 'folder', 'folders'),
           ].join(' · ')}
         </Text>
       </Animated.View>
 
       {/* Songs and two more views as text tabs (hold one to change them), the sort at the right of the same row. */}
       <View style={styles.libraryViewRow}>
-        <View accessibilityRole="tablist" style={styles.libraryViewTabs}>
+        <View accessibilityRole="tablist" style={[styles.libraryViewTabs, isHeaderTight && styles.libraryViewTabsTight]}>
           {views.map((option, index) => {
             const selected = option.id === tabView;
             return (
@@ -1222,13 +1267,13 @@ function LibraryTabBase({
           />
         </View>
         {/* The arrow reverses in one tap; the name opens the sheet. */}
-        <View style={styles.librarySortControls}>
+        <View style={[styles.librarySortControls, styles.librarySortBesideTabs]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Reverse order. Now ${directionLabels[shownDirection]}`}
             hitSlop={{ top: 6, bottom: 6, left: 8, right: 2 }}
             onPress={reverseSort}
-            style={[styles.librarySortReverse]}
+            style={[styles.librarySortReverse, isHeaderTight && styles.librarySortReverseTight]}
           >
             <ControlIcon name={shownDirection === 'ascending' ? 'sort-up' : 'sort-down'} size={14} tone="accent" />
           </Pressable>
@@ -1300,7 +1345,7 @@ function LibraryTabBase({
   );
 
   const listEmpty =
-    includedFolders.length === 0 ? (
+    tracks.length > 0 && includedTracks.length === 0 ? (
       <View style={styles.emptyRotation}>
         <Text style={styles.emptyTitle}>No music in your library</Text>
         <Text style={styles.emptyDescription}>

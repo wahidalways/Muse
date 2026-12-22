@@ -237,7 +237,7 @@ function CardPage({
         style={[styles.updateCardPicture, { width, height: width * 0.75 }]}
       >
         <Animated.View style={[styles.updateCardFill, styles.updateCardPicture, settleStyle]}>
-          <CardPicture card={card} width={width} version={version} from={facts?.from ?? null} artSet={artSet} />
+          <CardPicture card={card} width={width} version={version} artSet={artSet} />
         </Animated.View>
       </Pressable>
       <Animated.View style={[styles.updateCardBody, depth]}>
@@ -287,13 +287,11 @@ function CardPicture({
   card,
   width,
   version,
-  from,
   artSet,
 }: {
   card: Card;
   width: number;
   version: string;
-  from: string | null;
   artSet: ArtSet;
 }) {
   const styles = useAppStyles();
@@ -323,13 +321,6 @@ function CardPicture({
         <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={styles.updateCardVersion}>
           {version}
         </Text>
-        {from && (
-          <View style={styles.updateCardFact}>
-            <Text style={styles.updateCardFrom}>{from}</Text>
-            <Ionicons name="arrow-forward" size={14} style={styles.updateMutedGlyph} />
-            <Text style={styles.updateCardFrom}>{version}</Text>
-          </View>
-        )}
       </View>
     );
   }
