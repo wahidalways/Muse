@@ -23,6 +23,8 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewProps,
   type StyleProp,
   type TextInput,
@@ -31,7 +33,6 @@ import {
 import { Pressable } from '../components/Pressable';
 import Animated, {
   Easing,
-  Extrapolation,
   FadeIn,
   FadeInDown,
   FadeInLeft,
@@ -39,7 +40,6 @@ import Animated, {
   FadeInUp,
   FadeOut,
   FadeOutDown,
-  interpolate,
   useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
@@ -138,11 +138,13 @@ const UNDERLINE_TIMING = { duration: 320, easing: Easing.bezier(0.25, 0.9, 0.3, 
 const UNDERLINE_TRAIL_DELAY = 90;
 /** The line's drawn width; scaleX stretches it to each word's width. */
 const UNDERLINE_BASE = 100;
-const TOOLS_TIMING = { duration: 180, easing: EASE_OUT };
-/** Scroll positions arrive every 32 ms (scrollEventThrottle); the titles ease between them, so they move every frame. */
-const FOLD_STEP = { duration: 32, easing: Easing.linear };
-/** Where the header is fully folded: the fold styles' ranges end here. */
-const FOLD_END = 60;
+/** Scrolled this far, the big title starts to pass behind the slim bar, which then shows its color and line. */
+const TITLE_LEAVES = 8;
+/** Scrolled this far, the big title and the line under it are wholly behind the bar: only then does the small one show. */
+const TITLE_GONE = 60;
+/** The slim bar's parts only fade, and leave quicker than they come: nothing of it may linger over the big title. */
+const SLIM_IN = { duration: 160, easing: EASE_OUT };
+const SLIM_OUT = { duration: 110, easing: EASE_OUT };
 
 const getTrackKey = (track: MusicTrack) => track.id;
 const getGroupKey = (group: TrackGroup) => group.key;
@@ -862,8 +864,8 @@ function LibraryTabBase({
   };
 
   // ---------------------------------------------------------------------------
-  // The large title folds into a slim bar as the list scrolls. The offset is
-  // read on the UI thread; JS only hears when the bar's tools appear or go.
+  // The large title scrolls away with the list, and a slim bar fades in over it.
+  // The offset is read on the UI thread; JS only hears when the bar's tools appear or go.
 
   const insets = useSafeAreaInsets();
   const slimBarHeight = insets.top + SLIM_BAR;
@@ -877,39 +879,38 @@ function LibraryTabBase({
     () => scrollY.get() > searchGone.get(),
     (shown, was) => {
       if (shown !== was) {
-        tools.set(withTiming(shown ? 1 : 0, TOOLS_TIMING));
+        tools.set(withTiming(shown ? 1 : 0, shown ? SLIM_IN : SLIM_OUT));
         scheduleOnRN(setAreToolsShown, shown);
       }
     },
   );
-  const foldY = useSharedValue(0);
+  // Faded by time, not by the scroll position: positions come every 32 ms, so a fling to the top jumped over
+  // any fade tied to them, and the title popped in after the list had stopped.
+  const slimBack = useSharedValue(0);
+  const slimTitle = useSharedValue(0);
   useAnimatedReaction(
-    // Clamped, so a deep scroll stops feeding the fold: a style that keeps changing stays in Reanimated's registry,
-    // which re-sends it to native on every React commit.
-    () => Math.min(scrollY.get(), FOLD_END),
-    (y, was) => {
-      if (y !== was) foldY.set(withTiming(y, FOLD_STEP));
+    () => (scrollY.get() > TITLE_GONE ? 2 : scrollY.get() > TITLE_LEAVES ? 1 : 0),
+    (now, was) => {
+      if (now === was) return;
+      // The color is quick both ways: rows already pass behind it.
+      slimBack.set(withTiming(now > 0 ? 1 : 0, SLIM_OUT));
+      slimTitle.set(withTiming(now > 1 ? 1 : 0, now > 1 ? SLIM_IN : SLIM_OUT));
     },
   );
-  const titleFoldStyle = useAnimatedStyle(() => {
-    const fold = interpolate(foldY.get(), [4, 48], [0, 1], Extrapolation.CLAMP);
-    return {
-      opacity: 1 - fold,
-      transform: [{ translateY: -8 * fold }, { scale: 1 - 0.06 * fold }],
-    };
-  });
-  const slimBackStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(foldY.get(), [20, 50], [0, 1], Extrapolation.CLAMP),
-  }));
-  const slimTitleStyle = useAnimatedStyle(() => {
-    const shown = interpolate(foldY.get(), [36, 60], [0, 1], Extrapolation.CLAMP);
-    return { opacity: shown, transform: [{ translateY: (1 - shown) * 6 }] };
-  });
-  const toolsStyle = useAnimatedStyle(() => ({
-    opacity: tools.get(),
-    transform: [{ translateY: (1 - tools.get()) * 6 }],
-  }));
+  const slimBackStyle = useAnimatedStyle(() => ({ opacity: slimBack.get() }));
+  const slimTitleStyle = useAnimatedStyle(() => ({ opacity: slimTitle.get() }));
+  const toolsStyle = useAnimatedStyle(() => ({ opacity: tools.get() }));
   const barScroll = useBarScroll();
+  const settleAfterFling = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      barScroll(event);
+      // Some phones leave a list resting a few points past its top after a quick fling, until the next touch snaps it.
+      if (event.nativeEvent.contentOffset.y < 0) {
+        void listRefs.current[view]?.scrollToOffset({ offset: 0, animated: true });
+      }
+    },
+    [barScroll, view],
+  );
   /** The slim bar's search: back up to the real field, ready to type. */
   const jumpToSearch = () => {
     void listRefs.current[view]?.scrollToOffset({ offset: 0, animated: true });
@@ -1194,11 +1195,11 @@ function LibraryTabBase({
       ? `${filteredTracks.length.toLocaleString('en-US')} of ${plural(includedTracks.length, 'song', 'songs')}`
       : `${groups.length.toLocaleString('en-US')} of ${plural(allGroups.length, view.slice(0, -1), view)}`;
 
-  // The top, in order: the title and a one-line summary (they fold away),
+  // The top, in order: the title and a one-line summary,
   // the views with the sort beside them, then search with Shuffle beside it.
   const listHeader = (
     <>
-      <Animated.View style={[styles.libraryIntro, styles.libraryIntroFold, titleFoldStyle]}>
+      <View style={styles.libraryIntro}>
         <Text accessibilityRole="header" style={styles.libraryHeading}>
           Library
         </Text>
@@ -1208,7 +1209,7 @@ function LibraryTabBase({
             plural(folderCount, 'folder', 'folders'),
           ].join(' · ')}
         </Text>
-      </Animated.View>
+      </View>
 
       {/* Songs and two more views as text tabs (hold one to change them), the sort at the right of the same row. */}
       <View style={styles.libraryViewRow}>
@@ -1386,7 +1387,7 @@ function LibraryTabBase({
         onScroll={barScroll}
         // Also turns on Android's fling-end event, which carries the final offset: a
         // throttled last scroll event left the titles folded with the list at the top.
-        onMomentumScrollEnd={barScroll}
+        onMomentumScrollEnd={settleAfterFling}
         scrollEventThrottle={32}
         showsVerticalScrollIndicator={false}
         onViewableItemsChanged={onViewableItemsChanged}
@@ -1414,7 +1415,7 @@ function LibraryTabBase({
         onScroll={barScroll}
         // Also turns on Android's fling-end event, which carries the final offset: a
         // throttled last scroll event left the titles folded with the list at the top.
-        onMomentumScrollEnd={barScroll}
+        onMomentumScrollEnd={settleAfterFling}
         scrollEventThrottle={32}
         showsVerticalScrollIndicator={false}
       />
@@ -1468,7 +1469,7 @@ function LibraryTabBase({
       ) : null}
 
       {/*
-        The slim bar: the page color fades in as the big title folds away,
+        The slim bar: the page color as the big title goes behind it, the name once it is gone,
         then search and sort join it once the header's own row has gone.
       */}
       <View

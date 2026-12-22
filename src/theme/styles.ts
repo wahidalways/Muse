@@ -3122,9 +3122,6 @@ const styleDefinitions = {
     marginTop: 14,
   },
   /** The big title folds (fade and a little shrink) from its top-left corner. */
-  libraryIntroFold: {
-    transformOrigin: 'left top',
-  },
   libraryShuffleButton: {
     width: 48,
     height: 48,
