@@ -25,8 +25,10 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { RepaintBox } from './RepaintBox';
 
-/** Reading speed, in points per second. */
+/** Reading speed for the mini player's letters, in points per second. Bigger letters move faster, to pass as many a second. */
 const SCROLL_SPEED = 32;
+/** The mini player's letter size, which SCROLL_SPEED is for. */
+const SCROLL_LETTERS = 15;
 /** Rest before each pass, so the start of the title can be read. */
 const PAUSE_MS = 2000;
 /** Space between the end of the title and its next copy. */
@@ -78,6 +80,8 @@ export function MarqueeText({
   const tooLong = containerWidth > 0 && textWidth > containerWidth + 1;
   const overflows = !paused && !reduceMotion && tooLong && !isRested;
   const distance = textWidth + GAP;
+  // At one speed for all sizes, Sleeve's 31-point titles passed at half the mini player's pace: 47 s for a long one.
+  const pace = Math.max(1, (StyleSheet.flatten(style)?.fontSize ?? SCROLL_LETTERS) / SCROLL_LETTERS);
 
   // What is drawn: `offset` copied over at most 60 times a second while a pass runs. Under the glass each
   // move redraws the whole screen; at reading speed 60 a second looks the same as the screen's 120.
@@ -103,20 +107,21 @@ export function MarqueeText({
       return;
     }
     cancelAnimation(x);
-    const run = Math.max(0, distance - EASE_IN_DISTANCE);
+    const easeIn = EASE_IN_DISTANCE * pace;
+    const run = Math.max(0, distance - easeIn);
     offset.set(
       withRepeat(
         withSequence(
           withDelay(
             PAUSE_MS,
-            withTiming(-EASE_IN_DISTANCE, {
+            withTiming(-easeIn, {
               duration: EASE_IN_MS,
               easing: Easing.in(Easing.quad),
               reduceMotion: ReduceMotion.Never,
             }),
           ),
           withTiming(-distance, {
-            duration: (run / SCROLL_SPEED) * 1000,
+            duration: (run / (SCROLL_SPEED * pace)) * 1000,
             easing: Easing.linear,
             // Reduced motion is handled above, by not scrolling at all.
             reduceMotion: ReduceMotion.Never,
@@ -140,7 +145,7 @@ export function MarqueeText({
       cancelAnimation(offset);
       copy.setActive(false);
     };
-  }, [copy, distance, offset, overflows, passes, text, x]);
+  }, [copy, distance, offset, overflows, pace, passes, text, x]);
 
   const scrollStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: x.get() }],
