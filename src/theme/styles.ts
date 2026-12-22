@@ -3479,7 +3479,7 @@ const styleDefinitions = {
   },
   // The current sort, as a chip that opens the sort sheet.
   libraryTrackRow: {
-    minHeight: 64,
+    minHeight: 72,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
