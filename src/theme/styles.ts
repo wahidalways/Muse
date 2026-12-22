@@ -3075,11 +3075,15 @@ const styleDefinitions = {
     justifyContent: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
+  /** The ⋯ (or a selection's check) ends on the page's right edge, in line with the sort and Shuffle above the list. */
   libraryRowMenu: {
     width: 36,
     height: 44,
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'center',
+  },
+  libraryRowMenuBesideLetters: {
+    alignItems: 'center',
   },
   librarySearchRow: {
     flexDirection: 'row',
@@ -3229,12 +3233,13 @@ const styleDefinitions = {
   libraryTrackRowSolid: {
     backgroundColor: colors.background,
   },
+  /** Wider like the playing row, with padding that keeps its contents in line with the other rows. */
   libraryTrackRowSelected: {
     backgroundColor: '#252C20',
     borderRadius: 14,
     marginHorizontal: -10,
-    paddingLeft: 10,
-    paddingRight: 4,
+    paddingLeft: 12,
+    paddingRight: 10,
   },
   libraryCheck: {
     width: 24,
@@ -3537,12 +3542,14 @@ const styleDefinitions = {
     color: '#B3B7A9',
     fontSize: 13,
   },
-  /** A song row's second line: heart, the playing pill, then artist and album. */
+  /** A song row's second line: heart, artist and album (they shrink), then the length or the playing pill. */
   libraryTrackDetails: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     minWidth: 0,
+  },
+  libraryTrackHeart: {
+    marginRight: 6,
   },
   libraryTrackDetailText: {
     flexShrink: 1,
@@ -3553,6 +3560,9 @@ const styleDefinitions = {
     alignItems: 'center',
     gap: 5,
     height: 20,
+    // No taller than the words beside it, so the title keeps its place when a song starts.
+    marginVertical: -1,
+    marginLeft: 6,
     paddingLeft: 7,
     paddingRight: 8,
     borderRadius: 10,
@@ -3564,11 +3574,13 @@ const styleDefinitions = {
     fontVariant: ['tabular-nums'],
   },
   libraryTrackDuration: {
+    // Never cut: a long artist or album gives way instead.
+    flexShrink: 0,
+    // Bangla letters make a line taller below the words only: from the top, the time still sits level with the name.
+    alignSelf: 'flex-start',
     color: '#B3B7A9',
-    minWidth: 38,
-    fontSize: 12,
+    fontSize: 13,
     fontVariant: ['tabular-nums'],
-    textAlign: 'right',
   },
   libraryTrackSortValue: {
     color: colors.lime,
