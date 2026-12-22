@@ -3238,8 +3238,7 @@ const styleDefinitions = {
     backgroundColor: '#252C20',
     borderRadius: 14,
     marginHorizontal: -10,
-    paddingLeft: 12,
-    paddingRight: 10,
+    paddingHorizontal: 10,
   },
   libraryCheck: {
     width: 24,
@@ -3488,15 +3487,13 @@ const styleDefinitions = {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingLeft: 2,
     paddingVertical: 8,
     borderRadius: 14,
   },
   /** The playing row widens into a faint card (tint set inline); padding keeps its contents in line with the other rows. */
   libraryTrackRowPlaying: {
     marginHorizontal: -10,
-    paddingLeft: 12,
-    paddingRight: 10,
+    paddingHorizontal: 10,
   },
   /** The glow's (and the playing tint's) shape; its accent color is set inline. */
   libraryRowGlow: {
