@@ -140,8 +140,6 @@ const UNDERLINE_TRAIL_DELAY = 90;
 const UNDERLINE_BASE = 100;
 /** Scrolled this far, the big title starts to pass behind the slim bar, which then shows its color and line. */
 const TITLE_LEAVES = 8;
-/** Scrolled this far, the big title and the line under it are wholly behind the bar: only then does the small one show. */
-const TITLE_GONE = 60;
 /** The slim bar's parts only fade, and leave quicker than they come: nothing of it may linger over the big title. */
 const SLIM_IN = { duration: 160, easing: EASE_OUT };
 const SLIM_OUT = { duration: 110, easing: EASE_OUT };
@@ -886,10 +884,12 @@ function LibraryTabBase({
   );
   // Faded by time, not by the scroll position: positions come every 32 ms, so a fling to the top jumped over
   // any fade tied to them, and the title popped in after the list had stopped.
+  /** Scroll offset where the big title's letters are behind the bar and the small title takes over: one of them always shows. */
+  const titleGone = useSharedValue(24);
   const slimBack = useSharedValue(0);
   const slimTitle = useSharedValue(0);
   useAnimatedReaction(
-    () => (scrollY.get() > TITLE_GONE ? 2 : scrollY.get() > TITLE_LEAVES ? 1 : 0),
+    () => (scrollY.get() > titleGone.get() ? 2 : scrollY.get() > TITLE_LEAVES ? 1 : 0),
     (now, was) => {
       if (now === was) return;
       // The color is quick both ways: rows already pass behind it.
@@ -991,12 +991,18 @@ function LibraryTabBase({
       // After the list's first layout. The app opens with the full bar, so the landing must not fold it.
       timers.current.push(
         setTimeout(() => {
+          const list = listRefs.current.songs;
+          const row = list?.getLayout(currentIndex);
+          // In view above the dock already: the list stays at its top, title and all.
+          if (list && row && list.getFirstItemOffset() + row.y + row.height <= list.getWindowSize().height - Number(paddingBottom)) {
+            return;
+          }
           holdBar(600);
           goToCurrent(false);
         }, 120),
       );
     }
-  }, [currentIndex, goToCurrent, isSongKnown, pageVisible, searching, view]);
+  }, [currentIndex, goToCurrent, isSongKnown, paddingBottom, pageVisible, searching, view]);
 
   /** Which way the playing song is when it is off screen; null when it shows (or there is none). */
   const [offScreen, setOffScreen] = useState<'up' | 'down' | null>(null);
@@ -1200,7 +1206,14 @@ function LibraryTabBase({
   const listHeader = (
     <>
       <View style={styles.libraryIntro}>
-        <Text accessibilityRole="header" style={styles.libraryHeading}>
+        <Text
+          accessibilityRole="header"
+          style={styles.libraryHeading}
+          // Its letters stand on a line four fifths down its height, at any text size.
+          onLayout={(event) => {
+            titleGone.set(Number(paddingTop) + Number(styles.libraryIntro.marginTop) + event.nativeEvent.layout.height * 0.8 - slimBarHeight);
+          }}
+        >
           Library
         </Text>
         <Text style={styles.libraryDescription}>
@@ -1469,7 +1482,7 @@ function LibraryTabBase({
       ) : null}
 
       {/*
-        The slim bar: the page color as the big title goes behind it, the name once it is gone,
+        The slim bar: the page color as the big title goes behind it, the name once its letters are gone,
         then search and sort join it once the header's own row has gone.
       */}
       <View
