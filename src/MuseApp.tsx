@@ -869,6 +869,7 @@ export function MuseApp({
    * back to setup. A problem with one saved item never resets the rest.
    */
   const restoreSavedLibrary = useCallback(async () => {
+    let blockedIds: string[] = [];
     try {
       const permission = await getPermissionsAsync(false, ['audio']);
       if (!permission.granted) {
@@ -899,7 +900,6 @@ export function MuseApp({
       ]);
 
       // Unreadable folder choices just mean asking for them again.
-      let blockedIds: string[] = [];
       let hasValidRules = savedRules !== null;
       if (savedRules !== null) {
         try {
@@ -939,6 +939,8 @@ export function MuseApp({
       }
     } catch (error) {
       playbackController.enablePersistence();
+      // Back from the error page can open setup, which saves the folders it was given.
+      setBlockedFolderIds(blockedIds);
       setErrorMessage(
         error instanceof Error ? error.message : 'An unexpected error occurred.',
       );
@@ -1225,6 +1227,7 @@ export function MuseApp({
     } catch {
       return 'denied';
     }
+    setErrorMessage('');
     scanJob.current ??= loadMusicLibrary()
       .then(async (library) => {
         // A cache that fails to save only means the next launch rescans.
@@ -2108,6 +2111,7 @@ export function MuseApp({
             onRequestAccess={requestAccess}
             onRescan={rescanForSetup}
             library={scannedLibrary}
+            scanFailed={errorMessage !== ''}
             trackCount={trackCount}
             blockedFolderIds={blockedFolderIds}
             onToggleFolder={toggleFolder}

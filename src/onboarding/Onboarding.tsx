@@ -134,6 +134,8 @@ type Props = {
   onRescan: () => void;
   /** What the scan found; null until it is done. */
   library: { folders: MusicFolder[]; tracks: MusicTrack[] } | null;
+  /** The scan ended without a library. Finishing setup then opens the error page, which can try again. */
+  scanFailed: boolean;
   /** The songs Muse will show, counted as Home counts them: skipped audio, hidden file types and folders turned off are left out. */
   trackCount: number;
   blockedFolderIds: string[];
@@ -146,7 +148,7 @@ type Props = {
 };
 
 export function Onboarding(props: Props) {
-  const { mode, library, trackCount, onRequestAccess, onFinish } = props;
+  const { mode, library, scanFailed, trackCount, onRequestAccess, onFinish } = props;
   const tokens = useTokens();
   const insets = useSafeAreaInsets();
   const flow = mode === 'replay' ? REPLAY_FLOW : FIRST_FLOW;
@@ -266,7 +268,9 @@ export function Onboarding(props: Props) {
     mode === 'replay' || access !== 'granted'
       ? null
       : !library
-        ? 'scanning'
+        ? scanFailed
+          ? "Couldn't find your music"
+          : 'scanning'
         : foundOn === step
           ? `Found ${trackCount.toLocaleString('en-US')} ${trackCount === 1 ? 'song' : 'songs'}`
           : null;
@@ -1304,24 +1308,32 @@ function YouStep({ goalMinutes, onChangeGoal }: { goalMinutes: number; onChangeG
 
 function FoldersStep({
   library,
+  scanFailed,
   blockedFolderIds,
   onToggleFolder,
   onIncludeAllFolders,
   onRescan,
   accent,
 }: Props & { tracks: MusicTrack[] }) {
+  const tokens = useTokens();
   return (
     <>
       <Heading title="Choose your folders" text="Muse plays songs from the folders you keep on. You can change this in Settings." />
-      <FolderPicker
-        folders={library?.folders ?? []}
-        tracks={library?.tracks ?? []}
-        blockedFolderIds={blockedFolderIds}
-        onToggleFolder={onToggleFolder}
-        onIncludeAllFolders={onIncludeAllFolders}
-        accent={accent}
-        waiting={!library}
-      />
+      {!library && scanFailed ? (
+        <Text style={[local.caption, local.left, { color: tokens.muted }]}>
+          Muse could not find your music this time. Finish setup, then tap Try again.
+        </Text>
+      ) : (
+        <FolderPicker
+          folders={library?.folders ?? []}
+          tracks={library?.tracks ?? []}
+          blockedFolderIds={blockedFolderIds}
+          onToggleFolder={onToggleFolder}
+          onIncludeAllFolders={onIncludeAllFolders}
+          accent={accent}
+          waiting={!library}
+        />
+      )}
       <AllFilesRow title="More formats" accent={accent} onGranted={onRescan} />
     </>
   );
