@@ -421,7 +421,7 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   swipeable?: boolean;
   /** Undefined outside a selection; otherwise whether this row is picked. */
   selected?: boolean;
-  /** The A-Z strip shows on the right edge: the ⋯ stays clear of the letters and their touch area. */
+  /** The A-Z strip shows on the right edge: the ⋯ stays clear of the letters. */
   besideLetters?: boolean;
   onPlayTrack: (track: MusicTrack) => void;
   /** A long press: the song menu, or (Library) starting a selection. */

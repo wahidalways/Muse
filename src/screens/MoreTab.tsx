@@ -506,7 +506,7 @@ function MoreTabBase({
   );
 }
 
-/** Text at the end of a smart list's rows, in its own order: plays, stars, when. */
+/** Text after the artist on a smart list's rows, in its own order: plays, stars, when. */
 function listValue(kind: SmartListId, list: SongList, track: MusicTrack): string | null {
   if (kind === 'recentlyAdded') return track.dateAdded ? formatShortDate(track.dateAdded) : null;
   const value = list.values?.get(track.id);
