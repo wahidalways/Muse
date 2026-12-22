@@ -55,8 +55,8 @@ export function SwipeQueue({
     const { onPlayNext: playNext, onAddToQueue: addToQueue } = actions.current;
     (side > 0 ? playNext : addToQueue)();
   }, []);
-  // The strip (about 20 views) is built when a finger lands on the row, well before a swipe can start (14 points
-  // sideways), and let go once the row is back: unbuilt, a scrolling list's rows had it all synced every frame.
+  // The strip (about 20 views) is built once a swipe starts, and let go once the row is back: kept built, every
+  // frame of a scroll synced it, and built as the finger lands, it made each fling's first frame late.
   const [stripBuilt, setStripBuilt] = useState(false);
   const letGo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const buildStrip = useCallback(() => {
@@ -72,12 +72,9 @@ export function SwipeQueue({
     enabled,
     activeOffsetX: [-14, 14],
     failOffsetY: [-10, 10],
-    onBegin: () => {
-      'worklet';
-      scheduleOnRN(buildStrip);
-    },
     onActivate: () => {
       'worklet';
+      scheduleOnRN(buildStrip);
       sidewaysDragLock.set(true);
     },
     onUpdate: (event) => {
