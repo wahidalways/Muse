@@ -872,6 +872,18 @@ export function MuseApp({
     try {
       const permission = await getPermissionsAsync(false, ['audio']);
       if (!permission.granted) {
+        // Only the permission may be gone: setup starts from the choices saved before, as finishing it saves them again.
+        const savedRules = await AsyncStorage.getItem(FOLDER_RULES_KEY);
+        if (savedRules === null) {
+          // New installs start Joined; people who set Muse up before keep theirs.
+          setPreference('miniDock', 'joined');
+        } else {
+          try {
+            setBlockedFolderIds(parseFolderRules(savedRules));
+          } catch {
+            // Unreadable folder choices just mean asking for them again.
+          }
+        }
         setOnboardingMode('first');
         setScreen('onboarding');
         return;
@@ -2096,6 +2108,7 @@ export function MuseApp({
             onRequestAccess={requestAccess}
             onRescan={rescanForSetup}
             library={scannedLibrary}
+            trackCount={trackCount}
             blockedFolderIds={blockedFolderIds}
             onToggleFolder={toggleFolder}
             onIncludeAllFolders={() => setBlockedFolderIds([])}

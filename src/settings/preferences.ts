@@ -150,7 +150,7 @@ const DEFAULTS: Preferences = {
   seekBars: {},
   volumeBars: {},
   playButton: 'accent',
-  // Floating for people who set up Muse before Joined existed; setup saves Joined for new installs.
+  // Floating for people who set up Muse before Joined existed; MuseApp saves Joined for new installs, just before setup.
   miniDock: 'floating',
   libraryTabs: 'albums-artists',
   shortAudioSeconds: 30,
