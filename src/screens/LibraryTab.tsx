@@ -374,12 +374,13 @@ const SCROLL_SETTLE_MS = 180;
 const HALF_VISIBLE = { itemVisiblePercentThreshold: 50, minimumViewTime: 0 };
 
 /** The playing row's time left. Its own component: it re-renders every second, the row does not. */
-function PlayingTimeLeft({ duration }: { duration: number }) {
+function PlayingTimeLeft({ duration, dot }: { duration: number; dot: ReactNode }) {
   // Hidden pages stop the clock (it catches up when shown). Read here, so only the playing row follows page changes.
   const live = useContext(PageVisible);
   const { currentTime, duration: known } = usePlaybackProgress(live);
   const length = known > 0 ? known : duration;
-  return setApart(`−${formatTrackDuration(Math.max(0, length - Math.min(currentTime, length)))}`);
+  // Some files (voice notes) have no length until the player opens them.
+  return length > 0 ? <>{dot}{setApart(`−${formatTrackDuration(Math.max(0, length - Math.min(currentTime, length)))}`)}</> : null;
 }
 
 export const LibraryTrackRow = memo(function LibraryTrackRow({
@@ -430,6 +431,8 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
   const canQueue = swipeable && !selecting && Boolean(track.uri);
   const accent = String(styles.libraryTrackTitleCurrent.color);
   const faint = seeThrough(styles.libraryTrackSubtitle.color, '80');
+  // A non-breaking space first: browsers drop a plain one at the start of a line.
+  const dot = <Text style={{ color: faint }}>{'\u00A0· '}</Text>;
   // The row is read as one, so its label says the second line too; stars are said in words.
   const value = valueLabel ?? (track.duration > 0 ? formatTrackDuration(track.duration) : '');
   const spoken = [track.title, subtitle, isFavorite && 'Favorite', /^★+$/.test(value) ? `${value.length} of 5 stars` : value]
@@ -468,7 +471,8 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
           pressed && styles.sortSheetOptionPressed,
         ]}
       >
-        {isCurrent && (
+        {/* Not while picking songs: a card means picked there. */}
+        {isCurrent && !selecting && (
           // A child, not the row's own background, so a swipeable row stays opaque over its swipe strip.
           <View
             pointerEvents="none"
@@ -500,16 +504,12 @@ export const LibraryTrackRow = memo(function LibraryTrackRow({
             >
               {withFaintSeparators(subtitle, ' · ', highlight, styles.libraryMatch, { color: faint })}
             </Text>
-            {(valueLabel !== null || track.duration > 0) && (
+            {(valueLabel !== null || isCurrent || track.duration > 0) && (
               <Text numberOfLines={1} style={[styles.libraryTrackDuration, valueLabel !== null && styles.libraryTrackSortValue]}>
-                {/* A non-breaking space first: browsers drop a plain one at the start of a line. */}
-                <Text style={{ color: faint }}>{'\u00A0· '}</Text>
-                {valueLabel !== null ? (
-                  setApart(valueLabel)
-                ) : isCurrent ? (
-                  <PlayingTimeLeft duration={track.duration} />
+                {valueLabel === null && isCurrent ? (
+                  <PlayingTimeLeft duration={track.duration} dot={dot} />
                 ) : (
-                  formatTrackDuration(track.duration)
+                  <>{dot}{valueLabel !== null ? setApart(valueLabel) : formatTrackDuration(track.duration)}</>
                 )}
               </Text>
             )}
