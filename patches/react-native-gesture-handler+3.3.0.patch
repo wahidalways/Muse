@@ -1,0 +1,35 @@
+diff --git a/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/core/GestureHandlerOrchestrator.kt b/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/core/GestureHandlerOrchestrator.kt
+index 4917f84..7451a2e 100644
+--- a/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/core/GestureHandlerOrchestrator.kt
++++ b/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/core/GestureHandlerOrchestrator.kt
+@@ -642,15 +642,17 @@ class GestureHandlerOrchestrator(
+ 
+     // if the pointer is inside the view but it overflows its parent, handlers attached to the parent
+     // might not have been extracted (pointer might be in a child, but may be outside parent)
+-    if (coords[0] in 0f..view.width.toFloat() &&
+-      coords[1] in 0f..view.height.toFloat() &&
++    val isInside = coords[0] in 0f..view.width.toFloat() && coords[1] in 0f..view.height.toFloat()
++    if (isInside &&
+       isViewOverflowingParent(view) &&
+       extractAncestorHandlers(view, coords, pointerId, event)
+     ) {
+       found = true
+     }
+ 
+-    if (view is ReactCompoundView) {
++    // Muse: only a view under the finger is asked. Views that do not clip are walked wherever the finger is, and each
++    // text measured itself to find the letter at this x: most of the cost of a finger landing on a song list.
++    if (isInside && view is ReactCompoundView) {
+       // Some implementations (e.g. RNScreens' DimmingView) intentionally throw from `reactTagForTouch`
+       val tagForCoords =
+         try {
+@@ -684,8 +686,8 @@ class GestureHandlerOrchestrator(
+     val pointerId = event.getPointerId(actionIndex)
+     tempCoords[0] = event.getX(actionIndex)
+     tempCoords[1] = event.getY(actionIndex)
++    // Muse: upstream then calls extractGestureHandlers(wrapperView) too, which walks the same tree a second time.
+     traverseWithPointerEvents(wrapperView, tempCoords, pointerId, event)
+-    extractGestureHandlers(wrapperView, tempCoords, pointerId, event)
+   }
+ 
+   private fun shouldIgnoreSubtreeIfGestureHandlerRootView(view: View) =
