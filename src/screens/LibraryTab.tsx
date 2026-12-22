@@ -138,12 +138,13 @@ const UNDERLINE_TIMING = { duration: 320, easing: Easing.bezier(0.25, 0.9, 0.3, 
 const UNDERLINE_TRAIL_DELAY = 90;
 /** The line's drawn width; scaleX stretches it to each word's width. */
 const UNDERLINE_BASE = 100;
-const TOOLS_TIMING = { duration: 180, easing: EASE_OUT };
-/** Scrolled this far, the big title sits wholly behind the slim bar, which then fades in over it. */
-const TITLE_GONE = 32;
-/** In quickly, before the rows pass behind it; out softly, since EASE_OUT's first frame looks like a cut there. */
+/** Scrolled this far, the big title starts to pass behind the slim bar, which then shows its color and line. */
+const TITLE_LEAVES = 8;
+/** Scrolled this far, the big title and the line under it are wholly behind the bar: only then does the small one show. */
+const TITLE_GONE = 60;
+/** The slim bar's parts only fade, and leave quicker than they come: nothing of it may linger over the big title. */
 const SLIM_IN = { duration: 160, easing: EASE_OUT };
-const SLIM_OUT = { duration: 220, easing: Easing.out(Easing.quad) };
+const SLIM_OUT = { duration: 110, easing: EASE_OUT };
 
 const getTrackKey = (track: MusicTrack) => track.id;
 const getGroupKey = (group: TrackGroup) => group.key;
@@ -878,29 +879,27 @@ function LibraryTabBase({
     () => scrollY.get() > searchGone.get(),
     (shown, was) => {
       if (shown !== was) {
-        tools.set(withTiming(shown ? 1 : 0, TOOLS_TIMING));
+        tools.set(withTiming(shown ? 1 : 0, shown ? SLIM_IN : SLIM_OUT));
         scheduleOnRN(setAreToolsShown, shown);
       }
     },
   );
   // Faded by time, not by the scroll position: positions come every 32 ms, so a fling to the top jumped over
   // any fade tied to them, and the title popped in after the list had stopped.
-  const slim = useSharedValue(0);
+  const slimBack = useSharedValue(0);
+  const slimTitle = useSharedValue(0);
   useAnimatedReaction(
-    () => scrollY.get() > TITLE_GONE,
-    (gone, was) => {
-      if (gone !== was) slim.set(withTiming(gone ? 1 : 0, gone ? SLIM_IN : SLIM_OUT));
+    () => (scrollY.get() > TITLE_GONE ? 2 : scrollY.get() > TITLE_LEAVES ? 1 : 0),
+    (now, was) => {
+      if (now === was) return;
+      // The color is quick both ways: rows already pass behind it.
+      slimBack.set(withTiming(now > 0 ? 1 : 0, SLIM_OUT));
+      slimTitle.set(withTiming(now > 1 ? 1 : 0, now > 1 ? SLIM_IN : SLIM_OUT));
     },
   );
-  const slimBackStyle = useAnimatedStyle(() => ({ opacity: slim.get() }));
-  const slimTitleStyle = useAnimatedStyle(() => ({
-    opacity: slim.get(),
-    transform: [{ translateY: (1 - slim.get()) * 6 }],
-  }));
-  const toolsStyle = useAnimatedStyle(() => ({
-    opacity: tools.get(),
-    transform: [{ translateY: (1 - tools.get()) * 6 }],
-  }));
+  const slimBackStyle = useAnimatedStyle(() => ({ opacity: slimBack.get() }));
+  const slimTitleStyle = useAnimatedStyle(() => ({ opacity: slimTitle.get() }));
+  const toolsStyle = useAnimatedStyle(() => ({ opacity: tools.get() }));
   const barScroll = useBarScroll();
   const settleAfterFling = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -1470,7 +1469,7 @@ function LibraryTabBase({
       ) : null}
 
       {/*
-        The slim bar: the page color and name fade in once the big title is behind it,
+        The slim bar: the page color as the big title goes behind it, the name once it is gone,
         then search and sort join it once the header's own row has gone.
       */}
       <View
