@@ -1,5 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import { noteTouch } from '../utils/useBuiltInSteps';
 
 /**
  * Whether the glass tab bar is shrunk to its small form. Any page's scroll
@@ -92,6 +93,10 @@ export function useBarScrollAt() {
   return useCallback((y: number, contentHeight: number, viewHeight: number) => {
     const delta = y - lastY.current;
     lastY.current = y;
+    // A fling still coasts after the finger is gone, and React Native reports no touches while a list is dragged.
+    if (Date.now() >= heldUntil) {
+      noteTouch();
+    }
     if (y <= TOP_ZONE) {
       travel.current = 0;
       setBarMinimized(false);
