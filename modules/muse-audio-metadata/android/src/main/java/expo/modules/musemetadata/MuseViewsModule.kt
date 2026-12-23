@@ -97,6 +97,10 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
 
+  // A fade goes to each child, as in React Native's own views. By default Android fades a group as one picture cut to
+  // its edges: the tab bar's card reaches above its box, and its top would go missing in mid-fade (BottomTabs.tsx).
+  override fun hasOverlappingRendering() = false
+
   override fun setAlpha(alpha: Float) {
     super.setAlpha(alpha)
     if (hideAtZeroAlpha) {

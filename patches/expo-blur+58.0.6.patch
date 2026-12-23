@@ -90,7 +90,7 @@ new file mode 100644
 index 0000000..3877e7b
 --- /dev/null
 +++ b/node_modules/expo-blur/android/src/main/java/eightbitlab/com/blurview/CroppedRenderNodeBlurController.java
-@@ -0,0 +1,548 @@
+@@ -0,0 +1,566 @@
 +/*
 + * BlurView, Copyright 2025 Dmytro Saviuk (github.com/Dimezis/BlurView), Apache License 2.0.
 + * Changed for Muse (2026): a copy of RenderNodeBlurController from BlurView
@@ -131,6 +131,7 @@ index 0000000..3877e7b
 +import android.graphics.drawable.Drawable;
 +import android.os.Build;
 +import android.util.Log;
++import android.view.View;
 +import android.view.ViewTreeObserver;
 +
 +import androidx.annotation.NonNull;
@@ -368,6 +369,12 @@ index 0000000..3877e7b
 +        if (band == null) {
 +            return;
 +        }
++        if (isSeeThrough()) {
++            // The form of the tab bar that waits its turn: it draws nothing, so the band need not reach it.
++            needTop = 0;
++            needBottom = 0;
++            return;
++        }
 +        int margin = (int) Math.ceil(blurRadius * scaleFactor * 2) + 4;
 +        int top = getTop();
 +        needTop = Math.max(0, top - margin);
@@ -384,6 +391,17 @@ index 0000000..3877e7b
 +        } else {
 +            placeWindow(false);
 +        }
++    }
++
++    private boolean isSeeThrough() {
++        View view = blurView;
++        while (view != null) {
++            if (view.getAlpha() <= 0.001f) {
++                return true;
++            }
++            view = view.getParent() instanceof View ? (View) view.getParent() : null;
++        }
++        return false;
 +    }
 +
 +    /** Records this view's window: the band, shifted so this view's part of it lands at (0, 0). */
