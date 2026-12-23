@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
+import { Paths } from 'expo-file-system';
 
 import { getArtworkFile, getCoverThumb, getFullCover } from '../../modules/muse-audio-metadata';
 import type { MusicTrack } from '../types';
@@ -108,6 +109,17 @@ function showTogether(show: () => void) {
   }
 }
 
+/**
+ * Where the native module keeps a song's list cover (readBestThumb, readArtworkFile). After each start every cover
+ * had to be asked for again, so rows came in with plain tiles, also in a fast scroll. A cover saved earlier now shows
+ * at once, while the phone is still asked: it makes the file when it is not there.
+ */
+function savedThumb(trackId: string, best: boolean): string | null {
+  savedThumbs ??= `${Paths.cache.uri.replace(/\/*$/, '')}/muse-artwork`;
+  return /^\d+$/.test(trackId) ? `${savedThumbs}/${best ? 'best' : 'track'}-${trackId}.jpg` : null;
+}
+let savedThumbs: string | undefined;
+
 type ArtworkState = { uri: string | null; pending: boolean };
 const NO_COVER: ArtworkState = { uri: null, pending: false };
 
@@ -153,7 +165,9 @@ function useArtworkUri(track: MusicTrack, variant: Variant, best: boolean, enabl
   if (resolvedArtwork.has(key)) {
     return { uri: resolvedArtwork.get(key) ?? null, pending: false };
   }
-  return loaded?.key === key ? { uri: loaded.uri, pending: false } : { uri: null, pending: true };
+  return loaded?.key === key
+    ? { uri: loaded.uri, pending: false }
+    : { uri: variant === 'thumb' ? savedThumb(track.id, best) : null, pending: true };
 }
 
 /** What a song's Muse art is drawn from: its album (or folder, or title when untagged). */
@@ -205,7 +219,10 @@ export function AlbumArtwork({
   // Recycled list rows reuse the component for a different song, and that
   // song's art must still get its own try.
   const [failedUri, setFailedUri] = useState<string | null>(null);
-  const showBelow = below !== null && failedUri !== below;
+  // The small one gets a second try once the phone has answered: the first can come before its file is made.
+  const [failedBelow, setFailedBelow] = useState<{ uri: string; times: number } | null>(null);
+  const failures = failedBelow !== null && failedBelow.uri === below ? failedBelow.times : 0;
+  const showBelow = below !== null && failures < (thumb.pending ? 1 : 2);
   const showAbove = above !== null && failedUri !== above;
   // Muse art only once it is known there is no cover. While a cover is still
   // being read the tile stays plain, so bright art never flashes before it.
@@ -241,13 +258,14 @@ export function AlbumArtwork({
       )}
       {showBelow && (
         <Image
+          key={failures}
           accessibilityLabel={`${track.album || track.title} album cover`}
           source={{ uri: below }}
           resizeMode="cover"
           resizeMethod={resizeMethod}
           resizeMultiplier={resizeMultiplier}
           style={styles.playerArtworkImage}
-          onError={() => setFailedUri(below)}
+          onError={() => setFailedBelow({ uri: below, times: failures + 1 })}
           // No fade: recycled rows would visibly flash as they scroll in.
           fadeDuration={0}
         />
