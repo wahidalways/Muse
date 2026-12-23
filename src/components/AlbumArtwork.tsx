@@ -95,6 +95,19 @@ export function artworkReady(track: MusicTrack): boolean {
   );
 }
 
+/**
+ * List covers read from the phone arrive one by one, and each arrival was a
+ * React update of its own, which sends every running animation's values again:
+ * about 20 of them while Home opened. Those that arrive close together show together.
+ */
+const COVER_BATCH_MS = 120;
+const arrivals: (() => void)[] = [];
+function showTogether(show: () => void) {
+  if (arrivals.push(show) === 1) {
+    setTimeout(() => arrivals.splice(0).forEach((next) => next()), COVER_BATCH_MS);
+  }
+}
+
 type ArtworkState = { uri: string | null; pending: boolean };
 const NO_COVER: ArtworkState = { uri: null, pending: false };
 
@@ -115,8 +128,15 @@ function useArtworkUri(track: MusicTrack, variant: Variant, best: boolean, enabl
     }
     let isActive = true;
     void requestArtwork(track.id, variant, best).then((uri) => {
-      if (isActive) {
-        setLoaded({ key, uri });
+      const show = () => {
+        if (isActive) {
+          setLoaded({ key, uri });
+        }
+      };
+      if (variant === 'thumb') {
+        showTogether(show);
+      } else {
+        show();
       }
     });
     return () => {
