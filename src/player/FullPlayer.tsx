@@ -108,8 +108,8 @@ const ARTWORK_SPRING = { duration: 500, dampingRatio: 0.72, reduceMotion: Reduce
 /** Cover to Lyrics / Up Next and back: the cover flies to (or from) the top row. */
 const MODE_TIMING = { duration: 340, easing: Easing.bezier(0.3, 0.9, 0.25, 1), reduceMotion: ReduceMotion.System } as const;
 /** Up Next is built this long after the first open, once the opening's last motion is over (Sleeve's obi lands
- * 420 ms after the player settles). Built at the settle, its ~290 views landed mid-drop: two 30 ms frames. */
-const QUEUE_BUILD_MS = PLAYER_SETTLE_MS + 450;
+ * 260 ms after the player settles). Built at the settle, its ~290 views landed mid-drop: two 30 ms frames. */
+const QUEUE_BUILD_MS = PLAYER_SETTLE_MS + 290;
 /** The record turns once in this long: slow, like a calm 33. */
 const VINYL_TURN_MS = 7200;
 /** Minimal type's title is already display size, so the phone's text size grows it at most this much. */

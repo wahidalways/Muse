@@ -76,6 +76,7 @@ import { ConfirmSheet, type ConfirmRequest } from '../components/ConfirmSheet';
 import { HomePreview } from '../onboarding/previews';
 import { SkipAudioFrom } from '../components/FolderPicker';
 import { pickBackup, previewBackup, restoreBackup, saveBackup, savedDataSizes } from '../settings/backup';
+import { LONG_TRACK_SECONDS, type ContinueTracks } from '../library/continueRules';
 import { checkForUpdate, isNewer, shortVersion, type UpdateCheck } from '../settings/updates';
 import { changeUpdatePrompt, isSnoozed, useUpdatePrompt } from '../settings/updatePrompt';
 import { DEMO_UPDATE, DEMO_WHATS_NEW, UpdatePopup, type AvailableUpdate } from '../components/UpdatePrompt';
@@ -134,6 +135,11 @@ const START_TABS: { id: StartTab; label: string; accessibilityLabel: string }[] 
   { id: 'library', label: 'Library', accessibilityLabel: 'Library' },
   { id: 'more', label: 'Collections', accessibilityLabel: 'Collections' },
 ];
+const CONTINUE: { id: ContinueTracks; label: string }[] = [
+  { id: 'never', label: 'Start over' },
+  { id: 'long', label: `Over ${LONG_TRACK_SECONDS / 60} min` },
+  { id: 'all', label: 'Every song' },
+];
 const PREVIOUS: { id: PreviousButton; label: string }[] = [
   { id: 'restart', label: 'Restart first' },
   { id: 'back', label: 'Always go back' },
@@ -181,6 +187,7 @@ const SEARCH_INDEX: [string, string, Exclude<SettingsPage, 'search'>, string][] 
   ['volume', 'Volume slider', 'player', 'loudness media line bar style'],
   ['equalizer', 'Equalizer', 'sound', 'bass treble eq preset'],
   ['crossfade', 'Crossfade', 'sound', 'fade gap between songs gapless'],
+  ['continueTracks', 'Start over or continue', 'sound', 'where I stopped resume remember position start over podcast audiobook story long'],
   ['pauseOnDisconnect', 'Pause on disconnect', 'sound', 'bluetooth unplug headphones'],
   ['resumeOnConnect', 'Resume on reconnect', 'sound', 'bluetooth headphones connect'],
   ['previous', 'Previous button', 'player', 'back restart rewind'],
@@ -979,6 +986,28 @@ function SoundPage({ accent, equalizerPreset, onOpenEqualizer }: Props) {
             accent={switchColor}
             disabled={!canResume || !preferences.pauseOnDisconnect}
           />
+        </Find>
+      </SettingsSection>
+
+      <SettingsSection large title="Coming back to a song" inset={16} footer="A finished song always starts from the beginning.">
+        <Find id="continueTracks">
+          <SettingsBlock
+            title="Start over or continue"
+            subtitle={
+              preferences.continueTracks === 'long'
+                ? `Songs over ${LONG_TRACK_SECONDS / 60} minutes go on where you left them`
+                : preferences.continueTracks === 'all'
+                  ? 'Every song goes on where you left it'
+                  : 'Every song starts from the beginning'
+            }
+          >
+            <Segmented
+              label="Start over or continue"
+              options={CONTINUE}
+              value={preferences.continueTracks}
+              onChange={(value) => setPreference('continueTracks', value)}
+            />
+          </SettingsBlock>
         </Find>
       </SettingsSection>
 

@@ -45,7 +45,7 @@ export function usePlayerTransition(): PlayerTransition {
 }
 
 /** How long the player takes to open or close. */
-export const PLAYER_SETTLE_MS = 480;
+export const PLAYER_SETTLE_MS = 360;
 
 /** Critically damped: no bounce past either end, which would show a gap. */
 const PLAYER_SPRING = {

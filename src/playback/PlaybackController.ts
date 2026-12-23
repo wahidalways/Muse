@@ -15,6 +15,7 @@ import { syncNotificationButtons } from './notificationButtons';
 import { subscribeSongCovers } from '../library/covers';
 import { getPreferences, SLEEP_FADE_SECONDS, subscribePreferences } from '../settings/preferences';
 import { getTrackSpeed, subscribeTrackSpeeds } from '../library/trackSpeeds';
+import { getStartSpot, keepSpot, loadTrackSpots } from '../library/trackSpots';
 import { startEqualizer } from '../equalizer/equalizerStore';
 import { isBitPerfectEngaged, subscribeOutput } from './output';
 import type { MusicTrack, RepeatMode } from '../types';
@@ -186,6 +187,7 @@ export class PlaybackController {
   private fadeTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
+    void loadTrackSpots();
     this.player = createAudioPlaylist({
       sources: [],
       updateInterval: STATUS_INTERVAL_MS,
@@ -322,17 +324,36 @@ export class PlaybackController {
   /**
    * Switches the current song, with its position reset to the start at once.
    * Otherwise the progress bar keeps the old song's position until the
-   * player's next report and jumps back a moment later.
+   * player's next report and jumps back a moment later. A track left halfway
+   * goes on from there (Settings, Start over or continue): its start is that
+   * spot, and `seekToStart` takes the native player to it.
    */
   private showTrack(partial: Partial<PlaybackSnapshot> & { currentTrack: MusicTrack | null }) {
     const isNewSong = partial.currentTrack?.id !== this.snapshot.currentTrack?.id;
     if (isNewSong) {
-      this.pendingSeek = null;
-      this.updateProgress({ currentTime: 0, duration: partial.currentTrack?.duration ?? 0 });
+      const next = partial.currentTrack;
+      const start = next ? getStartSpot(next.id, next.duration) : 0;
+      this.pendingSeek = start > 0 ? start : null;
+      this.updateProgress({ currentTime: start, duration: next?.duration ?? 0 });
     }
     this.update(partial);
     if (isNewSong) {
       this.applyTrackSpeed();
+    }
+  }
+
+  /** Call before the player is touched: clearing it can report 0 seconds for the song being left. */
+  private keepCurrentSpot() {
+    const { currentTrack } = this.snapshot;
+    if (currentTrack) {
+      keepSpot(currentTrack.id, this.progress.currentTime, this.progress.duration || currentTrack.duration);
+    }
+  }
+
+  /** At once, so a continued track is not heard from its beginning first. handleStatus seeks again if this came too early. */
+  private seekToStart() {
+    if (this.pendingSeek !== null) {
+      void this.player.seekTo(this.pendingSeek).catch(() => undefined);
     }
   }
 
@@ -419,7 +440,8 @@ export class PlaybackController {
       // around it and the lock screen, a longer run of blocking calls, load
       // once that frame is up, so a tap still never looks stuck. Reports until
       // then are skipped (windowEditedAt).
-      this.startTappedSong(track.uri, track.title);
+      this.keepCurrentSpot();
+      this.startTappedSong(track);
       this.showTrack({ queue, queueIndex: 0, currentTrack: track, queueSource: source ?? null });
       this.hasCountedCurrentListen = false;
       this.expectPlaying(true);
@@ -438,14 +460,18 @@ export class PlaybackController {
    * The tapped song alone in the player, playing: it becomes queue index 0,
    * and refillWindow adds the songs behind and ahead of it later.
    */
-  private startTappedSong(uri: string, title: string) {
+  private startTappedSong(track: MusicTrack) {
     this.clearExpiredSleepTimer();
     this.pendingSeek = null;
     this.player.clear();
-    this.player.add({ uri, name: title });
+    this.player.add({ uri: track.uri ?? '', name: track.title });
     this.window = [0];
     this.nativeIndex = 0;
     this.player.skipTo(0);
+    const start = getStartSpot(track.id, track.duration);
+    if (start > 0 && track.id !== this.snapshot.currentTrack?.id) {
+      void this.player.seekTo(start).catch(() => undefined);
+    }
     this.resetFade();
     this.windowEditedAt = Date.now();
     this.player.play();
@@ -657,6 +683,7 @@ export class PlaybackController {
     if (!track) {
       return;
     }
+    this.keepCurrentSpot();
     const play = this.snapshot.isPlaying;
     const now = Date.now();
     const burst = now - this.lastSkipAt < SKIP_BURST_MS;
@@ -673,6 +700,9 @@ export class PlaybackController {
     // Reports from the song still playing describe the old one until the player follows.
     this.windowEditedAt = Date.now();
     this.showTrack({ queueIndex, currentTrack: track });
+    if (heldAt !== null) {
+      this.seekToStart();
+    }
     this.hasCountedCurrentListen = false;
     this.setError('');
     const load =
@@ -725,6 +755,9 @@ export class PlaybackController {
 
     // A skip already showing its song (skipShown) does not tell every screen again.
     const shown = this.snapshot.queueIndex === queueIndex && this.snapshot.currentTrack?.id === track.id;
+    if (!shown) {
+      this.keepCurrentSpot();
+    }
     const nativePosition = this.findInWindow(queueIndex);
     if (nativePosition === null) {
       if (!shown) {
@@ -741,6 +774,7 @@ export class PlaybackController {
       if (!shown) {
         this.showTrack({ queueIndex, currentTrack: track });
       }
+      this.seekToStart();
       this.refillWindow();
     }
     this.hasCountedCurrentListen = false;
@@ -859,8 +893,10 @@ export class PlaybackController {
   private sleepNow() {
     this.player.pause();
     this.expectPlaying(false);
-    this.pendingSeek = null;
-    void this.player.seekTo(0).catch(() => undefined);
+    // A continued track's start is its spot, already on its way.
+    if (this.pendingSeek === null) {
+      void this.player.seekTo(0).catch(() => undefined);
+    }
     // A timer ending is a plain pause, not an error (no notice, no Skip).
     this.update({ sleepAtTrackEnd: false });
     this.save();
@@ -1236,6 +1272,16 @@ export class PlaybackController {
       this.listenSeconds += step;
     }
 
+    if (
+      !isStale &&
+      this.pendingSeek !== null &&
+      !this.isApplyingSeek &&
+      status.currentIndex === this.nativeIndex &&
+      status.currentTime >= this.pendingSeek - 1
+    ) {
+      // seekToStart got there: a second seek would be heard as a jump back.
+      this.pendingSeek = null;
+    }
     const pendingSeek = this.pendingSeek;
     if (isStale) {
       // Keep the fade going on the position this controller knows.
@@ -1340,7 +1386,9 @@ export class PlaybackController {
     // a song ended. Another queue spot is a new song even with the same id,
     // and a one-song queue on repeat-all plays the same spot again.
     const isNewSong = queueIndex !== this.snapshot.queueIndex || this.snapshot.queue.length === 1;
+    this.keepCurrentSpot();
     this.showTrack({ queueIndex, currentTrack: track });
+    this.seekToStart();
     this.refillWindow();
     if (isNewSong && this.snapshot.sleepAtTrackEnd && this.snapshot.isPlaying) {
       // The song ended on its own (skips move the native index themselves, so they never land here).
@@ -1422,7 +1470,6 @@ export class PlaybackController {
 
   /** Replaces the native playlist with a fresh window centred on a song. */
   private loadWindowAt(queueIndex: number) {
-    this.pendingSeek = null;
     const indices = [queueIndex];
     for (let count = 0; count < TRACKS_BEHIND; count += 1) {
       const previous = this.neighbour(indices[0], -1);
@@ -1455,6 +1502,7 @@ export class PlaybackController {
     );
     this.nativeIndex = Math.max(0, nativePosition);
     this.player.skipTo(this.nativeIndex);
+    this.seekToStart();
     // Only now: a skip burst's silence lasts until the old song is gone.
     this.resetFade();
     this.windowEditedAt = Date.now();
@@ -1719,6 +1767,7 @@ export class PlaybackController {
       return;
     }
     this.lastSavedAt = Date.now();
+    this.keepCurrentSpot();
     const position = Math.max(0, this.progress.currentTime);
     const positionValue = JSON.stringify({ currentTrackId: currentTrack.id, queueIndex, position });
     // The song and its spot are in the position key; the queue is rewritten only when it changes.

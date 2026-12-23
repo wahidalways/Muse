@@ -854,3 +854,20 @@ console.log('notices checks passed');
   assert.ok(lit.fan.includes('hsla(10, 55%, 76%') && lit.rim === 'hsla(10, 55%, 76%, 0.26)', 'the cover hue, wrapped');
 }
 console.log('vinyl checks passed');
+
+// Continue where I stopped.
+{
+  const { spotToKeep, startSpot } = await import('../src/library/continueRules.ts');
+  assert.equal(spotToKeep(2712.8, 7390, 'long'), 2712, 'a story left halfway');
+  assert.equal(spotToKeep(120, 240, 'long'), null, 'a normal song starts over');
+  assert.equal(spotToKeep(120, 240, 'all'), 120, 'unless every song continues');
+  assert.equal(spotToKeep(120, 7390, 'never'), null);
+  assert.equal(spotToKeep(5, 7390, 'long'), null, 'barely begun');
+  assert.equal(spotToKeep(7340, 7390, 'long'), null, 'as good as finished');
+  assert.equal(spotToKeep(232, 240, 'all'), null, 'the last seconds of a song');
+  assert.equal(startSpot(undefined, 7390, 'long'), 0);
+  assert.equal(startSpot(2712, 7390, 'long'), 2712);
+  assert.equal(startSpot(2712, 0, 'long'), 2712, 'length not known to the library');
+  assert.equal(startSpot(120, 240, 'long'), 0, 'kept under another setting');
+  console.log('continue checks passed');
+}

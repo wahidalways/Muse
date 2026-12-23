@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { createSavedStore } from '../library/savedStore';
 import type { GlassChoice } from '../theme/glassStyle';
+import type { ContinueTracks } from '../library/continueRules';
 import { LEAVE_OUT_IDS, type LeaveOutId } from '../library/leaveOut';
 
 /** Which tab Muse opens on. 'last' reopens where you left off. */
@@ -104,6 +105,8 @@ export type Preferences = {
   /** Files shorter than this many seconds are left out when skipShortAudio is on. */
   shortAudioSeconds: number;
   previousButton: PreviousButton;
+  /** Which tracks go on where they were left (library/continueRules.ts). */
+  continueTracks: ContinueTracks;
   /** The sleep timer lowers the volume over its last SLEEP_FADE_SECONDS. */
   sleepFade: boolean;
   /** Play again when headphones come back, if Muse paused because they went away. */
@@ -155,6 +158,7 @@ const DEFAULTS: Preferences = {
   libraryTabs: 'albums-artists',
   shortAudioSeconds: 30,
   previousButton: 'restart',
+  continueTracks: 'never',
   sleepFade: true,
   resumeOnConnect: false,
   historyPaused: false,
@@ -206,6 +210,7 @@ function parsePreferences(value: unknown): Preferences | null {
       ? (saved.shortAudioSeconds as number)
       : DEFAULTS.shortAudioSeconds,
     previousButton: saved.previousButton === 'back' ? 'back' : 'restart',
+    continueTracks: saved.continueTracks === 'all' || saved.continueTracks === 'long' ? saved.continueTracks : DEFAULTS.continueTracks,
     sleepFade: flag('sleepFade'),
     resumeOnConnect: flag('resumeOnConnect'),
     historyPaused: flag('historyPaused'),

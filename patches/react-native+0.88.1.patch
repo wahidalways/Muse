@@ -1,0 +1,21 @@
+diff --git a/node_modules/react-native/Libraries/Pressability/Pressability.js b/node_modules/react-native/Libraries/Pressability/Pressability.js
+index 0be465b..c1b77f5 100644
+--- a/node_modules/react-native/Libraries/Pressability/Pressability.js
++++ b/node_modules/react-native/Libraries/Pressability/Pressability.js
+@@ -837,6 +837,16 @@ export default class Pressability {
+       top: number,
+     }>,
+   ): boolean {
++    // Muse: a finger still where it landed is on the button, whatever the measured region says. That region comes
++    // from React's layout, which Reanimated's animations update up to 1.5 s late: a tap that slipped a little was lost.
++    const landed = this._touchActivatePosition;
++    if (
++      landed != null &&
++      Math.hypot(landed.pageX - touch.pageX, landed.pageY - touch.pageY) < 20
++    ) {
++      return true;
++    }
++
+     const hitSlop = normalizeRect(this._config.hitSlop);
+     const pressRectOffset = normalizeRect(this._config.pressRectOffset);
+ 

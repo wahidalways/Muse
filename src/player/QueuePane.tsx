@@ -17,6 +17,7 @@ import { getPlaybackController } from '../playback/PlaybackController';
 import { usePlaybackValue } from '../playback/usePlayback';
 import { useAppStyles } from '../theme/styles';
 import { hapticSelection } from '../utils/haptics';
+import { useBuiltInSteps } from '../utils/useBuiltInSteps';
 import { QueueDragGhost, QueueRow, ROW_NUMBER, useQueueDrag, type QueueScroller } from './UpNextList';
 import { PANE_ROW_HEIGHT } from './playerFrame';
 import { usePaneLook } from './skins/PaneLook';
@@ -116,6 +117,8 @@ export const QueuePane = memo(function QueuePane({
     });
     return list;
   }, [current, pastOpen, recent, upcoming]);
+  // Built hidden after the player first opens, a few rows at a time.
+  const builtItems = useBuiltInSteps(items, shown);
   // FlashList fills its first screen in batches. The list fades in once that
   // is done, so rows never pop in while the pane comes in.
   const listShown = useSharedValue(0);
@@ -302,7 +305,7 @@ export const QueuePane = memo(function QueuePane({
       >
         <FlashList
           ref={listRef}
-          data={items}
+          data={builtItems}
           keyExtractor={getKey}
           getItemType={getType}
           renderItem={renderItem}
