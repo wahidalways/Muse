@@ -328,13 +328,15 @@ export const FullPlayer = memo(function FullPlayer({
         ? Math.round(artworkSize * VINYL_SHARE)
         : artworkSize;
   const heroRadius = Math.min(24, Math.max(10, artworkSize * 0.085));
-  /** The flying cover's corners at its drawn size, so it lands with the skin's own corners. */
+  /** The flying cover is drawn as big as a designed skin's own, so both show one picture: at two sizes each song's was read and sent to the GPU twice. */
+  const flySize = bodyVisual ? visualSize : artworkSize;
+  /** Its corners at that size, so it lands with the skin's own. */
   const flyRadius = bodyVisual
-    ? (bodyVisual.radius * artworkSize) / bodyVisual.size
+    ? bodyVisual.radius
     : skin === 'bleed'
       ? 0
       : skin === 'vinyl'
-        ? artworkSize / 2
+        ? flySize / 2
         : heroRadius;
 
   // ---------------------------------------------------------------------------
@@ -776,17 +778,17 @@ export const FullPlayer = memo(function FullPlayer({
     const hasMini = mini.width > 0;
     const heroCx = hero.x + hero.size / 2;
     const heroCy = hero.y + hero.size / 2 + sheetTop(open, transition, windowHeight);
-    const landScale = (hero.size / artworkSize) * artworkScale.get();
+    const landScale = (hero.size / flySize) * artworkScale.get();
     // Without a mini player on screen, it simply rides up with the sheet.
     const fromCx = hasMini ? mini.x - origin.x + mini.width / 2 : heroCx;
     const fromCy = hasMini ? mini.y - origin.y + mini.height / 2 : heroCy;
-    const fromScale = hasMini ? mini.width / artworkSize : landScale;
+    const fromScale = hasMini ? mini.width / flySize : landScale;
     const scale = interpolate(open, [0, 1], [fromScale, landScale]);
     return {
       opacity: 1,
       transform: [
-        { translateX: interpolate(open, [0, 1], [fromCx, heroCx]) - artworkSize / 2 },
-        { translateY: interpolate(open, [0, 1], [fromCy, heroCy]) - artworkSize / 2 },
+        { translateX: interpolate(open, [0, 1], [fromCx, heroCx]) - flySize / 2 },
+        { translateY: interpolate(open, [0, 1], [fromCy, heroCy]) - flySize / 2 },
         { scale },
       ],
     };
@@ -1485,12 +1487,12 @@ export const FullPlayer = memo(function FullPlayer({
       <PlayerSkinSheet visible={sheet === 'skin'} track={shown} tint={tint} onClose={() => setSheet(null)} />
       <Animated.View
         pointerEvents="none"
-        style={[sheetLayout.flyingArt, { width: artworkSize, height: artworkSize, borderRadius: flyRadius }, flyStyle]}
+        style={[sheetLayout.flyingArt, { width: flySize, height: flySize, borderRadius: flyRadius }, flyStyle]}
       >
         {skin === 'vinyl' ? (
-          <VinylDisc track={shown} size={artworkSize} color={vinylColor} />
+          <VinylDisc track={shown} size={flySize} color={vinylColor} />
         ) : (
-          <AlbumArtwork track={shown} size={artworkSize} radius={0} full />
+          <AlbumArtwork track={shown} size={flySize} radius={0} full />
         )}
       </Animated.View>
     </AnimatedHideView>

@@ -151,6 +151,7 @@ import {
 import { loadListeningHistory, saveListeningHistory } from './history/history';
 import { withListenedSeconds } from './history/stats';
 import { formatSongCount } from './utils/format';
+import { noteTouch, whenLeftAlone } from './utils/useBuiltInSteps';
 
 // The widget library needs Muse's own build; Expo Go never loads it.
 const WidgetSync: typeof WidgetSyncType | null =
@@ -206,12 +207,11 @@ const TAP_SLIDE = 28;
 /** Gap between hidden tabs mounting after launch, so each gets its own quiet moment. */
 const TAB_WARM_GAP_MS = 400;
 /**
- * The first hidden tab waits out Home's entrance (about 1.65 s): building a
- * page blocks the UI thread, and mid-entrance that shows as a stutter.
+ * Opened on Home, the first hidden tab waits out its entrance (about 1.65 s): building a
+ * page blocks the UI thread, and mid-entrance that shows as a stutter. Other start pages
+ * have none, and that wait put the building right under the first swipe.
  */
 const HOME_SETTLE_MS = 1700;
-/** Hidden tabs are built only this long after the last touch: a page built mid-scroll drops frames, and a fling still coasts after the finger is gone. */
-const TOUCH_QUIET_MS = 1500;
 /** The launch cover waits this long at most for the listening history, so a stuck read never hides the app. */
 const HISTORY_WAIT_MS = 1500;
 /** How long a committed swipe waits for its page before sliding back anyway. */
@@ -319,10 +319,6 @@ export function MuseApp({
   // After launch the other tabs mount hidden, one at a time, so even a first
   // visit swaps instantly. Leaving the app screens unmounts them, so restart.
   const [warmTabs, setWarmTabs] = useState(0);
-  const lastTouchAt = useRef(-TOUCH_QUIET_MS);
-  const noteTouch = () => {
-    lastTouchAt.current = performance.now();
-  };
   if (screen !== 'app' && warmTabs !== 0) {
     setWarmTabs(0);
   }
@@ -330,18 +326,12 @@ export function MuseApp({
     if (screen !== 'app' || !isLaunchTimeUp || warmTabs >= SWIPE_TABS.length) {
       return;
     }
-    const warmNext = () => {
-      const wait = lastTouchAt.current + TOUCH_QUIET_MS - performance.now();
-      if (wait > 0) {
-        timer = setTimeout(warmNext, wait);
-        return;
-      }
+    return whenLeftAlone(
       // A transition, so a tap or scroll that comes now interrupts building the hidden page.
-      startTransition(() => setWarmTabs((count) => count + 1));
-    };
-    let timer = setTimeout(warmNext, warmTabs === 0 ? HOME_SETTLE_MS : TAB_WARM_GAP_MS);
-    return () => clearTimeout(timer);
-  }, [isLaunchTimeUp, screen, warmTabs]);
+      () => startTransition(() => setWarmTabs((count) => count + 1)),
+      warmTabs === 0 && activeTab === 'home' ? HOME_SETTLE_MS : TAB_WARM_GAP_MS,
+    );
+  }, [activeTab, isLaunchTimeUp, screen, warmTabs]);
   const [searchQuery, setSearchQuery] = useState('');
   /** The page under the glass dock, which the dock blurs on Android. */
   const blurTarget = useRef<ComponentRef<typeof View>>(null);

@@ -20,7 +20,7 @@ import { hapticSelection } from '../utils/haptics';
 import { useBuiltInSteps } from '../utils/useBuiltInSteps';
 import { QueueDragGhost, QueueRow, ROW_NUMBER, useQueueDrag, type QueueScroller } from './UpNextList';
 import { PANE_ROW_HEIGHT } from './playerFrame';
-import { usePaneLook } from './skins/PaneLook';
+import { PaneLookProvider, usePaneLook } from './skins/PaneLook';
 import { withAlpha } from './skins/lens/look';
 import { formatSongCount, formatTrackDuration } from '../utils/format';
 
@@ -49,7 +49,22 @@ const getType = (item: Item) => item.kind;
  * The player builds it ahead and keeps it, hidden while another view shows;
  * hidden, it stays as it was (see sameWhileHidden) and catches up as it is shown.
  */
-export const QueuePane = memo(function QueuePane({
+export function QueuePane(props: QueuePaneProps) {
+  // Its skin's colours too: they come through a context, past sameWhileHidden, and follow each song's cover.
+  // Recolouring every hidden row took about 16 ms of the frame a song change hands over in.
+  const liveLook = usePaneLook();
+  const [look, setLook] = useState(liveLook);
+  if (props.shown && look !== liveLook) {
+    setLook(liveLook);
+  }
+  return (
+    <PaneLookProvider look={look}>
+      <QueueList {...props} />
+    </PaneLookProvider>
+  );
+}
+
+const QueueList = memo(function QueueList({
   shown,
   queue,
   currentIndex,
@@ -117,7 +132,7 @@ export const QueuePane = memo(function QueuePane({
     });
     return list;
   }, [current, pastOpen, recent, upcoming]);
-  // Built hidden after the player first opens, a few rows at a time.
+  // Built hidden after the player first opens, a row at a time.
   const builtItems = useBuiltInSteps(items, shown);
   // FlashList fills its first screen in batches. The list fades in once that
   // is done, so rows never pop in while the pane comes in.

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PixelRatio, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type TextStyle } from 'react-native';
 // The gesture library's ScrollView claims sideways drags before the tab swipe.
 import { ScrollView } from 'react-native-gesture-handler';
@@ -27,8 +27,10 @@ import { EqualizerBars } from '../../components/EqualizerBars';
 import { RepaintBox } from '../../components/RepaintBox';
 import { RollingLine, RollingText } from '../../components/RollingText';
 import { PressableScale } from '../../components/PressableScale';
+import { PageVisible } from '../../components/TabLayer';
 import { formatHour, formatListeningTime, formatTimeAgo, percentChange } from '../../utils/format';
 import { hapticImpact, hapticSelection } from '../../utils/haptics';
+import { STEP_MS, whenLeftAlone } from '../../utils/useBuiltInSteps';
 import { useAppStyles } from '../../theme/styles';
 import { EASE_OUT, SNAP_BACK_SPRING } from '../../motion/motion';
 import type { Recap } from './RecapStory';
@@ -142,14 +144,23 @@ export const PulseBoard = memo(function PulseBoard(props: BoardProps) {
       shortRange(today - 29 * 86_400_000, today),
     );
   }, [board, data, recap, tracksById]);
-  const [shown, setShown] = useState(FIRST_ROWS);
+  // Built ahead while another page or the player is in front, it goes one row at a time, and not while the screen is
+  // touched: those frames are theirs.
+  const visible = useContext(PageVisible);
+  const [shown, setShown] = useState(visible ? FIRST_ROWS : 0);
+  if (visible && shown < FIRST_ROWS) {
+    setShown(FIRST_ROWS);
+  }
   useEffect(() => {
     if (shown >= entries.length) {
       return;
     }
+    if (!visible) {
+      return whenLeftAlone(() => setShown((count) => count + 1), STEP_MS);
+    }
     const frame = requestAnimationFrame(() => setShown((count) => count + 2));
     return () => cancelAnimationFrame(frame);
-  }, [entries.length, shown]);
+  }, [entries.length, shown, visible]);
   // A pair's cell: half the page, less the rule and the gaps either side of it.
   const { width } = useWindowDimensions();
   const half = (width - 2 * Number(styles.content.paddingHorizontal) - 2 * Number(styles.lnRule.marginHorizontal) - 1) / 2;

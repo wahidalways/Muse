@@ -963,8 +963,8 @@ function LibraryTabBase({
   // and a chip brings it back whenever it has scrolled out of view.
 
   const pageVisible = useContext(PageVisible);
-  // Built ahead of the first visit, a few rows at a time.
-  const builtTracks = useBuiltInSteps(filteredTracks, pageVisible);
+  // Built ahead of the first visit, a row at a time.
+  const builtTracks = useBuiltInSteps(filteredTracks, pageVisible, true);
   const currentIndex = useMemo(
     () => (currentTrackId ? filteredTracks.findIndex((track) => track.id === currentTrackId) : -1),
     [currentTrackId, filteredTracks],
