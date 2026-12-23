@@ -160,7 +160,7 @@ index 0000000..d8b1bec
 +  }
 +}
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 53c36f7..edad86d 100644
+index 53c36f7..62727a9 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -25,6 +25,7 @@ import androidx.media3.session.MediaStyleNotificationHelper
@@ -388,7 +388,22 @@ index 53c36f7..edad86d 100644
      removePlayerListener()
      clearArtwork()
      scope.cancel()
-@@ -685,6 +756,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -664,6 +735,14 @@ class AudioControlsService : MediaSessionService() {
+         postOrStartForegroundNotification(startInForeground = false)
+       }
+ 
++      // Muse: a pause while the song still loads never changes "is playing". Untold, Android stayed at "loading":
++      // an endless circle on the lock screen where Play belongs.
++      override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
++        if (playable.player.playbackState == Player.STATE_BUFFERING) {
++          updateSessionCustomLayout(isPlaying = false)
++        }
++      }
++
+       override fun onPlaybackStateChanged(playbackState: Int) {
+         postOrStartForegroundNotification(startInForeground = false)
+       }
+@@ -685,6 +764,8 @@ class AudioControlsService : MediaSessionService() {
  
    companion object {
      private const val CHANNEL_ID = "expo_audio_channel"
