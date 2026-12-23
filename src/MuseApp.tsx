@@ -88,6 +88,7 @@ import { ConfirmSheet, type ConfirmRequest } from './components/ConfirmSheet';
 import { PageVisible, TabLayer } from './components/TabLayer';
 import { setGlassChoice, useGlassStyle } from './theme/glassStyle';
 import { SearchScreen } from './screens/SearchScreen';
+import { makeCoversAhead } from './components/AlbumArtwork';
 import { LaunchScreen } from './components/LaunchScreen';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import type { WidgetSync as WidgetSyncType } from './widgets/WidgetSync';
@@ -519,6 +520,9 @@ export function MuseApp({
       (track) => track.uri !== null && !blocked.has(track.folderId),
     );
   }, [blockedFolderIds, tracks]);
+  // Once the hidden pages are built: the covers no row has asked for yet, so none comes in as a plain tile.
+  const isWarm = screen === 'app' && warmTabs >= SWIPE_TABS.length;
+  useEffect(() => (isWarm ? makeCoversAhead(playableTracks) : undefined), [isWarm, playableTracks]);
   // The folders with songs to show: Search lists them, Home and Library count them.
   // Stable between keystrokes, so Search does not regroup the whole library.
   // Song counts from the songs shown (hidden file types and short clips left out); empty folders drop out.
