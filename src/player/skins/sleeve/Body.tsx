@@ -45,6 +45,8 @@ const PANE_EDGES = { position: 'absolute', left: 0, right: 0, bottom: 0 } as con
 const OBI_IN = { duration: 420, easing: EASE_OUT };
 /** Opening: it slips down once the cover has landed, quicker, as the opening is only over when it has. */
 const OBI_OPEN = { duration: 260, easing: EASE_OUT };
+/** Opening again on the same song: no slip, only a fade as the cover lands, so the obi doesn't pop in. */
+const OBI_FADE = { duration: 100, easing: EASE_OUT };
 /** A song change: each new sleeve comes bare and its obi drops on as it settles. */
 const OBI_DROP_DELAY = 200;
 function obiDrop(values: EntryAnimationsValues) {
@@ -140,19 +142,32 @@ export function SleeveBody({
   const hasObi = Boolean(audio && (audio.format || audio.specs.length > 0)) || playCount !== null;
 
   const obiY = useSharedValue(0);
-  // Opening: the picture that flies up from the mini player has no obi, so the cover lands bare and the obi
-  // slips down onto it after, as on a song change (it used to pop in as the flight ended).
+  const obiFade = useSharedValue(1);
+  // Opening: the picture that flies up from the mini player has no obi, so the cover lands bare. The first time a song
+  // is seen, its obi slips down onto it after; later openings only fade it in.
   const wasOpen = useRef(isOpen);
+  const obiSeenFor = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (isOpen === wasOpen.current) {
+    const isOpening = isOpen && !wasOpen.current;
+    wasOpen.current = isOpen;
+    if (!isOpen || !isCover) {
       return;
     }
-    wasOpen.current = isOpen;
-    if (isOpen && isCover && !reduceMotion) {
+    // A song that changes while the player is open drops its own obi (obiDrop), so it counts as seen too.
+    const isSeen = obiSeenFor.current === track.id;
+    obiSeenFor.current = track.id;
+    if (!isOpening || reduceMotion) {
+      return;
+    }
+    if (isSeen) {
+      obiY.set(0);
+      obiFade.set(withSequence(withTiming(0, { duration: 0 }), withDelay(PLAYER_SETTLE_MS, withTiming(1, OBI_FADE))));
+    } else {
+      obiFade.set(1);
       obiY.set(withSequence(withTiming(-1, { duration: 0 }), withDelay(PLAYER_SETTLE_MS, withTiming(0, OBI_OPEN))));
     }
-  }, [isCover, isOpen, obiY, reduceMotion]);
-  const obiSlide = useAnimatedStyle(() => ({ transform: [{ translateY: obiY.get() * (size + 8) }] }));
+  }, [isCover, isOpen, obiFade, obiY, reduceMotion, track.id]);
+  const obiSlide = useAnimatedStyle(() => ({ opacity: obiFade.get(), transform: [{ translateY: obiY.get() * (size + 8) }] }));
 
   const hidden = isCover ? 'auto' : 'no-hide-descendants';
   return (
