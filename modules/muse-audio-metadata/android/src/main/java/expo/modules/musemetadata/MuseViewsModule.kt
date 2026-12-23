@@ -17,20 +17,26 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.views.ExpoView
 
 /**
- * A tab page that leaves drawing while it stays mounted. Hidden pages were
- * only see-through (opacity 0): still drawn, and still walked by the render
- * thread every frame, about 1 ms of each scroll frame. INVISIBLE keeps their
- * views, layout and scroll spot, but the parent skips them when drawing.
+ * A tab page, or the closed player, that leaves drawing while it stays mounted. They were only see-through
+ * (opacity 0): still drawn, and still walked by the render thread every frame, about 1 ms of each scroll frame.
+ * Its children are left out of the drawing, not made INVISIBLE: INVISIBLE reached every image inside, and Fresco
+ * dropped them and fetched them again on the way back (8 ms of each tab switch, one 32-40 ms frame of the player).
  */
 class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
-  private var hidden = false
+  /** A tab page other than the one showing. */
+  var hidden = false
+    set(value) {
+      if (field == value) return
+      field = value
+      // As INVISIBLE did: a page out of sight neither keeps the keyboard nor takes a keyboard's focus.
+      if (value && hasFocus()) clearFocus()
+      descendantFocusability = if (value) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_BEFORE_DESCENDANTS
+      syncSkip()
+    }
 
   /**
-   * Leaves drawing while fully see-through, as the closed player is (fix C, src/player/FullPlayer.tsx). Opacity 0
-   * drew nothing, yet the render thread still walked the whole player every frame. Set from the opacity itself,
-   * on the UI thread, so the first frame of an open already draws it. An explicit `hidden` always wins.
-   * Its children are only left out of the drawing, not made INVISIBLE: INVISIBLE reached every image inside,
-   * and Fresco dropped and fetched again the player's covers at each close (one 32-40 ms frame).
+   * Also out while fully see-through, as the closed player is (fix C, src/player/FullPlayer.tsx). Set from the
+   * opacity itself, on the UI thread, so the first frame of an open already draws it.
    */
   var hideAtZeroAlpha = false
     set(value) {
@@ -41,19 +47,27 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
   private var skipChildren = false
 
   /**
-   * Fix C's other cost. Left out of the drawing, the children leave the render thread's tree, and Android throws
+   * Its cost. Left out of the drawing, the children leave the render thread's tree, and Android throws
    * their recordings away (RenderNode.onRemovedFromTree). The first change anywhere inside (the clock, each second),
-   * or else the next open, then recorded the whole closed player again: about 460 views, one 20-25 ms frame. So once
-   * the box is skipped, its groups are recorded again here, deepest first, about 2 ms a frame.
+   * or else the next open, then recorded the whole closed player again: about 460 views, one 20-25 ms frame (a tab
+   * page, 8-14 ms of the switch). So once the box is skipped, its groups are recorded again here, deepest first,
+   * about 2 ms a frame, one box at a time: back from the background, every page and the player have theirs to make.
    */
   private val toRecord = ArrayDeque<ViewGroup>()
   private val planLater = Runnable { planRecording() }
-  private val recordFrame = Choreographer.FrameCallback { recordSome() }
+  private val recordFrame = Choreographer.FrameCallback { frameTime ->
+    if (frameTime == lastRecordFrame) {
+      recordNextFrame()
+    } else {
+      lastRecordFrame = frameTime
+      recordSome()
+    }
+  }
 
   /**
-   * Its pictures reach the GPU only when drawn. Skipped from launch, the player uploaded them all in its first open's
-   * first frame: about 8 ms of the render thread (Sleeve's two 1280x720 covers, 3 ms each), a 17-24 ms frame where
-   * later opens take about 8. So once the screen has been still a moment, the box carries a copy of its pictures for
+   * The player's pictures reach the GPU only when drawn. Skipped from launch, it uploaded them all in its first
+   * open's first frame: about 8 ms of the render thread (Sleeve's two 1280x720 covers, 3 ms each), a 17-24 ms frame
+   * where later opens take about 8. So once the screen has been still a moment, the box carries a copy of its pictures for
    * one frame: see-through, it shows nothing, but the render thread uploads them and the open finds them there.
    * Again after a return from the background, which can empty the GPU's memory.
    */
@@ -78,11 +92,6 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
 
-  fun setHidden(hidden: Boolean) {
-    this.hidden = hidden
-    syncVisibility()
-  }
-
   override fun setAlpha(alpha: Float) {
     super.setAlpha(alpha)
     if (hideAtZeroAlpha) {
@@ -90,13 +99,9 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     }
   }
 
-  private fun syncVisibility() {
-    visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-  }
-
   // Opacity is a render-node property and records nothing, so a change of skip must ask for a new recording.
   private fun syncSkip() {
-    val skip = hideAtZeroAlpha && alpha <= 0.001f
+    val skip = hidden || (hideAtZeroAlpha && alpha <= 0.001f)
     if (skip != skipChildren) {
       skipChildren = skip
       invalidate()
@@ -105,10 +110,19 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
       if (skip) {
         // As soon as the render thread has dropped the recordings (the frame that leaves the children out), and
         // before the first change inside makes Android record them all in one frame: one came 290 ms after a close.
-        postDelayed(planLater, RECORD_AFTER_MS)
-        if (!picturesUp) postDelayed(tryPictures, PICTURES_AFTER_MS)
+        prepareUnseen(RECORD_AFTER_MS)
       }
     }
+  }
+
+  private fun prepareUnseen(recordAfterMs: Long) {
+    postDelayed(planLater, recordAfterMs)
+    // Not a tab page's: those are not worth the GPU's memory until the page is visited.
+    if (hideAtZeroAlpha && !picturesUp) postDelayed(tryPictures, PICTURES_AFTER_MS)
+  }
+
+  private fun recordNextFrame() {
+    Choreographer.getInstance().postFrameCallback(recordFrame)
   }
 
   private fun stopRecording() {
@@ -123,7 +137,7 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
       val child = getChildAt(i)
       if (plan(child) > 1 && child is ViewGroup && toRecord.lastOrNull() !== child) toRecord.addLast(child)
     }
-    if (toRecord.isNotEmpty()) Choreographer.getInstance().postFrameCallback(recordFrame)
+    if (toRecord.isNotEmpty()) recordNextFrame()
   }
 
   // Drawing a group records its children's own nodes (the group's own is recorded later by its parent, cheaply), so
@@ -164,7 +178,7 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
       }
     }
     scratch.discardDisplayList()
-    if (toRecord.isNotEmpty()) Choreographer.getInstance().postFrameCallback(recordFrame)
+    if (toRecord.isNotEmpty()) recordNextFrame()
   }
 
   // shortcut: a screen that never rests (Home's record turning while playing) never gets the copy; a deadline then.
@@ -232,8 +246,7 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     if (visibility != View.VISIBLE) {
       picturesUp = false
     } else if (skipChildren) {
-      postDelayed(planLater, RECORD_AFTER_RETURN_MS)
-      if (!picturesUp) postDelayed(tryPictures, PICTURES_AFTER_MS)
+      prepareUnseen(RECORD_AFTER_RETURN_MS)
     }
   }
 
@@ -259,6 +272,8 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
   }
 }
 
+/** The last frame any box recorded in. */
+private var lastRecordFrame = 0L
 private const val RECORD_AFTER_MS = 40L
 /** After the return's own first frames, which record the page on screen. */
 private const val RECORD_AFTER_RETURN_MS = 300L
@@ -275,7 +290,7 @@ class MuseViewsModule : Module() {
 
     View(MuseHideView::class) {
       Prop("hidden") { view: MuseHideView, hidden: Boolean ->
-        view.setHidden(hidden)
+        view.hidden = hidden
       }
       // A box that clips (src/components/RepaintBox.tsx): Android then keeps a change inside it to the box
       // when repainting, where under React Native's non-clipping views it repaints the whole screen.
