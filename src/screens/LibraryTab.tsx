@@ -99,6 +99,7 @@ import { AlphabetIndex, letterPositions } from '../components/AlphabetIndex';
 import { LIBRARY_SORT_OPTIONS } from '../constants';
 import { useAppStyles } from '../theme/styles';
 import { hapticImpact, hapticSelection } from '../utils/haptics';
+import { useBuiltInSteps } from '../utils/useBuiltInSteps';
 import { holdBar, setDockHidden, useBarScroll } from '../motion/barScroll';
 import { PageVisible } from '../components/TabLayer';
 import { sidewaysDragLock } from '../motion/gestureLock';
@@ -962,6 +963,8 @@ function LibraryTabBase({
   // and a chip brings it back whenever it has scrolled out of view.
 
   const pageVisible = useContext(PageVisible);
+  // Built ahead of the first visit, a few rows at a time.
+  const builtTracks = useBuiltInSteps(filteredTracks, pageVisible);
   const currentIndex = useMemo(
     () => (currentTrackId ? filteredTracks.findIndex((track) => track.id === currentTrackId) : -1),
     [currentTrackId, filteredTracks],
@@ -1381,7 +1384,7 @@ function LibraryTabBase({
         ref={(songs: FlashListRef<MusicTrack> | null) => {
           listRefs.current.songs = songs as FlashListRef<MusicTrack | TrackGroup> | null;
         }}
-        data={filteredTracks}
+        data={builtTracks}
         keyExtractor={getTrackKey}
         // Filtering must not scroll to wherever the old top row went (FlashList
         // keeps it in view by default, which suits chats, not search).
