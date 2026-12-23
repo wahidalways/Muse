@@ -157,8 +157,8 @@ const LENS_HEIGHT = 70;
 /** It pops up from this size, and shrinks to the other as it fades on release. */
 const LENS_FROM = 0.72;
 const LENS_GONE = 0.8;
-/** The folded form is built this long after the bar, unseen: past Home's entrance (about 1.65 s). */
-const FOLD_AHEAD_MS = 1700;
+/** The folded form is built this long after the bar, unseen: on Home past its entrance (about 1.65 s), elsewhere once the page has its rows. */
+const foldAheadMs = (tab: Tab) => (tab === 'home' ? 1700 : 700);
 /** How much the icon right under the lens grows; less the farther it is. */
 const MAGNIFY = 0.3;
 
@@ -347,7 +347,10 @@ function GlassBar({
   if (minimized && !foldBuilt) {
     setFoldBuilt(true);
   }
-  useEffect(() => (foldBuilt ? undefined : whenLeftAlone(() => setFoldBuilt(true), FOLD_AHEAD_MS)), [foldBuilt]);
+  useEffect(
+    () => (foldBuilt ? undefined : whenLeftAlone(() => setFoldBuilt(true), foldAheadMs(activeTab))),
+    [foldBuilt, activeTab],
+  );
   const tab = TABS.find((item) => item.id === shownTabFor(activeTab)) ?? TABS[0];
   // Joined keeps Search in the tab row; Floating keeps the round button beside it, as before.
   // Read from the setting, so Search never moves when a song starts or stops.
@@ -455,15 +458,19 @@ function BarForm({
   }, [here, shown]);
   const moving = useAnimatedStyle(() => move(here.get()));
   return (
-    <AnimatedHideView hidden={false} hideAtZeroAlpha style={[style, moving]}>
+    <AnimatedHideView hidden={false} hideAtZeroAlpha clip={false} style={[style, moving]}>
       {children}
     </AnimatedHideView>
   );
 }
 
-/** A form that is away takes no touches and is not read out. */
+/**
+ * A form that is away takes no touches and is not read out. Never collapsed: React Native drops a plain view while it
+ * takes touches and makes it when it does not, and each time moved the whole form over, which then was drawn again.
+ */
 const reachable = (shown: boolean) =>
   ({
+    collapsable: false,
     pointerEvents: shown ? 'auto' : 'none',
     importantForAccessibility: shown ? 'auto' : 'no-hide-descendants',
     accessibilityElementsHidden: !shown,

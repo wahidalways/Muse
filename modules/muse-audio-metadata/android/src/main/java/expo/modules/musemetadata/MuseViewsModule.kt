@@ -313,8 +313,11 @@ class MuseViewsModule : Module() {
       }
       // A box that clips (src/components/RepaintBox.tsx): Android then keeps a change inside it to the box
       // when repainting, where under React Native's non-clipping views it repaints the whole screen.
+      // Turned off on purpose, its children may reach past it: unless clipToPadding is off, ExpoView cuts them at its
+      // edges (the tab bar's joined card lost its whole top, 2026-12-23).
       Prop("clip") { view: MuseHideView, clip: Boolean ->
         view.clipChildren = clip
+        view.clipToPadding = clip
       }
       Prop("hideAtZeroAlpha") { view: MuseHideView, hide: Boolean ->
         view.hideAtZeroAlpha = hide

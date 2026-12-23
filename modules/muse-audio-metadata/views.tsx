@@ -6,7 +6,10 @@ import { View, type ViewProps } from 'react-native';
 type HideViewProps = ViewProps & {
   /** Out of drawing while still mounted and laid out. */
   hidden: boolean;
-  /** Clips its children to its edges, so a change inside repaints only this box (default off, as React Native). */
+  /**
+   * On: clips its children to its edges, so a change inside repaints only this box.
+   * Off: they may reach past its edges, as in React Native. Left out, Expo's own view still cuts them there.
+   */
   clip?: boolean;
   /** Also out of drawing while its opacity is 0 (the closed player). */
   hideAtZeroAlpha?: boolean;
