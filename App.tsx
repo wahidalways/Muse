@@ -13,7 +13,7 @@ import { useCurrentTrackId } from './src/playback/usePlayback';
 import { usePreferences } from './src/settings/preferences';
 import { accentForCover } from './src/theme/dynamicAccent';
 import { coverColor, useSongCover } from './src/library/covers';
-import { systemColorScheme } from './modules/muse-audio-metadata';
+import { setNightMode, systemColorScheme } from './modules/muse-audio-metadata';
 
 // Start loading the icon font at launch so controls do not appear late.
 // Icons render on their own once it is ready, so a failure is not fatal.
@@ -73,7 +73,7 @@ export default function App() {
       .then(([savedTheme, savedAccent, savedAmoled]) => {
         const legacyAmoled = savedAmoled === 'true' || savedTheme === 'amoled';
         // Nothing saved yet means System. Older versions saved accent names.
-        setAppearance(
+        const saved: Appearance =
           savedTheme === null || savedTheme === 'system'
             ? 'system'
             : // A saved Light stays Light: AMOLED is kept as chosen while Light is on.
@@ -86,8 +86,9 @@ export default function App() {
                 savedTheme === 'sunset' ||
                 savedTheme === 'rose'
               ? 'dark'
-              : 'light',
-        );
+              : 'light';
+        setAppearance(saved);
+        setNightMode(saved);
         setIsAmoled(legacyAmoled);
 
         const accentFromLegacyTheme =
@@ -121,6 +122,7 @@ export default function App() {
   // Stable, so the memoized Settings page does not re-render with every song.
   const selectAppearance = useCallback((nextAppearance: Appearance) => {
     setAppearance(nextAppearance);
+    setNightMode(nextAppearance);
     setThemeError('');
     AsyncStorage.setItem(THEME_KEY, nextAppearance).catch((error: unknown) => {
       setThemeError(

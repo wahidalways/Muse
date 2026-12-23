@@ -1,6 +1,7 @@
 package expo.modules.musemetadata
 
 import android.app.Activity
+import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentResolver
@@ -208,6 +209,20 @@ class MuseAudioMetadataModule : Module() {
     Function("isSystemDark") {
       (android.content.res.Resources.getSystem().configuration.uiMode and
         android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
+    // Android draws the start screen before Muse runs, light or dark as the phone is. Told Muse's own choice, it keeps
+    // it for the next starts. Android 12 and later; on older phones the start screen still follows the phone.
+    Function("setNightMode") { appearance: String ->
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        (appContext.reactContext?.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.setApplicationNightMode(
+          when (appearance) {
+            "dark" -> UiModeManager.MODE_NIGHT_YES
+            "light" -> UiModeManager.MODE_NIGHT_NO
+            else -> UiModeManager.MODE_NIGHT_AUTO // As the phone is.
+          },
+        )
+      }
     }
 
     // Empties the covers React Native's image loader keeps in memory, which it otherwise holds until the app closes.

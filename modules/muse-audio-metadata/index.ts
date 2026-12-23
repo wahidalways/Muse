@@ -78,6 +78,8 @@ type MuseAudioMetadataModule = {
   closeApp?(): void;
   // Missing from builds made before it.
   isSystemDark?(): boolean;
+  // Missing from builds made before the start screen followed Muse's own theme.
+  setNightMode?(appearance: 'light' | 'dark' | 'system'): void;
   // Missing from builds made before Home's lighter look.
   isLowEndDevice?(): boolean;
   // Missing from builds made before crash reports.
@@ -257,6 +259,15 @@ export function systemColorScheme(): 'dark' | 'light' | null {
     return dark === undefined ? null : dark ? 'dark' : 'light';
   } catch {
     return null;
+  }
+}
+
+/** Tells Android which look Muse has, kept for the next starts: Android draws the start screen before Muse runs. */
+export function setNightMode(appearance: 'light' | 'dark' | 'system'): void {
+  try {
+    nativeModule?.setNightMode?.(appearance);
+  } catch {
+    // The start screen then follows the phone.
   }
 }
 
