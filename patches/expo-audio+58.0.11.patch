@@ -160,7 +160,7 @@ index 0000000..d8b1bec
 +  }
 +}
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 53c36f7..20b692f 100644
+index 53c36f7..edad86d 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -25,6 +25,7 @@ import androidx.media3.session.MediaStyleNotificationHelper
@@ -171,17 +171,36 @@ index 53c36f7..20b692f 100644
  import expo.modules.audio.Metadata
  import expo.modules.audio.PlayRequestingPlayer
  import expo.modules.audio.getPlaybackServiceErrorMessage
-@@ -61,6 +62,9 @@ class AudioControlsService : MediaSessionService() {
+@@ -61,6 +62,20 @@ class AudioControlsService : MediaSessionService() {
        weakContext = value?.let { WeakReference(it) }
      }
  
 +  /** Muse: posted at least once for the current song set, so a missing one was swiped away. */
 +  private var museNotificationPosted = false
 +
++  /**
++   * Muse: in the foreground already, so a newer notification can wait. A song change asks for about ten in half a
++   * second (each state, each edit of the playlist), every one built and sent on the main thread, during the player's
++   * slide. While Muse itself is in front they go as one, once the asking stops; under the notification shade, on the
++   * lock screen and in the background each still goes at once.
++   */
++  @Volatile
++  private var museInForeground = false
++  private val museMain = android.os.Handler(android.os.Looper.getMainLooper())
++  private val musePostLater = Runnable { postOrStartForegroundNotificationNow(startInForeground = false) }
++
    var playsInSilentMode: Boolean = true
    var playbackListener: Player.Listener? = null
  
-@@ -94,6 +98,7 @@ class AudioControlsService : MediaSessionService() {
+@@ -72,6 +87,7 @@ class AudioControlsService : MediaSessionService() {
+     val context = appContext
+     if (playable == null || currentPlayer == null || context == null) {
+       stopForeground(STOP_FOREGROUND_REMOVE)
++      museInForeground = false
+       return super.onStartCommand(intent, flags, startId)
+     }
+ 
+@@ -94,6 +110,7 @@ class AudioControlsService : MediaSessionService() {
          ACTION_SEEK_BACKWARD -> seekBackward()
          ACTION_NEXT_TRACK -> nextTrack()
          ACTION_PREVIOUS_TRACK -> previousTrack()
@@ -189,7 +208,15 @@ index 53c36f7..20b692f 100644
        }
      }
  
-@@ -123,7 +128,7 @@ class AudioControlsService : MediaSessionService() {
+@@ -113,6 +130,7 @@ class AudioControlsService : MediaSessionService() {
+       } else {
+         startForeground(notificationId, notification)
+       }
++      museInForeground = true
+     } catch (e: Exception) {
+       appContext?.jsLogger?.error(
+         getPlaybackServiceErrorMessage("Failed to promote the expo-audio playback service to foreground"),
+@@ -123,7 +141,7 @@ class AudioControlsService : MediaSessionService() {
  
    private fun buildPlaceholderNotification(): Notification =
      NotificationCompat.Builder(this, CHANNEL_ID)
@@ -198,14 +225,13 @@ index 53c36f7..20b692f 100644
        .setContentTitle("‎")
        .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
        .setSilent(true)
-@@ -134,6 +139,15 @@ class AudioControlsService : MediaSessionService() {
+@@ -134,6 +152,14 @@ class AudioControlsService : MediaSessionService() {
      super.onCreate()
      audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
      createNotificationChannelIfNeeded()
 +    // Muse's ♥ and shuffle changed: redraw the buttons (on the main thread, the session's).
-+    val main = android.os.Handler(android.os.Looper.getMainLooper())
 +    MuseHooks.attach(Runnable {
-+      main.post {
++      museMain.post {
 +        val playable = currentPlayable ?: return@post
 +        updateSessionCustomLayout(playable.player.isPlaying)
 +        postOrStartForegroundNotification(startInForeground = false)
@@ -214,7 +240,7 @@ index 53c36f7..20b692f 100644
    }
  
    private fun shouldPlayInSilentMode(): Boolean {
-@@ -143,20 +157,19 @@ class AudioControlsService : MediaSessionService() {
+@@ -143,20 +169,19 @@ class AudioControlsService : MediaSessionService() {
    private fun createNotificationChannelIfNeeded() {
      val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -243,7 +269,7 @@ index 53c36f7..20b692f 100644
      return PendingIntent.getActivity(
        this,
        0,
-@@ -179,7 +192,7 @@ class AudioControlsService : MediaSessionService() {
+@@ -179,7 +204,7 @@ class AudioControlsService : MediaSessionService() {
      val session = mediaSession ?: return null
  
      val builder = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -252,7 +278,7 @@ index 53c36f7..20b692f 100644
        // If the title is null or empty string android sets the notification to "<AppName> is running..." we want to keep the notification empty so we \u200E to keep the text empty.
        .setContentTitle(currentMetadata?.title ?: "\u200E")
        .setContentText(currentMetadata?.artist)
-@@ -262,6 +275,9 @@ class AudioControlsService : MediaSessionService() {
+@@ -262,6 +287,9 @@ class AudioControlsService : MediaSessionService() {
          compactViewIndices.add(currentIndex)
        }
  
@@ -262,7 +288,7 @@ index 53c36f7..20b692f 100644
        style.setShowActionsInCompactView(*compactViewIndices.toIntArray())
      }
  
-@@ -354,6 +370,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -354,11 +382,18 @@ class AudioControlsService : MediaSessionService() {
        )
      }
  
@@ -271,7 +297,24 @@ index 53c36f7..20b692f 100644
      session.setCustomLayout(mediaButtons)
      session.setMediaButtonPreferences(mediaButtons)
    }
-@@ -391,8 +409,16 @@ class AudioControlsService : MediaSessionService() {
+ 
+   private fun postOrStartForegroundNotification(startInForeground: Boolean) {
++    if (museInForeground && appContext?.currentActivity?.hasWindowFocus() == true) {
++      museMain.removeCallbacks(musePostLater)
++      museMain.postDelayed(musePostLater, MUSE_POST_AFTER_MS)
++      return
++    }
+     if (startInForeground) {
+       postOrStartForegroundNotificationNow(startInForeground = true)
+       return
+@@ -385,14 +420,23 @@ class AudioControlsService : MediaSessionService() {
+         } else {
+           startForeground(notificationId, notification)
+         }
++        museInForeground = true
+       } catch (e: Exception) {
+         appContext?.jsLogger?.error(
+           getPlaybackServiceErrorMessage("Failed to start the expo-audio foreground service for lock screen controls"),
            e
          )
        }
@@ -288,7 +331,15 @@ index 53c36f7..20b692f 100644
      }
    }
  
-@@ -598,8 +624,29 @@ class AudioControlsService : MediaSessionService() {
+@@ -505,6 +549,7 @@ class AudioControlsService : MediaSessionService() {
+     playable?.assignBasicMediaSession()
+     currentPlayable = null
+     stopForeground(STOP_FOREGROUND_REMOVE)
++    museInForeground = false
+   }
+ 
+   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+@@ -598,8 +643,29 @@ class AudioControlsService : MediaSessionService() {
  
        artworkLoadJob = scope.launch {
          try {
@@ -320,20 +371,32 @@ index 53c36f7..20b692f 100644
            }
  
            if (isActive) {
-@@ -641,11 +688,13 @@ class AudioControlsService : MediaSessionService() {
+@@ -641,11 +707,16 @@ class AudioControlsService : MediaSessionService() {
      val notificationManager: NotificationManager =
        getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
      notificationManager.cancel(notificationId)
 +    museNotificationPosted = false
++    museMain.removeCallbacks(musePostLater)
++    museInForeground = false
    }
  
    override fun onDestroy() {
      super.onDestroy()
  
 +    MuseHooks.attach(null)
++    museMain.removeCallbacks(musePostLater)
      removePlayerListener()
      clearArtwork()
      scope.cancel()
+@@ -685,6 +756,8 @@ class AudioControlsService : MediaSessionService() {
+ 
+   companion object {
+     private const val CHANNEL_ID = "expo_audio_channel"
++    /** Muse: longer than its skip's wait (PlaybackController SKIP_SLIDE_MS), so both halves of a skip share one. */
++    private const val MUSE_POST_AFTER_MS = 700L
+     private const val ACTION_PLAY = "expo.modules.audio.action.PLAY"
+     private const val ACTION_PAUSE = "expo.modules.audio.action.PAUSE"
+     private const val ACTION_TOGGLE = "expo.modules.audio.action.TOGGLE"
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
 index ee83be1..5cc07b5 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt

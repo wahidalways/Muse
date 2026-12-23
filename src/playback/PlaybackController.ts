@@ -57,6 +57,8 @@ const STALE_REPORT_MS = 1000;
 const SKIP_BURST_MS = 600;
 /** In a burst, the native player follows this long after the last tap. */
 const SKIP_SETTLE_MS = 300;
+/** From a skip until its slide is at rest (SongStage's longest is 520 ms). */
+const SKIP_SLIDE_MS = 600;
 const SAVE_INTERVAL_MS = 10_000;
 const STATUS_INTERVAL_MS = 1000;
 /** Loading shows only when the player has been buffering at least this long. */
@@ -675,8 +677,9 @@ export class PlaybackController {
   /**
    * Next / Previous, screen first: the song shows at once and the native player (a run of blocking calls)
    * follows on the frame after, as for a tapped song. Taps in quick succession make a burst: each only moves
-   * the screen, and the player follows once, to the last one, a moment after the taps stop. Paused stays
-   * paused: Next and Previous move, they do not press play.
+   * the screen, and the player follows once, to the last one, a moment after the taps stop. A song that already
+   * sounds has only the rest to do (its neighbours, the lock screen, the listen count): that waits for the slide
+   * to end, as those calls came in its middle. Paused stays paused: Next and Previous move, they do not press play.
    */
   private skipShown(queueIndex: number) {
     const track = this.snapshot.queue[queueIndex];
@@ -689,13 +692,15 @@ export class PlaybackController {
     const burst = now - this.lastSkipAt < SKIP_BURST_MS;
     this.lastSkipAt = now;
     // Sound first, as for a tapped song: a lone skip while playing, to a song the player already holds, switches
-    // now with one quick native call (~80 ms sooner); only the window refill and the lock screen wait for the frame.
+    // now with one quick native call (~80 ms sooner); only the window refill and the lock screen wait.
     const heldAt =
       play && !burst && AppState.currentState === 'active' ? this.findInWindow(queueIndex) : null;
     if (heldAt !== null) {
       this.player.skipTo(heldAt);
       this.resetFade();
       this.nativeIndex = heldAt;
+      // The new song buffers for a moment: not a pause to show.
+      this.expectPlaying(true);
     }
     // Reports from the song still playing describe the old one until the player follows.
     this.windowEditedAt = Date.now();
@@ -710,11 +715,8 @@ export class PlaybackController {
         ? () => this.skipToQueueIndex(queueIndex, play)
         : () => {
             this.refillWindow();
-            this.ensureAudioMode()
-              .then(() => this.startPlayback())
-              .catch((error: unknown) => {
-                this.setError(error instanceof Error ? error.message : 'Could not play this song.');
-              });
+            // Now, not after a promise: Pause runs a waiting load first, and a play landing after it would undo it.
+            this.startPlayback();
           };
     if (AppState.currentState !== 'active') {
       // No screen to show first (a widget's Next), and no frame would ever come to run it.
@@ -722,9 +724,9 @@ export class PlaybackController {
       load();
       return;
     }
-    if (burst) {
+    if (burst || heldAt !== null) {
       // Silent until the player follows: the song still playing is one the screen left several taps ago.
-      if (play) {
+      if (burst && play) {
         this.isSkipSilent = true;
         if (this.appliedVolume !== 0) {
           this.appliedVolume = 0;
@@ -737,7 +739,7 @@ export class PlaybackController {
         if (this.pendingLoad === load) {
           this.flushPendingLoad();
         }
-      }, SKIP_SETTLE_MS);
+      }, burst ? SKIP_SETTLE_MS : SKIP_SLIDE_MS);
     } else {
       this.deferLoad(load);
     }
