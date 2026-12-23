@@ -541,6 +541,9 @@ export class PlaybackController {
     if (!keepPlaying) {
       // Remembered for Resume on reconnect.
       this.pausedForDisconnectAt = Date.now();
+      // Android paused the player, but a skip or tapped song just run above may have started it again, on the speaker.
+      this.player.pause();
+      this.expectPlaying(false);
       return;
     }
     // Plays again after the player's own pause lands, so it does not undo
@@ -715,8 +718,9 @@ export class PlaybackController {
         ? () => this.skipToQueueIndex(queueIndex, play)
         : () => {
             this.refillWindow();
-            // Now, not after a promise: Pause runs a waiting load first, and a play landing after it would undo it.
-            this.startPlayback();
+            // Reports since the skip are about this song: counting from the refill would hold its time back.
+            this.windowEditedAt = now;
+            this.startPlayback(true);
           };
     if (AppState.currentState !== 'active') {
       // No screen to show first (a widget's Next), and no frame would ever come to run it.
@@ -781,15 +785,20 @@ export class PlaybackController {
     }
     this.hasCountedCurrentListen = false;
     this.setError('');
-    if (!play) {
-      // The player keeps its paused state across a skip; only the lock
-      // screen and the saved spot need the new song.
+    // The player keeps its paused state across a skip; only the lock
+    // screen and the saved spot need the new song.
+    const stayPaused = () => {
       this.updateLockScreen(track);
       this.save();
+    };
+    if (!play) {
+      stayPaused();
       return;
     }
+    this.expectPlaying(true);
     this.ensureAudioMode()
-      .then(() => this.startPlayback())
+      // Pause runs a waiting skip first, so it lands before this: it must not be undone.
+      .then(() => (this.expectedPlaying?.playing === false ? stayPaused() : this.startPlayback()))
       .catch((error: unknown) => {
         this.setError(
           error instanceof Error ? error.message : 'Could not play this song.',
@@ -1679,12 +1688,15 @@ export class PlaybackController {
     this.startPlayback();
   }
 
-  private startPlayback() {
+  /** `sounding`: the player already plays this song, so a pause it got since (headset, headphones out) stays. */
+  private startPlayback(sounding = false) {
     const track = this.snapshot.currentTrack;
     if (!track) {
       return;
     }
-    this.clearExpiredSleepTimer();
+    if (!sounding) {
+      this.clearExpiredSleepTimer();
+    }
     if (this.isLockScreenActive) {
       this.updateLockScreen(track);
     } else if (CAN_USE_LOCK_SCREEN) {
@@ -1695,8 +1707,10 @@ export class PlaybackController {
       this.isLockScreenActive = true;
       this.loadLockScreenArtwork(track);
     }
-    this.player.play();
-    this.expectPlaying(true);
+    if (!sounding) {
+      this.player.play();
+      this.expectPlaying(true);
+    }
     this.countListen();
     this.save();
   }
