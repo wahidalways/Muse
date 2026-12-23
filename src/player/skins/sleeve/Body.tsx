@@ -41,8 +41,10 @@ import { InkLine, Ruler, SleeveVolume, sleeveVolumeTone } from './progress';
 export const COVER_RADIUS = 6;
 const THUMB = 56;
 const PANE_EDGES = { position: 'absolute', left: 0, right: 0, bottom: 0 } as const;
-/** Opening: the obi slips down onto the cover once it has landed. */
+/** The obi slips down onto a new song's cover. */
 const OBI_IN = { duration: 420, easing: EASE_OUT };
+/** Opening: it slips down once the cover has landed, quicker, as the opening is only over when it has. */
+const OBI_OPEN = { duration: 260, easing: EASE_OUT };
 /** A song change: each new sleeve comes bare and its obi drops on as it settles. */
 const OBI_DROP_DELAY = 200;
 function obiDrop(values: EntryAnimationsValues) {
@@ -147,7 +149,7 @@ export function SleeveBody({
     }
     wasOpen.current = isOpen;
     if (isOpen && isCover && !reduceMotion) {
-      obiY.set(withSequence(withTiming(-1, { duration: 0 }), withDelay(PLAYER_SETTLE_MS, withTiming(0, OBI_IN))));
+      obiY.set(withSequence(withTiming(-1, { duration: 0 }), withDelay(PLAYER_SETTLE_MS, withTiming(0, OBI_OPEN))));
     }
   }, [isCover, isOpen, obiY, reduceMotion]);
   const obiSlide = useAnimatedStyle(() => ({ transform: [{ translateY: obiY.get() * (size + 8) }] }));
