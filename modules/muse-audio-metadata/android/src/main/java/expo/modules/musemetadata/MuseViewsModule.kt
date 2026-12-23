@@ -11,6 +11,7 @@ import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import com.facebook.react.views.scroll.ReactScrollView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -28,9 +29,13 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     set(value) {
       if (field == value) return
       field = value
-      // As INVISIBLE did: a page out of sight neither keeps the keyboard nor takes a keyboard's focus.
-      if (value && hasFocus()) clearFocus()
+      // As INVISIBLE did: a page out of sight neither keeps the keyboard nor takes a keyboard's focus (blocked first,
+      // or the focus cleared here lands on the page's next button), and its list stops coasting.
       descendantFocusability = if (value) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_BEFORE_DESCENDANTS
+      if (value) {
+        if (hasFocus()) clearFocus()
+        stopLists(this)
+      }
       syncSkip()
     }
 
@@ -99,6 +104,16 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     }
   }
 
+  // A fling left running builds rows in the new page's frames and folds the tab bar on it.
+  private fun stopLists(group: ViewGroup) {
+    for (i in 0 until group.childCount) {
+      when (val child = group.getChildAt(i)) {
+        is ReactScrollView -> child.abortAnimation()
+        is ViewGroup -> stopLists(child)
+      }
+    }
+  }
+
   // Opacity is a render-node property and records nothing, so a change of skip must ask for a new recording.
   private fun syncSkip() {
     val skip = hidden || (hideAtZeroAlpha && alpha <= 0.001f)
@@ -134,7 +149,7 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
   private fun planRecording() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !skipChildren || !isAttachedToWindow) return
     for (i in 0 until childCount) {
-      val child = getChildAt(i)
+      val child = getChildAt(i) ?: continue // a group React is still building, as below
       if (plan(child) > 1 && child is ViewGroup && toRecord.lastOrNull() !== child) toRecord.addLast(child)
     }
     if (toRecord.isNotEmpty()) recordNextFrame()
@@ -146,7 +161,7 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     if (view.visibility != View.VISIBLE) return 0
     if (view !is ViewGroup) return 1
     var size = 1
-    for (i in 0 until view.childCount) size += plan(view.getChildAt(i))
+    for (i in 0 until view.childCount) size += plan(view.getChildAt(i) ?: continue)
     if (size < RECORD_STEP_VIEWS) return size
     toRecord.addLast(view)
     return 1
