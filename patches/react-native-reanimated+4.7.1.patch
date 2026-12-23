@@ -1,0 +1,55 @@
+diff --git a/node_modules/react-native-reanimated/src/hook/useAnimatedStyleCommon.ts b/node_modules/react-native-reanimated/src/hook/useAnimatedStyleCommon.ts
+index 6d88b5e..9f10bdb 100644
+--- a/node_modules/react-native-reanimated/src/hook/useAnimatedStyleCommon.ts
++++ b/node_modules/react-native-reanimated/src/hook/useAnimatedStyleCommon.ts
+@@ -13,7 +13,7 @@ import type {
+ import { updateProps } from '../updateProps';
+ import type { ViewDescriptorsSet } from '../ViewDescriptorsSet';
+ import type { Descriptor } from './commonTypes';
+-import { isAnimated, shallowEqual } from './utils';
++import { isAnimated, sameStyle } from './utils';
+ 
+ export function createAnimatedStyleHandle<THandle extends object>(
+   handle: THandle,
+@@ -298,7 +298,7 @@ export function styleUpdater(
+     state.isAnimationCancelled = true;
+     state.animations = [];
+ 
+-    if (!shallowEqual(oldValues, newValues) || forceUpdate) {
++    if (!sameStyle(oldValues, newValues) || forceUpdate) {
+       updateProps(viewDescriptors, newValues, isAnimatedProps);
+     }
+   }
+diff --git a/node_modules/react-native-reanimated/src/hook/utils.ts b/node_modules/react-native-reanimated/src/hook/utils.ts
+index 4a9686d..a87c6d2 100644
+--- a/node_modules/react-native-reanimated/src/hook/utils.ts
++++ b/node_modules/react-native-reanimated/src/hook/utils.ts
+@@ -34,6 +34,28 @@ export function shallowEqual<
+   return true;
+ }
+ 
++/**
++ * Muse: shallowEqual that also reads a transform by its values. It is a new array on every run, so a view that only just
++ * mounted, at rest, counted as moving: re-sent with every React commit for over a second, then rendered once more.
++ */
++export function sameStyle(
++  a: Record<string, unknown>,
++  b: Record<string, unknown>
++) {
++  'worklet';
++  const x = a.transform;
++  const y = b.transform;
++  if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length) {
++    return shallowEqual(a, b);
++  }
++  for (let i = 0; i < x.length; i++) {
++    if (!shallowEqual(x[i], y[i])) {
++      return false;
++    }
++  }
++  return shallowEqual({ ...a, transform: null }, { ...b, transform: null });
++}
++
+ export function validateAnimatedStyles(styles: unknown[] | object) {
+   'worklet';
+   if (typeof styles !== 'object') {
