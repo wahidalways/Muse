@@ -799,7 +799,11 @@ function TabPillBase({
   // right after, so the bar never waits for the page. Forgotten as soon as
   // the real tab changes, so no effect is needed to clear it.
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null);
-  const litIndex = lensTab ?? (pending && pending.from === index ? pending.to : index);
+  if (pending && pending.from !== index) {
+    // Kept, it lit the tapped tab again once Back or a swipe returned to the page it was tapped on.
+    setPending(null);
+  }
+  const litIndex = lensTab ?? pending?.to ?? index;
   const select = useCallback(
     (next: number) => {
       setPending({ from: index, to: next });
