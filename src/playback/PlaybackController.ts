@@ -9,9 +9,14 @@ import {
 } from 'expo-audio';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { clearImageMemory } from '../../modules/muse-audio-metadata';
+import {
+  addAudioBecomingNoisyListener,
+  addHeadphonesConnectedListener,
+  clearImageMemory,
+} from '../../modules/muse-audio-metadata';
 import { lockScreenArtwork, lockScreenCoverKey } from './lockScreenArtwork';
 import { syncNotificationButtons } from './notificationButtons';
+import { recordListens } from '../history/listens';
 import { subscribeSongCovers } from '../library/covers';
 import { getPreferences, SLEEP_FADE_SECONDS, subscribePreferences } from '../settings/preferences';
 import { getTrackSpeed, subscribeTrackSpeeds } from '../library/trackSpeeds';
@@ -210,6 +215,15 @@ export class PlaybackController {
       { remove: subscribePreferences(this.refreshLockScreenCover) },
       // Bit-perfect output plays at 1x (speed would resample the song).
       { remove: subscribeOutput(this.applyTrackSpeed) },
+      // Here, not in Muse's screen: music also plays with that closed.
+      addAudioBecomingNoisyListener(() => this.handleDisconnect(!getPreferences().pauseOnDisconnect)),
+      // Settings › Sound › Resume on reconnect.
+      addHeadphonesConnectedListener(() => {
+        const { pauseOnDisconnect, resumeOnConnect } = getPreferences();
+        if (pauseOnDisconnect && resumeOnConnect) {
+          this.resumeAfterReconnect();
+        }
+      }),
     ];
   }
 
@@ -1922,6 +1936,7 @@ export function getPlaybackController(): PlaybackController {
   const controller = new PlaybackController();
   store.__musePlaybackController = controller;
   syncNotificationButtons(controller);
+  recordListens(controller);
   return controller;
 }
 

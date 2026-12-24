@@ -1,6 +1,7 @@
 // Self-check for Next, Previous, Play and Pause in src/playback/PlaybackController.ts. Run: node scripts/check-skips.mjs
 // Needs Node 22.18+ (runs TypeScript files directly). The real controller with a fake player on a fake clock: a pause
-// must hold and a skip must play, however close together they come, from Muse's own buttons or from a headset.
+// must hold and a skip must play, however close together they come, from Muse's own buttons or from a headset. And
+// src/history/listens.ts: each listen is written down once, with its time, though no screen is open here at all.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
@@ -158,9 +159,14 @@ class FakePlayer {
 }
 
 // ---- everything else the controller imports
-const phone = (globalThis.phone = { state: 'active', listeners: new Set(), player: null, saved: null, FakePlayer });
+const phone = (globalThis.phone = {
+  state: 'active', listeners: new Set(), player: null, saved: null, FakePlayer,
+  settings: { previousButton: 'restart', crossfadeSeconds: 0, sleepFade: false, pauseOnDisconnect: true, resumeOnConnect: false, historyPaused: false },
+  settingListeners: new Set(), headphones: {}, loadHistory: async () => [], historySaves: [],
+});
 const none = '() => () => {}';
 const stubs = {
+  react: 'export const startTransition = (run) => run(); export const useEffect = () => {}; export const useState = () => [];',
   '@react-native-async-storage/async-storage': `export default { setItem: async () => {}, multiSet: async () => {},
     getItem: async (key) => (key.includes('playback-state') ? phone.saved : null) };`,
   expo: 'export const isRunningInExpoGo = () => false;',
@@ -168,12 +174,16 @@ const stubs = {
     export const setAudioModeAsync = () => new Promise((resolve) => setTimeout(resolve, 5));`,
   'react-native': `export const AppState = { get currentState() { return phone.state; },
     addEventListener: (_, listener) => { phone.listeners.add(listener); return { remove() {} }; } };`,
-  'muse-audio-metadata': 'export const clearImageMemory = () => {};',
+  'muse-audio-metadata': `export const clearImageMemory = () => {};
+    export const addAudioBecomingNoisyListener = (listener) => { phone.headphones.out = listener; return { remove() {} }; };
+    export const addHeadphonesConnectedListener = (listener) => { phone.headphones.in = listener; return { remove() {} }; };`,
   lockScreenArtwork: "export const lockScreenArtwork = async () => null; export const lockScreenCoverKey = () => '';",
   notificationButtons: 'export const syncNotificationButtons = () => {};',
   covers: `export const subscribeSongCovers = ${none};`,
-  preferences: `export const getPreferences = () => ({ previousButton: 'restart', crossfadeSeconds: 0, sleepFade: false });
-    export const SLEEP_FADE_SECONDS = 20; export const subscribePreferences = ${none};`,
+  preferences: `export const getPreferences = () => phone.settings; export const SLEEP_FADE_SECONDS = 20;
+    export const subscribePreferences = (listener) => { phone.settingListeners.add(listener); return () => {}; };`,
+  history: `export const loadListeningHistory = () => phone.loadHistory();
+    export const saveListeningHistory = async (history) => { phone.historySaves.push(history); };`,
   trackSpeeds: `export const getTrackSpeed = () => 1; export const subscribeTrackSpeeds = ${none};`,
   trackSpots: 'export const getStartSpot = () => 0; export const keepSpot = () => {}; export const loadTrackSpots = async () => {};',
   equalizerStore: 'export const startEqualizer = () => {};',
@@ -185,13 +195,16 @@ registerHooks({
     if (stubs[stub]) {
       return { url: `stub:${stub}`, format: 'module', shortCircuit: true };
     }
-    return next(name.startsWith('./') ? `${name}.ts` : name, context);
+    return next(name.startsWith('.') ? `${name}.ts` : name, context);
   },
   load(url, context, next) {
     return url.startsWith('stub:') ? { source: stubs[url.slice(5)], format: 'module', shortCircuit: true } : next(url, context);
   },
 });
 const { PlaybackController } = await import(new URL('../src/playback/PlaybackController.ts', import.meta.url).href);
+/** The listening history as a newly started Muse has it: empty, with nothing loaded. */
+let copies = 0;
+const freshListens = () => import(new URL(`../src/history/listens.ts?${(copies += 1)}`, import.meta.url).href);
 
 const songs = Array.from({ length: 12 }, (_, index) => ({ id: `s${index}`, uri: `s${index}`, title: `s${index}`, duration: LENGTH }));
 
@@ -216,6 +229,11 @@ async function justOpened() {
   await controller.restore(songs, []);
   await wait(3000);
   return { controller, player: phone.player };
+}
+
+function set(settings) {
+  Object.assign(phone.settings, settings);
+  phone.settingListeners.forEach((listener) => listener());
 }
 
 async function setAppState(state) {
@@ -285,6 +303,110 @@ for (const [name, open, song, taps] of starts) {
   assert(controller.getProgress().currentTime > 0.9, 'the time stands still after a skip');
 }
 
+// ---- headphones out and in again, with their two settings
+for (const [name, pauseOnDisconnect, resumeOnConnect, afterOut, afterIn] of [
+  ['headphones out', true, false, false, false],
+  ['headphones out, set to resume', true, true, false, true],
+  ['headphones out, set to play on', false, true, true, true],
+]) {
+  set({ pauseOnDisconnect, resumeOnConnect });
+  const session = await playing();
+  session.player.pause(); // Android's own pause.
+  phone.headphones.out();
+  await wait(3000);
+  check(name, session, 's0', afterOut);
+  phone.headphones.in();
+  await wait(3000);
+  check(`${name}, back in`, session, 's0', afterIn);
+}
+set({ pauseOnDisconnect: true, resumeOnConnect: false });
+
+// ---- the listening history
+const heard = (history) => history.map(({ trackId, listenedSeconds }) => [trackId, listenedSeconds]);
+const old = { trackId: 'old', title: 'old', artist: null, folderTitle: '', playedAt: 1, listenedSeconds: 100 };
+{
+  // Played while the saved history still loads: nothing is written over it, and both are kept.
+  let loaded;
+  phone.loadHistory = () => new Promise((resolve) => { loaded = resolve; });
+  phone.historySaves = [];
+  const { controller } = await playing();
+  const { recordListens, getListens, clearListens } = await freshListens();
+  recordListens(controller);
+  await wait(35_000);
+  controller.skipNext();
+  await wait(20_000);
+  setAppState('background');
+  await wait(1000);
+  assert.equal(phone.historySaves.length, 0, 'saved over a history that was not read yet');
+  assert.equal(getListens().isLoaded, false);
+  loaded([old]);
+  await wait(10);
+  assert.equal(getListens().isLoaded, true);
+  assert.deepEqual(heard(getListens().history).map(([id]) => id), ['s1', 's0', 'old']);
+  assert.deepEqual(phone.historySaves.at(-1), getListens().history, 'songs played while it loaded are not saved');
+
+  // In the background each change is saved at once: timers stand still there.
+  const saves = phone.historySaves.length;
+  controller.skipNext();
+  await settlePromises();
+  assert(phone.historySaves.length > saves, 'not saved at once in the background');
+  await wait(40_000);
+  phone.player.pause();
+  await wait(1000);
+  const [[id, seconds], [, before], [, first]] = heard(phone.historySaves.at(-1));
+  assert.equal(id, 's2');
+  assert(Math.abs(seconds - 40) <= 2 && Math.abs(before - 21) <= 2 && Math.abs(first - 40) <= 2, `heard ${first}, ${before}, ${seconds} s`);
+
+  // A pause and a play are one listen. Quick skips are written in one go, a moment later.
+  setAppState('active');
+  controller.togglePlayback();
+  await wait(5000);
+  assert.equal(getListens().history.length, 4, 'a resumed song counted again');
+  const quiet = phone.historySaves.length;
+  for (let tap = 0; tap < 4; tap += 1) {
+    controller.skipNext();
+    await wait(700);
+  }
+  assert(phone.historySaves.length <= quiet + 2, `${phone.historySaves.length - quiet} saves for four quick skips`);
+  await wait(4000);
+  assert.deepEqual(phone.historySaves.at(-1), getListens().history, 'the last skip is not saved');
+
+  // Pause history: nothing new, and the skipped song's time does not land on the last one. On again: from then on.
+  const count = getListens().history.length;
+  set({ historyPaused: true });
+  controller.skipNext();
+  await wait(50_000);
+  controller.skipNext();
+  await wait(5000);
+  assert.equal(getListens().history.length, count, 'written down while paused');
+  assert(getListens().history[0].listenedSeconds < 15, "a paused song's time landed on the last one");
+  set({ historyPaused: false });
+  await settlePromises();
+  assert.equal(getListens().history.length, count + 1, 'on again in the middle of a song');
+
+  // Cleared: the song still playing does not come back.
+  clearListens();
+  await wait(5000);
+  phone.player.pause();
+  await wait(4000);
+  assert.deepEqual([getListens().history, phone.historySaves.at(-1)], [[], []], 'cleared');
+}
+{
+  // Could not be read: shown, and never written over.
+  phone.loadHistory = async () => { throw new Error('no file'); };
+  phone.historySaves = [];
+  const { controller } = await playing();
+  const { recordListens, getListens } = await freshListens();
+  recordListens(controller);
+  await wait(5000);
+  controller.skipNext();
+  await wait(5000);
+  setAppState('background');
+  await wait(1000);
+  assert.deepEqual([getListens().error, getListens().isLoaded, phone.historySaves.length], ['no file', true, 0]);
+  phone.loadHistory = async () => [];
+}
+
 // ---- random taps, always the same ones
 let seed = 7919;
 const random = (count) => {
@@ -295,6 +417,10 @@ const pauses = [0, 8, 50, 120, 250, 310, 450, 590, 700, 1100, 2100];
 for (let run = 0; run < 300; run += 1) {
   const session = await playing();
   const { controller, player } = session;
+  const { recordListens, getListens } = await freshListens();
+  recordListens(controller);
+  await settlePromises();
+  const listensBefore = controller.getSnapshot().playRequestId;
   player.loads = [0, 0, 40, 400][random(4)];
   const taps = [`loads ${player.loads}`];
   let song = 's0';
@@ -339,6 +465,14 @@ for (let run = 0; run < 300; run += 1) {
   }
   await wait(6000);
   check(`${taps.join(', ')} (run ${run})`, session, song, isPlaying);
+  // One line for each song that really played, the newest for the one heard last. Shown and left again at once is no listen.
+  const { history } = getListens();
+  const counted = controller.getSnapshot().playRequestId - listensBefore;
+  assert(history.length - 1 <= counted, `more lines than listens: ${taps.join(', ')} (run ${run})`);
+  if (isPlaying) {
+    assert.equal(history[0].trackId, song, `last listen: ${taps.join(', ')} (run ${run})`);
+    assert(history[0].playedAt <= now - 5000, `last listen written late: ${taps.join(', ')} (run ${run})`);
+  }
 }
 
 console.log('skip checks passed');
