@@ -1800,18 +1800,15 @@ export function MuseApp({
   const fullPlayerTrack =
     screen === 'app' && isFullPlayerOpen ? currentTrack : null;
   const playerTrack = screen === 'app' ? currentTrack : null;
-  const playerTrackId = playerTrack?.id;
-  // Song info in the player's menu counts plays whether or not the setting shows them.
-  const playerTotalPlays = useMemo(
-    () => (playerTrackId ? visibleHistory.filter((event) => event.trackId === playerTrackId).length : 0),
-    [playerTrackId, visibleHistory],
-  );
-  const playCount = preferences.showPlayCount && playerTrackId ? playerTotalPlays : null;
-  const menuTrackId = trackMenu?.track.id;
-  const menuPlayCount = useMemo(
-    () => (menuTrackId ? visibleHistory.filter((event) => event.trackId === menuTrackId).length : 0),
-    [menuTrackId, visibleHistory],
-  );
+  // Every song's plays, not only this one's: after a swipe the player shows the next song before the app is on it,
+  // and for a moment that song had the last one's count.
+  const plays = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { trackId } of visibleHistory) {
+      counts.set(trackId, (counts.get(trackId) ?? 0) + 1);
+    }
+    return counts;
+  }, [visibleHistory]);
 
   // Stable, so the memoized full player, mini player and bar skip the re-renders
   // that tab switches, search typing and history updates would otherwise cause.
@@ -2275,7 +2272,7 @@ export function MuseApp({
           <FullPlayerHost
             fallbackTrack={playerTrack}
             isOpen={isFullPlayerOpen}
-            playCount={playCount}
+            plays={plays}
             onOpenGroup={openPlayerGroup}
             showAudioDetails={preferences.showAudioDetails}
             onOpenChange={changePlayerOpen}
@@ -2292,7 +2289,6 @@ export function MuseApp({
             onOpenSleepTimer={openSleepTimer}
             onOpenEqualizer={openEqualizerFromPlayer}
             onDeleteTrack={deleteFromPlayer}
-            totalPlays={playerTotalPlays}
             trackAfterSkip={playbackController.trackAfterSkip}
             equalizerPreset={equalizerPresetName}
             recentTracks={recentTracks}
@@ -2306,7 +2302,7 @@ export function MuseApp({
       <SongMenu
         track={trackMenu?.track ?? null}
         playlistId={trackMenu?.playlistId}
-        playCount={menuPlayCount}
+        playCount={plays.get(trackMenu?.track.id ?? '') ?? 0}
         onDelete={(track) => void deleteSongs([track])}
         onClose={() => setTrackMenu(null)}
       />

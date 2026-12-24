@@ -170,7 +170,7 @@ export const FullPlayer = memo(function FullPlayer({
   isOpen,
   onOpenChange,
   transition,
-  playCount,
+  plays,
   showAudioDetails,
   onOpenGroup,
   onTogglePlayback,
@@ -185,7 +185,6 @@ export const FullPlayer = memo(function FullPlayer({
   onOpenSleepTimer,
   onOpenEqualizer,
   onDeleteTrack,
-  totalPlays,
   trackAfterSkip,
   queueSource,
   equalizerPreset,
@@ -206,8 +205,8 @@ export const FullPlayer = memo(function FullPlayer({
   /** A drag or the close button asks to open or close. */
   onOpenChange: (open: boolean) => void;
   transition: PlayerTransition;
-  /** Shown under the artist when the setting is on; null when off. */
-  playCount: number | null;
+  /** How often each song was played, by its id. */
+  plays: ReadonlyMap<string, number>;
   /** Format, bitrate and sample rate under the artist (Settings). */
   showAudioDetails: boolean;
   /** Opens the artist's or album's page (the player closes first). */
@@ -226,8 +225,6 @@ export const FullPlayer = memo(function FullPlayer({
   onOpenEqualizer: () => void;
   /** Deletes the song's file, from the menu. */
   onDeleteTrack: (track: MusicTrack) => void;
-  /** How often this song was played, for Song info (not the setting-gated count). */
-  totalPlays: number;
   /** The song a skip would land on, or null when Previous would restart. */
   trackAfterSkip: (direction: 1 | -1) => MusicTrack | null;
   /** Where the queue came from, for "Playing from". Null when unknown. */
@@ -274,6 +271,9 @@ export const FullPlayer = memo(function FullPlayer({
   // SongStage). The cover, title and everything about the song follow `shown`.
   const swipe = useSongChange({ track, onNext, onPrevious, trackAfterSkip, still: !isOpen || mode !== 'cover', fadeOnly: reduceMotion });
   const shown = swipe.shownTrack;
+  // Song info in the menu counts plays whether or not the setting shows them; null = not shown under the artist.
+  const totalPlays = plays.get(shown.id) ?? 0;
+  const playCount = preferences.showPlayCount ? totalPlays : null;
   // Where the song on screen sits in the queue: its "7 of 15" and "next up" change with it, not ahead of it.
   const shownAt = shown.id === track.id ? currentIndex : queue.findIndex((song) => song.id === shown.id);
   const shownIndex = shownAt >= 0 ? shownAt : currentIndex;
