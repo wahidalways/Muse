@@ -67,6 +67,8 @@ export const TABS: { id: Tab; label: string; icon: IconName; iconSelected: IconN
 
 /** A soft spring, so the pill glides and settles like a drop of liquid. */
 const CAPSULE_SPRING = { damping: 18, stiffness: 200, mass: 0.8 };
+/** The pill's place before the row is measured. */
+const NOT_PLACED = -1000;
 /** Quick and a little bouncy: the lens popping up under the finger. */
 const LENS_POP_SPRING = { damping: 14, stiffness: 320, mass: 0.6 };
 /** Close behind the finger without lag. */
@@ -831,8 +833,8 @@ function TabPillBase({
   const tabWidth = rowWidth / TABS.length;
   const lensWidth = Math.round(tabWidth * LENS_WIDE);
 
-  /** Left edge of the pill; -1 until first placed. While dragging, half a tab left of the finger. */
-  const capsuleX = useSharedValue(-1);
+  /** Left edge of the pill. While dragging, half a tab left of the finger. Its spring swings a little past Home, below 0. */
+  const capsuleX = useSharedValue(NOT_PLACED);
   /** The lens: 0 gone, 1 up. The pill fades the other way. */
   const lensShown = useSharedValue(0);
   const lensScale = useSharedValue(LENS_FROM);
@@ -950,7 +952,7 @@ function TabPillBase({
   // made the pill jump instead of glide.
   const capsuleStyle = useAnimatedStyle(() => ({
     // Not before it is placed: a row built anew (search closed) showed it on Home for a frame.
-    opacity: capsuleX.get() < 0 ? 0 : 1 - lensShown.get(),
+    opacity: capsuleX.get() === NOT_PLACED ? 0 : 1 - lensShown.get(),
     transform: [{ translateX: Math.max(0, capsuleX.get()) }],
   }));
   // The tabs swell only under the lens: a pill gliding on its own leaves them still.
