@@ -8,8 +8,10 @@ import { useGlassStyle, type GlassStyle } from '../theme/glassStyle';
  * Divided by 4 on Android (expo-blur's default), so 100 is the strongest blur.
  * Frosted (light theme only) is milky: colors behind it show as a soft wash,
  * shapes do not, so icons stay clear on any artwork.
+ * Dark is 80 too: the blur's own grey tint grows with this number, and at
+ * 100 it hid most of what is behind.
  */
-const BLUR: Record<GlassStyle, number> = { frosted: 80, full: 100, solid: 0 };
+const BLUR: Record<GlassStyle, number> = { frosted: 80, full: 80, solid: 0 };
 
 /** Room around the glass for its shadow in the rim layer (the deepest shadow reaches about 44 dp). */
 const SHADOW_ROOM = 64;
@@ -59,8 +61,8 @@ export function useGlassColors() {
     return {
       style,
       tint: 'light' as const,
-      // A little more fill than before, so covers behind only tint the bar.
-      fill: 'rgba(250, 250, 250, 0.7)',
+      // A thin veil over the blur's own: about a quarter of what is behind shows, as soft color.
+      fill: 'rgba(250, 250, 250, 0.3)',
       edge: 'rgba(0, 0, 0, 0.07)',
       rim: 'rgba(0, 0, 0, 0.07)',
       shadow: '0px 8px 24px rgba(0, 0, 0, 0.12)',
@@ -92,14 +94,14 @@ export function useGlassColors() {
 
   return {
     style,
-    // The thinnest dark material (grey 37 at 55%) under a black fill: about a
-    // quarter of what is behind shows through, so it reads as frost. It sits a
-    // little above the page (about 16 on Dark's 11, 12 on AMOLED's black), so
+    // The thinnest dark material (grey 37 at 44%) under a black fill: about four
+    // tenths of what is behind shows through, so it reads as frost. It sits a
+    // little above the page (about 17 on Dark's 11, 11 on AMOLED's black), so
     // the glass shows by its own tone and the edge stays a faint, even line:
     // any brighter rim read as a white outer layer. AMOLED has no shadow, as
     // nothing shows on black; its edge is a touch brighter to do the work.
     tint: 'systemUltraThinMaterialDark' as const,
-    fill: `rgba(0, 0, 0, ${isAmoled ? 0.4 : 0.36})`,
+    fill: `rgba(0, 0, 0, ${isAmoled ? 0.3 : 0.25})`,
     edge: `rgba(255, 255, 255, ${isAmoled ? 0.1 : 0.06})`,
     rim: `rgba(255, 255, 255, ${isAmoled ? 0.1 : 0.06})`,
     shadow: isAmoled ? undefined : '0px 1px 2px rgba(0, 0, 0, 0.45), 0px 12px 32px rgba(0, 0, 0, 0.5)',
