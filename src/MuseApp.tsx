@@ -213,8 +213,8 @@ const TAB_WARM_GAP_MS = 400;
  * have none, and that wait put the building right under the first swipe.
  */
 const HOME_SETTLE_MS = 1700;
-/** The launch cover waits this long at most for the listening history, so a stuck read never hides the app. */
-const HISTORY_WAIT_MS = 1500;
+/** The launch cover waits this long at most for the listening history (and Library's list), so a stuck read never hides the app. */
+const HISTORY_WAIT_MS = 2500;
 /** How long a committed swipe waits for its page before sliding back anyway. */
 const SWIPE_FALLBACK_MS = 300;
 /** A restore still running after this makes the launch screen's bars pulse, and lets Android's splash go. */
@@ -284,6 +284,9 @@ export function MuseApp({
   const [isLaunchShown, setIsLaunchShown] = useState(screen === 'starting');
   // Read here: the launch cover also waits for the listening history, so Home opens whole.
   const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
+  // And for Library, if Muse opens there: its list first goes to the playing song.
+  const [isLibraryPlaced, setIsLibraryPlaced] = useState(false);
+  const isFirstPageWhole = isHistoryLoaded && (activeTab !== 'library' || isLibraryPlaced);
   const [isLaunchPulsing, setIsLaunchPulsing] = useState(false);
   const pulseStartedAt = useRef(0);
   useEffect(() => {
@@ -303,9 +306,9 @@ export function MuseApp({
     }
     // The still cover goes with the app's first frame; pulsing bars finish their moment.
     const left = isLaunchPulsing ? LAUNCH_MIN_SHOWN_MS - (Date.now() - pulseStartedAt.current) : 0;
-    const timer = setTimeout(() => setIsLaunchShown(false), Math.max(isHistoryLoaded ? 0 : HISTORY_WAIT_MS, left));
+    const timer = setTimeout(() => setIsLaunchShown(false), Math.max(isFirstPageWhole ? 0 : HISTORY_WAIT_MS, left));
     return () => clearTimeout(timer);
-  }, [isHistoryLoaded, isLaunchPulsing, isLaunchShown, screen]);
+  }, [isFirstPageWhole, isLaunchPulsing, isLaunchShown, screen]);
   /** The launch screen is gone, or never came: Home may play its entrance. */
   const isLaunchTimeUp = screen !== 'starting' && !isLaunchShown;
   /** Muse's one-time hello covers the app: after setup, or on the first open of an earlier setup. */
@@ -2009,6 +2012,7 @@ export function MuseApp({
                 onChangeSortBy={setLibrarySort}
                 sortDirection={librarySortDirection}
                 onChangeSortDirection={setLibrarySortDirection}
+                onPlaced={setIsLibraryPlaced}
                 contentContainerStyle={listPageContent}
               />
             </TabLayer>
