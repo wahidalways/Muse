@@ -14,6 +14,7 @@ import { MarqueeText } from '../components/MarqueeText';
 import { PressableScale } from '../components/PressableScale';
 import { useTrackSwipe } from './useTrackSwipe';
 import { useAppStyles } from '../theme/styles';
+import { usePreferences } from '../settings/preferences';
 import { useBarMinimized } from '../motion/barScroll';
 import { usePlaybackProgress } from '../playback/usePlayback';
 import { formatTrackDuration } from '../utils/format';
@@ -111,9 +112,10 @@ export const MiniPlayer = memo(function MiniPlayer({
     [transition],
   );
   // The flying cover stands in for this one while the player is not closed,
-  // so there is never a second cover on screen.
+  // so there is never a second cover on screen. Minimal type flies none, so this one stays.
+  const fliesCover = usePreferences().playerSkin !== 'minimal';
   const artStyle = useAnimatedStyle(() => ({
-    opacity: transition.progress.get() > 0.001 ? 0 : 1,
+    opacity: fliesCover && transition.progress.get() > 0.001 ? 0 : 1,
   }));
   // Trails `track` during a song change, so the swap happens out of sight.
   const shown = swipe.shownTrack;
