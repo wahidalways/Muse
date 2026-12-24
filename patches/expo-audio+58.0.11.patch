@@ -160,7 +160,7 @@ index 0000000..d8b1bec
 +  }
 +}
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 53c36f7..edad86d 100644
+index 53c36f7..74dc223 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -25,6 +25,7 @@ import androidx.media3.session.MediaStyleNotificationHelper
@@ -371,13 +371,23 @@ index 53c36f7..edad86d 100644
            }
  
            if (isActive) {
-@@ -641,11 +707,16 @@ class AudioControlsService : MediaSessionService() {
+@@ -641,11 +707,26 @@ class AudioControlsService : MediaSessionService() {
      val notificationManager: NotificationManager =
        getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
      notificationManager.cancel(notificationId)
 +    museNotificationPosted = false
 +    museMain.removeCallbacks(musePostLater)
 +    museInForeground = false
++  }
++
++  // Muse: a playing song goes on when Muse is swiped away from the recent apps, with its notification to control it.
++  // Media3 only sees its own notification, never this one, so it took the player for idle and paused it. Paused, Muse
++  // closes as before.
++  override fun onTaskRemoved(rootIntent: Intent?) {
++    if (museInForeground && mediaSession?.player?.isPlaying == true) {
++      return
++    }
++    super.onTaskRemoved(rootIntent)
    }
  
    override fun onDestroy() {
@@ -388,7 +398,22 @@ index 53c36f7..edad86d 100644
      removePlayerListener()
      clearArtwork()
      scope.cancel()
-@@ -685,6 +756,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -664,6 +745,14 @@ class AudioControlsService : MediaSessionService() {
+         postOrStartForegroundNotification(startInForeground = false)
+       }
+ 
++      // Muse: a pause while the song still loads never changes "is playing". Untold, Android stayed at "loading":
++      // an endless circle on the lock screen where Play belongs.
++      override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
++        if (playable.player.playbackState == Player.STATE_BUFFERING) {
++          updateSessionCustomLayout(isPlaying = false)
++        }
++      }
++
+       override fun onPlaybackStateChanged(playbackState: Int) {
+         postOrStartForegroundNotification(startInForeground = false)
+       }
+@@ -685,6 +774,8 @@ class AudioControlsService : MediaSessionService() {
  
    companion object {
      private const val CHANNEL_ID = "expo_audio_channel"
@@ -434,3 +459,36 @@ index ee83be1..5cc07b5 100644
        else -> super.onCustomCommand(session, controller, command, args)
      }
    }
+diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
+index 18203a3..07bff9c 100644
+--- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
++++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
+@@ -6,6 +6,7 @@ import androidx.core.net.toUri
+ import androidx.media3.common.FlagSet
+ import androidx.media3.common.ForwardingPlayer
+ import androidx.media3.common.MediaMetadata
++import androidx.media3.common.PlaybackParameters
+ import androidx.media3.common.Player
+ import androidx.media3.common.util.UnstableApi
+ import expo.modules.audio.Metadata
+@@ -86,6 +87,20 @@ internal class MetadataInjectingPlayer(
+       listener.onMediaMetadataChanged(this@MetadataInjectingPlayer.mediaMetadata)
+     }
+ 
++    // Muse: `by` leaves out Java's default methods, so Android never heard of a jump or a new speed. After a song
++    // changed by itself, the lock screen's clock ran on past the old song's end.
++    override fun onPositionDiscontinuity(
++      oldPosition: Player.PositionInfo,
++      newPosition: Player.PositionInfo,
++      reason: Int
++    ) {
++      listener.onPositionDiscontinuity(oldPosition, newPosition, reason)
++    }
++
++    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
++      listener.onPlaybackParametersChanged(playbackParameters)
++    }
++
+     override fun onEvents(player: Player, events: Player.Events) {
+       listener.onEvents(this@MetadataInjectingPlayer, events)
+     }

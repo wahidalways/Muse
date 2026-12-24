@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { createContext, memo, useContext, useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -63,7 +63,8 @@ function TabLayerBase({ active, warm = false, swipe, order, from, to, children }
   if (active && faded) {
     setFaded(false);
   }
-  useEffect(() => {
+  // In the commit itself: a plain effect waits until every page's own effects have run, and the page showed that much later.
+  useLayoutEffect(() => {
     const instant = reduceMotion || (swipe?.current ?? 0) !== 0;
     if (active) {
       // Above the page it replaces, it dissolves in; below, it is there at once.

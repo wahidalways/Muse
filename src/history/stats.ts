@@ -479,6 +479,19 @@ export function withListenedSeconds(
   return next;
 }
 
+/** Without plays from hidden folders: those stay out of Home, Stats and the widgets. */
+export function visibleListens(
+  history: ListeningEvent[],
+  tracksById: Map<string, MusicTrack>,
+  hiddenFolderIds: string[],
+): ListeningEvent[] {
+  const hidden = new Set(hiddenFolderIds);
+  return history.filter((event) => {
+    const track = tracksById.get(event.trackId);
+    return !track || !hidden.has(track.folderId);
+  });
+}
+
 /** Most recent plays, one per song. */
 export function getRecentTracks(history: ListeningEvent[], limit: number): ListeningEvent[] {
   const seen = new Set<string>();

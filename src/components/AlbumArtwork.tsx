@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
+import { File, Paths } from 'expo-file-system';
 
 import { getArtworkFile, getCoverThumb, getFullCover } from '../../modules/muse-audio-metadata';
 import type { MusicTrack } from '../types';
@@ -8,6 +9,7 @@ import { getPreferences, usePreferences, type ArtSet } from '../settings/prefere
 import { getSongCover, useSongCover } from '../library/covers';
 import { MuseArtView, museArt } from './MuseArt';
 import { hueOf } from '../theme/dynamicAccent';
+import { STEP_MS, whenLeftAlone } from '../utils/useBuiltInSteps';
 
 /**
  * Album art read from the phone arrives as a legacy `content://…/albumart/<id>`
@@ -31,6 +33,7 @@ const pendingArtwork = new Map<string, Promise<string | null>>();
 export function clearArtworkMemory() {
   resolvedArtwork.clear();
   pendingArtwork.clear();
+  coverRecords.clear();
 }
 
 function needsNativeArtwork(uri: string): boolean {
@@ -108,6 +111,85 @@ function showTogether(show: () => void) {
   }
 }
 
+/** Where the native module keeps the list covers (readBestThumb, readArtworkFile). */
+function coverFolder(): string {
+  return (savedFolder ??= `${Paths.cache.uri.replace(/\/*$/, '')}/muse-artwork`);
+}
+let savedFolder: string | undefined;
+
+/**
+ * The file a song's list cover is saved in. After each start every cover had to be asked for again, so rows came in
+ * with plain tiles, also in a fast scroll. A cover saved earlier now shows at once, while the phone is still asked:
+ * it makes the file when it is not there.
+ */
+function savedThumb(trackId: string, best: boolean): string | null {
+  return /^\d+$/.test(trackId) ? `${coverFolder()}/${best ? 'best' : 'track'}-${trackId}.jpg` : null;
+}
+
+/**
+ * The songs whose list cover was made ahead: 1, or 0 for a song without one, whose Muse art then shows at once.
+ * Kept beside the covers, so when the phone's cache is cleared both are gone and all are made again.
+ */
+type CoverRecord = Record<string, 0 | 1>;
+const coverRecords = new Map<boolean, CoverRecord>();
+const recordFile = (best: boolean) => new File(`${coverFolder()}/ahead-${best ? 'best' : 'track'}.json`);
+/** With the file's date: a changed song is asked for again. */
+const recordKey = (track: MusicTrack) => `${track.id}:${track.dateModified ?? 0}`;
+
+function coverRecord(best: boolean): CoverRecord {
+  let record = coverRecords.get(best);
+  if (!record) {
+    try {
+      record = JSON.parse(recordFile(best).textSync()) as CoverRecord;
+    } catch {
+      record = {}; // None yet, or cut off mid-write: made again.
+    }
+    coverRecords.set(best, record);
+  }
+  return record;
+}
+
+// shortcut: about 60 KB a cover, and the phone keeps 300 MB of them (ArtworkCacheTrim.kt). The rest are made as they show.
+const AHEAD_LIMIT = 2000;
+
+/** Makes the list covers no row has asked for yet, one at a time while the screen is left alone. Returns the stop. */
+export function makeCoversAhead(tracks: MusicTrack[]): () => void {
+  const { artworkStyle, bestFileCover: best } = getPreferences();
+  const record = coverRecord(best);
+  const todo =
+    artworkStyle === 'covers'
+      ? tracks
+          .slice(0, AHEAD_LIMIT)
+          .filter((track) => track.albumArtUri && needsNativeArtwork(track.albumArtUri) && !(recordKey(track) in record))
+      : [];
+  let isStopped = false;
+  let cancel = () => {};
+  const next = async () => {
+    const track = todo.shift();
+    if (!track) {
+      return;
+    }
+    const uri = await requestArtwork(track.id, 'thumb', best);
+    if (isStopped) {
+      return;
+    }
+    // Read again: Settings › Storage can have cleared it, covers and all.
+    const made = coverRecord(best);
+    made[recordKey(track)] = uri ? 1 : 0;
+    if (todo.length % 50 === 0) {
+      void recordFile(best).write(JSON.stringify(made)).catch(() => undefined);
+    }
+    cancel = whenLeftAlone(() => void next().catch(() => undefined), STEP_MS);
+  };
+  if (todo.length > 0) {
+    cancel = whenLeftAlone(() => void next().catch(() => undefined), STEP_MS);
+  }
+  return () => {
+    isStopped = true;
+    cancel();
+  };
+}
+
 type ArtworkState = { uri: string | null; pending: boolean };
 const NO_COVER: ArtworkState = { uri: null, pending: false };
 
@@ -153,7 +235,13 @@ function useArtworkUri(track: MusicTrack, variant: Variant, best: boolean, enabl
   if (resolvedArtwork.has(key)) {
     return { uri: resolvedArtwork.get(key) ?? null, pending: false };
   }
-  return loaded?.key === key ? { uri: loaded.uri, pending: false } : { uri: null, pending: true };
+  if (loaded?.key === key) {
+    return { uri: loaded.uri, pending: false };
+  }
+  if (variant === 'full') {
+    return { uri: null, pending: true };
+  }
+  return coverRecord(best)[recordKey(track)] === 0 ? NO_COVER : { uri: savedThumb(track.id, best), pending: true };
 }
 
 /** What a song's Muse art is drawn from: its album (or folder, or title when untagged). */
@@ -205,7 +293,10 @@ export function AlbumArtwork({
   // Recycled list rows reuse the component for a different song, and that
   // song's art must still get its own try.
   const [failedUri, setFailedUri] = useState<string | null>(null);
-  const showBelow = below !== null && failedUri !== below;
+  // The small one gets a second try once the phone has answered: the first can come before its file is made.
+  const [failedBelow, setFailedBelow] = useState<{ uri: string; times: number } | null>(null);
+  const failures = failedBelow !== null && failedBelow.uri === below ? failedBelow.times : 0;
+  const showBelow = below !== null && failures < (thumb.pending ? 1 : 2);
   const showAbove = above !== null && failedUri !== above;
   // Muse art only once it is known there is no cover. While a cover is still
   // being read the tile stays plain, so bright art never flashes before it.
@@ -241,13 +332,14 @@ export function AlbumArtwork({
       )}
       {showBelow && (
         <Image
+          key={failures}
           accessibilityLabel={`${track.album || track.title} album cover`}
           source={{ uri: below }}
           resizeMode="cover"
           resizeMethod={resizeMethod}
           resizeMultiplier={resizeMultiplier}
           style={styles.playerArtworkImage}
-          onError={() => setFailedUri(below)}
+          onError={() => setFailedBelow({ uri: below, times: failures + 1 })}
           // No fade: recycled rows would visibly flash as they scroll in.
           fadeDuration={0}
         />

@@ -9,9 +9,14 @@ import {
 } from 'expo-audio';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { clearImageMemory } from '../../modules/muse-audio-metadata';
+import {
+  addAudioBecomingNoisyListener,
+  addHeadphonesConnectedListener,
+  clearImageMemory,
+} from '../../modules/muse-audio-metadata';
 import { lockScreenArtwork, lockScreenCoverKey } from './lockScreenArtwork';
 import { syncNotificationButtons } from './notificationButtons';
+import { recordListens } from '../history/listens';
 import { subscribeSongCovers } from '../library/covers';
 import { getPreferences, SLEEP_FADE_SECONDS, subscribePreferences } from '../settings/preferences';
 import { getTrackSpeed, subscribeTrackSpeeds } from '../library/trackSpeeds';
@@ -210,6 +215,15 @@ export class PlaybackController {
       { remove: subscribePreferences(this.refreshLockScreenCover) },
       // Bit-perfect output plays at 1x (speed would resample the song).
       { remove: subscribeOutput(this.applyTrackSpeed) },
+      // Here, not in Muse's screen: music also plays with that closed.
+      addAudioBecomingNoisyListener(() => this.handleDisconnect(!getPreferences().pauseOnDisconnect)),
+      // Settings › Sound › Resume on reconnect.
+      addHeadphonesConnectedListener(() => {
+        const { pauseOnDisconnect, resumeOnConnect } = getPreferences();
+        if (pauseOnDisconnect && resumeOnConnect) {
+          this.resumeAfterReconnect();
+        }
+      }),
     ];
   }
 
@@ -449,7 +463,7 @@ export class PlaybackController {
       this.expectPlaying(true);
       this.deferLoad(() => {
         this.refillWindow();
-        this.startPlayback();
+        this.startPlayback(true);
       });
     } catch (error) {
       this.setError(
@@ -541,6 +555,9 @@ export class PlaybackController {
     if (!keepPlaying) {
       // Remembered for Resume on reconnect.
       this.pausedForDisconnectAt = Date.now();
+      // Android paused the player, but a skip or tapped song just run above may have started it again, on the speaker.
+      this.player.pause();
+      this.expectPlaying(false);
       return;
     }
     // Plays again after the player's own pause lands, so it does not undo
@@ -558,8 +575,7 @@ export class PlaybackController {
     // start the speaker.
     if (Date.now() < this.keepPlayingUntil && !this.player.playing) {
       this.keepPlayingUntil = 0;
-      this.player.play();
-      this.expectPlaying(true);
+      this.startPlayback();
     }
   };
 
@@ -712,11 +728,17 @@ export class PlaybackController {
     this.setError('');
     const load =
       heldAt === null
-        ? () => this.skipToQueueIndex(queueIndex, play)
+        ? () => {
+            // As it is by then, not as at the tap: a headset or the lock screen can have paused the song still playing,
+            // and its report may still be on the way.
+            const isOn = this.snapshot.isPlaying && (this.player.playing || this.player.isBuffering);
+            this.skipToQueueIndex(queueIndex, isOn, isOn);
+          }
         : () => {
             this.refillWindow();
-            // Now, not after a promise: Pause runs a waiting load first, and a play landing after it would undo it.
-            this.startPlayback();
+            // Reports since the skip are about this song: counting from the refill would hold its time back.
+            this.windowEditedAt = now;
+            this.startPlayback(true);
           };
     if (AppState.currentState !== 'active') {
       // No screen to show first (a widget's Next), and no frame would ever come to run it.
@@ -746,8 +768,8 @@ export class PlaybackController {
     this.pendingIsSkip = true;
   }
 
-  /** `play` false loads the song at its start and leaves it paused. */
-  skipToQueueIndex = (queueIndex: number, play = true) => {
+  /** `play` false loads the song at its start and leaves it paused. `sounding`: the music is on already. */
+  skipToQueueIndex = (queueIndex: number, play = true, sounding = false) => {
     this.flushPendingLoad();
     const track = this.snapshot.queue[queueIndex];
     if (!track) {
@@ -781,15 +803,23 @@ export class PlaybackController {
     }
     this.hasCountedCurrentListen = false;
     this.setError('');
-    if (!play) {
-      // The player keeps its paused state across a skip; only the lock
-      // screen and the saved spot need the new song.
+    // The player keeps its paused state across a skip; only the lock
+    // screen and the saved spot need the new song.
+    const stayPaused = () => {
       this.updateLockScreen(track);
       this.save();
+    };
+    if (!play) {
+      stayPaused();
       return;
     }
+    this.expectPlaying(true);
     this.ensureAudioMode()
-      .then(() => this.startPlayback())
+      // Pause runs a waiting skip first, so it lands before this: it must not be undone. Nor must a headset's pause
+      // landing just now, so music that is on is not told to play: it goes on by itself, unless loadWindowAt stopped it.
+      .then(() =>
+        this.expectedPlaying?.playing === false ? stayPaused() : this.startPlayback(sounding && nativePosition !== null),
+      )
       .catch((error: unknown) => {
         this.setError(
           error instanceof Error ? error.message : 'Could not play this song.',
@@ -1352,11 +1382,13 @@ export class PlaybackController {
       this.setError('This song could not be played.');
     }
 
-    if (wasPlaying && !playing) {
-      this.save();
+    if (playing && !wasPlaying) {
+      // Play from a headset or the lock screen (Muse's own has said so before this report). Right after Muse opened
+      // no notification came with it, so Android could end Muse in the background, and the listen was not counted.
+      this.startPlayback(true);
     } else if (
-      playing &&
-      Date.now() - this.lastSavedAt >= SAVE_INTERVAL_MS
+      (wasPlaying && !playing) ||
+      (playing && Date.now() - this.lastSavedAt >= SAVE_INTERVAL_MS)
     ) {
       this.save();
     }
@@ -1679,12 +1711,15 @@ export class PlaybackController {
     this.startPlayback();
   }
 
-  private startPlayback() {
+  /** `sounding`: the player already plays this song, so a pause it got since (headset, headphones out) stays. */
+  private startPlayback(sounding = false) {
     const track = this.snapshot.currentTrack;
     if (!track) {
       return;
     }
-    this.clearExpiredSleepTimer();
+    if (!sounding) {
+      this.clearExpiredSleepTimer();
+    }
     if (this.isLockScreenActive) {
       this.updateLockScreen(track);
     } else if (CAN_USE_LOCK_SCREEN) {
@@ -1695,8 +1730,10 @@ export class PlaybackController {
       this.isLockScreenActive = true;
       this.loadLockScreenArtwork(track);
     }
-    this.player.play();
-    this.expectPlaying(true);
+    if (!sounding) {
+      this.player.play();
+      this.expectPlaying(true);
+    }
     this.countListen();
     this.save();
   }
@@ -1899,6 +1936,7 @@ export function getPlaybackController(): PlaybackController {
   const controller = new PlaybackController();
   store.__musePlaybackController = controller;
   syncNotificationButtons(controller);
+  recordListens(controller);
   return controller;
 }
 

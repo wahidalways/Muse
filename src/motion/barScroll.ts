@@ -97,14 +97,18 @@ export function useBarScrollAt() {
     if (Date.now() >= heldUntil) {
       noteTouch();
     }
+    // The app moving a list (see holdBar) is not a real scroll up or down.
+    if (Date.now() < heldUntil) {
+      travel.current = 0;
+      return;
+    }
     if (y <= TOP_ZONE) {
       travel.current = 0;
       setBarMinimized(false);
       return;
     }
-    // The app moving a list (see holdBar) or the bounce at the end of a list
-    // is not a real scroll up or down.
-    if (Date.now() < heldUntil || y + viewHeight >= contentHeight - 4) {
+    // Nor is the bounce at the end of a list.
+    if (y + viewHeight >= contentHeight - 4) {
       travel.current = 0;
       return;
     }

@@ -152,11 +152,14 @@ export function useGlassColors() {
 export function Glass({
   blurTarget,
   radius,
+  bare = false,
   style,
   children,
 }: {
   blurTarget: RefObject<ComponentRef<typeof View> | null>;
   radius: number;
+  /** No glass, only what is on it, which stays mounted as the glass comes and goes. */
+  bare?: boolean;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
@@ -164,16 +167,18 @@ export function Glass({
   const rimLayer = useSyncExternalStore(subscribeRimLayers, () => rimLayersOn);
   return (
     <View style={[glassStyles.shell, { borderRadius: radius }, style]}>
-      <View pointerEvents="none" renderToHardwareTextureAndroid={rimLayer} style={glassStyles.rimLayer}>
-        <View
-          style={[
-            glassStyles.shell,
-            glassStyles.rim,
-            { borderRadius: radius, borderColor: glass.edge, borderTopColor: glass.rim, boxShadow: glass.shadow },
-          ]}
-        />
-      </View>
-      {glass.style !== 'solid' && (
+      {!bare && (
+        <View pointerEvents="none" renderToHardwareTextureAndroid={rimLayer} style={glassStyles.rimLayer}>
+          <View
+            style={[
+              glassStyles.shell,
+              glassStyles.rim,
+              { borderRadius: radius, borderColor: glass.edge, borderTopColor: glass.rim, boxShadow: glass.shadow },
+            ]}
+          />
+        </View>
+      )}
+      {!bare && glass.style !== 'solid' && (
         // Android 12+ blurs for real; older phones get the tint alone.
         <BlurView
           blurTarget={blurTarget}
@@ -183,7 +188,7 @@ export function Glass({
           style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
         />
       )}
-      <View style={[StyleSheet.absoluteFill, { borderRadius: radius, backgroundColor: glass.fill }]} />
+      {!bare && <View style={[StyleSheet.absoluteFill, { borderRadius: radius, backgroundColor: glass.fill }]} />}
       {children}
     </View>
   );

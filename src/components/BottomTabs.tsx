@@ -3,6 +3,7 @@ import {
   startTransition,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -17,21 +18,25 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn,
   FadeOut,
+  LayoutAnimationConfig,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
+  withDelay,
   withSequence,
   withSpring,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { HideView } from '../../modules/muse-audio-metadata/views';
 import { setBarMinimized, useBarMinimized, useDockHidden } from '../motion/barScroll';
 import { usePreferences } from '../settings/preferences';
 import type { MusicTrack, Tab } from '../types';
 import { useAppStyles } from '../theme/styles';
 import { EASE_OUT } from '../motion/motion';
 import { hapticSelection } from '../utils/haptics';
+import { whenLeftAlone } from '../utils/useBuiltInSteps';
 import { AlbumArtwork } from './AlbumArtwork';
 import { Glass, useGlassColors } from './Glass';
 import { opticalSize, PlaybackGlyph } from './icons';
@@ -44,6 +49,7 @@ import { SearchInput } from './SearchInput';
 type IconName = ComponentProps<typeof Ionicons>['name'];
 type BlurTarget = RefObject<ComponentRef<typeof View> | null>;
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const AnimatedHideView = Animated.createAnimatedComponent(HideView);
 
 /**
  * Each glyph names a place, not an action: Library is your songs,
@@ -61,6 +67,8 @@ export const TABS: { id: Tab; label: string; icon: IconName; iconSelected: IconN
 
 /** A soft spring, so the pill glides and settles like a drop of liquid. */
 const CAPSULE_SPRING = { damping: 18, stiffness: 200, mass: 0.8 };
+/** The pill's place before the row is measured. */
+const NOT_PLACED = -1000;
 /** Quick and a little bouncy: the lens popping up under the finger. */
 const LENS_POP_SPRING = { damping: 14, stiffness: 320, mass: 0.6 };
 /** Close behind the finger without lag. */
@@ -72,30 +80,41 @@ const SONG_ART = 40;
 /** Glass circles pop in and out from this size; uniform scale keeps them round. */
 const SHRUNK = 0.6;
 const POP_IN_SPRING = { damping: 15, stiffness: 260, mass: 0.7 };
+const SLIDE_SPRING = { damping: 20, stiffness: 230, mass: 0.8 };
 
 // Swaps in the bar move only transform and opacity, the fast path that never
 // waits on React. (A glass size change rebuilds its blur every frame.)
-const CIRCLE_IN = () => {
+/** How each form of the bar comes (`here`) and goes: see BarForm. The whole bar rises in and sinks away. */
+const RISE = (here: boolean) => {
   'worklet';
   return {
-    initialValues: { opacity: 0, transform: [{ scale: SHRUNK }] },
-    animations: {
-      opacity: withTiming(1, { duration: 140 }),
-      transform: [{ scale: withSpring(1, POP_IN_SPRING) }],
-    },
+    opacity: withTiming(here ? 1 : 0, { duration: here ? 240 : 160 }),
+    transform: [
+      {
+        translateY: here
+          ? withTiming(0, { duration: 300, easing: EASE_OUT })
+          : withSequence(withTiming(6, { duration: 200, easing: EASE_OUT }), withTiming(10, { duration: 0 })),
+      },
+    ],
   };
 };
-const CIRCLE_OUT = () => {
+/** The folded bar's glass circles pop in and out. */
+const POP = (here: boolean) => {
   'worklet';
   return {
-    initialValues: { opacity: 1, transform: [{ scale: 1 }] },
-    animations: {
-      opacity: withTiming(0, { duration: 120 }),
-      transform: [{ scale: withTiming(SHRUNK, { duration: 140, easing: EASE_OUT }) }],
-    },
+    opacity: withTiming(here ? 1 : 0, { duration: here ? 140 : 120 }),
+    transform: [{ scale: here ? withSpring(1, POP_IN_SPRING) : withTiming(SHRUNK, { duration: 140, easing: EASE_OUT }) }],
   };
 };
-/** Folding, unfolding and search cross-fade one fixed layout into the next, with a small rise. */
+/** The song joins the folded bar from beside the tab circle, and fades where it is. */
+const JOIN = (here: boolean) => {
+  'worklet';
+  return {
+    opacity: withTiming(here ? 1 : 0, here ? { duration: 160 } : { duration: 120, easing: EASE_OUT }),
+    transform: [{ translateX: here ? withSpring(0, SLIDE_SPRING) : withDelay(120, withTiming(-20, { duration: 0 })) }],
+  };
+};
+/** Search, and a song starting or ending, cross-fade one fixed layout into the next, with a small rise. */
 const LAYOUT_IN = () => {
   'worklet';
   return {
@@ -118,19 +137,6 @@ const LAYOUT_OUT = () => {
 };
 /** Text and caret appear once the field has mostly faded in. */
 const FIELD_CONTENT_IN = FadeIn.delay(110).duration(160).easing(EASE_OUT);
-const SLIDE_SPRING = { damping: 20, stiffness: 230, mass: 0.8 };
-/** The song joins the shrunk bar from beside the tab circle. */
-const SONG_IN = () => {
-  'worklet';
-  return {
-    initialValues: { opacity: 0, transform: [{ translateX: -20 }] },
-    animations: {
-      opacity: withTiming(1, { duration: 160 }),
-      transform: [{ translateX: withSpring(0, SLIDE_SPRING) }],
-    },
-  };
-};
-
 /** Tab icons: a quick sink under the finger, a soft bounce back. */
 const PRESSED_SCALE = 0.86;
 const PRESS_SPRING = { damping: 20, stiffness: 500, mass: 0.5 };
@@ -154,6 +160,8 @@ const LENS_HEIGHT = 70;
 /** It pops up from this size, and shrinks to the other as it fades on release. */
 const LENS_FROM = 0.72;
 const LENS_GONE = 0.8;
+/** The folded form is built this long after the bar, unseen: on Home past its entrance (about 1.65 s), elsewhere once the page has its rows. */
+const foldAheadMs = (tab: Tab) => (tab === 'home' ? 1700 : 700);
 /** How much the icon right under the lens grows; less the farther it is. */
 const MAGNIFY = 0.3;
 
@@ -338,16 +346,77 @@ function GlassBar({
   const styles = useAppStyles();
   // Read here, not in the app root, so a fold redraws only the bar.
   const minimized = useBarMinimized() && !isSearching;
+  const [foldBuilt, setFoldBuilt] = useState(false);
+  if (minimized && !foldBuilt) {
+    setFoldBuilt(true);
+  }
+  useEffect(
+    () => (foldBuilt ? undefined : whenLeftAlone(() => setFoldBuilt(true), foldAheadMs(activeTab))),
+    [foldBuilt, activeTab],
+  );
   const tab = TABS.find((item) => item.id === shownTabFor(activeTab)) ?? TABS[0];
   // Joined keeps Search in the tab row; Floating keeps the round button beside it, as before.
   // Read from the setting, so Search never moves when a song starts or stops.
   const searchInRow = usePreferences().miniDock === 'joined';
   const unfoldLabel = `Show all tabs, now on ${tab.label}`;
+  const isOpen = !minimized && !isSearching;
 
   return (
     <View style={[localStyles.dock, { paddingBottom: 10 + bottomInset }]}>
       <View style={localStyles.slot}>
-        {isSearching ? (
+        <View {...reachable(isOpen)} style={localStyles.layout}>
+          <BarForm shown={isOpen} move={RISE} style={StyleSheet.absoluteFill}>
+            {/* The form's own rise is enough when it first shows. */}
+            <LayoutAnimationConfig skipEntering>
+              {joined && nowPlaying ? (
+                <Animated.View key="joined" entering={LAYOUT_IN} exiting={LAYOUT_OUT} style={localStyles.layout}>
+                  {/* Reaches up behind the mini player, which sits on it as the card's top shelf. */}
+                  <Glass blurTarget={blurTarget} radius={JOINED_RADIUS} style={localStyles.slab}>
+                    <SeamLine track={nowPlaying.track} isPlaying={nowPlaying.isPlaying} live={isOpen && !nowPlaying.isCovered} />
+                    <TabPill activeTab={activeTab} onSelectTab={onSelectTab} onSearch={onSearch} />
+                  </Glass>
+                </Animated.View>
+              ) : (
+                <Animated.View key="full" entering={LAYOUT_IN} exiting={LAYOUT_OUT} style={localStyles.layout}>
+                  <Glass blurTarget={blurTarget} radius={SLOT / 2} style={localStyles.pill}>
+                    <TabPill activeTab={activeTab} onSelectTab={onSelectTab} onSearch={searchInRow ? onSearch : null} />
+                  </Glass>
+                  {!searchInRow && <View style={localStyles.searchSpace} />}
+                </Animated.View>
+              )}
+            </LayoutAnimationConfig>
+          </BarForm>
+        </View>
+        {foldBuilt && (
+          // Three pieces with the page between them: the tab's circle, the song, the search circle.
+          <View {...reachable(minimized)} style={localStyles.layout}>
+            <BarForm shown={minimized} move={POP}>
+              <Glass blurTarget={blurTarget} radius={SLOT / 2} style={styles.bottomSearch}>
+                <TabEnd tab={tab} label={unfoldLabel} onPress={unfoldBar} />
+              </Glass>
+            </BarForm>
+            {nowPlaying ? (
+              <BarForm shown={minimized} move={JOIN} style={localStyles.songPill}>
+                <Glass blurTarget={blurTarget} radius={SLOT / 2} style={localStyles.songPill}>
+                  <SongInBar {...nowPlaying} isShown={minimized} />
+                </Glass>
+              </BarForm>
+            ) : (
+              <View style={localStyles.songPill} />
+            )}
+            <View style={localStyles.searchSpace} />
+          </View>
+        )}
+        {(foldBuilt || !searchInRow) && (
+          <View {...reachable(!isSearching && (minimized || !searchInRow))} style={localStyles.searchCircle}>
+            <BarForm shown={!isSearching && (minimized || !searchInRow)} move={POP}>
+              <Glass blurTarget={blurTarget} radius={SLOT / 2} style={styles.bottomSearch}>
+                <SearchEnd onSearch={onSearch} />
+              </Glass>
+            </BarForm>
+          </View>
+        )}
+        {isSearching && (
           <Animated.View key="search" entering={LAYOUT_IN} exiting={LAYOUT_OUT} style={localStyles.layout}>
             <Glass blurTarget={blurTarget} radius={SLOT / 2} style={localStyles.capsule}>
               <TabEnd tab={tab} label="Close search" onPress={onCloseSearch} />
@@ -364,52 +433,52 @@ function GlassBar({
               </Animated.View>
             </Glass>
           </Animated.View>
-        ) : minimized ? (
-          // Three pieces with the page between them: the tab's circle, the song, the search circle.
-          <View key="folded" style={localStyles.layout}>
-            <Animated.View entering={CIRCLE_IN} exiting={CIRCLE_OUT}>
-              <Glass blurTarget={blurTarget} radius={SLOT / 2} style={styles.bottomSearch}>
-                <TabEnd tab={tab} label={unfoldLabel} onPress={unfoldBar} />
-              </Glass>
-            </Animated.View>
-            {nowPlaying ? (
-              <Animated.View entering={SONG_IN} exiting={SWAP_OUT} style={localStyles.songPill}>
-                <Glass blurTarget={blurTarget} radius={SLOT / 2} style={localStyles.songPill}>
-                  <SongInBar {...nowPlaying} />
-                </Glass>
-              </Animated.View>
-            ) : (
-              <View style={localStyles.songPill} />
-            )}
-            <View style={localStyles.searchSpace} />
-          </View>
-        ) : joined && nowPlaying ? (
-          <Animated.View key="joined" entering={LAYOUT_IN} exiting={LAYOUT_OUT} style={localStyles.layout}>
-            {/* Reaches up behind the mini player, which sits on it as the card's top shelf. */}
-            <Glass blurTarget={blurTarget} radius={JOINED_RADIUS} style={localStyles.slab}>
-              <SeamLine track={nowPlaying.track} isPlaying={nowPlaying.isPlaying} isCovered={nowPlaying.isCovered} />
-              <TabPill activeTab={activeTab} onSelectTab={onSelectTab} onSearch={onSearch} />
-            </Glass>
-          </Animated.View>
-        ) : (
-          <Animated.View key="full" entering={LAYOUT_IN} exiting={LAYOUT_OUT} style={localStyles.layout}>
-            <Glass blurTarget={blurTarget} radius={SLOT / 2} style={localStyles.pill}>
-              <TabPill activeTab={activeTab} onSelectTab={onSelectTab} onSearch={searchInRow ? onSearch : null} />
-            </Glass>
-            {!searchInRow && <View style={localStyles.searchSpace} />}
-          </Animated.View>
-        )}
-        {!isSearching && (minimized || !searchInRow) && (
-          <Animated.View entering={CIRCLE_IN} exiting={CIRCLE_OUT} style={localStyles.searchCircle}>
-            <Glass blurTarget={blurTarget} radius={SLOT / 2} style={styles.bottomSearch}>
-              <SearchEnd onSearch={onSearch} />
-            </Glass>
-          </Animated.View>
         )}
       </View>
     </View>
   );
 }
+
+/**
+ * One form of the bar: all its tabs, or a piece of the folded one. Each stays built while another shows. Built anew
+ * at every turn of a scroll, the next form was one 20 to 25 ms frame under the finger. Away, it is see-through and out
+ * of the drawing (HideView). It starts away, so a form built where it shows still plays its way in.
+ */
+function BarForm({
+  shown,
+  move,
+  style,
+  children,
+}: {
+  shown: boolean;
+  move: typeof RISE | typeof POP | typeof JOIN;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const here = useSharedValue(false);
+  // In the commit itself, as TabLayer does: a plain effect let the way in start that much later.
+  useLayoutEffect(() => {
+    here.set(shown);
+  }, [here, shown]);
+  const moving = useAnimatedStyle(() => move(here.get()));
+  return (
+    <AnimatedHideView hidden={false} hideAtZeroAlpha clip={false} style={[style, moving]}>
+      {children}
+    </AnimatedHideView>
+  );
+}
+
+/**
+ * A form that is away takes no touches and is not read out. Never collapsed: React Native drops a plain view while it
+ * takes touches and makes it when it does not, and each time moved the whole form over, which then was drawn again.
+ */
+const reachable = (shown: boolean) =>
+  ({
+    collapsable: false,
+    pointerEvents: shown ? 'auto' : 'none',
+    importantForAccessibility: shown ? 'auto' : 'no-hide-descendants',
+    accessibilityElementsHidden: !shown,
+  }) as const;
 
 const unfoldBar = () => setBarMinimized(false);
 
@@ -464,7 +533,7 @@ function Divider() {
 }
 
 /** Joined: the song's progress is the seam between the card's two shelves, engraved like the dividers. */
-function SeamLine({ track, isPlaying, isCovered }: Pick<NowPlaying, 'track' | 'isPlaying' | 'isCovered'>) {
+function SeamLine({ track, isPlaying, live }: Pick<NowPlaying, 'track' | 'isPlaying'> & { live: boolean }) {
   const glass = useGlassColors();
   return (
     <View pointerEvents="box-none" style={localStyles.seam}>
@@ -472,7 +541,7 @@ function SeamLine({ track, isPlaying, isCovered }: Pick<NowPlaying, 'track' | 'i
       <MiniProgressLine
         fallbackDuration={track.duration}
         isPlaying={isPlaying}
-        live={!isCovered}
+        live={live}
         trackStyle={{ backgroundColor: glass.groove }}
       />
     </View>
@@ -644,7 +713,8 @@ function SongInBar({
   onOpenChange,
   transition,
   isCovered,
-}: NowPlaying) {
+  isShown,
+}: NowPlaying & { isShown: boolean }) {
   const styles = useAppStyles();
   // The floating card's swipes: sideways to skip, up to pull the player out.
   const swipe = useTrackSwipe({
@@ -675,9 +745,12 @@ function SongInBar({
   // Once it has slid in, it is the spot the player opens from and closes into,
   // even when the player is opened from elsewhere (a Home card).
   useEffect(() => {
+    if (!isShown) {
+      return;
+    }
     const timer = setTimeout(measure, SETTLED_MS);
     return () => clearTimeout(timer);
-  }, [measure]);
+  }, [isShown, measure]);
   const artist = shown.artist || shown.albumArtist || shown.album || shown.folderTitle || 'Unknown artist';
   return (
     <Animated.View ref={cardRef} collapsable={false} style={[localStyles.songRoot, handOffStyle]}>
@@ -730,7 +803,7 @@ function SongInBar({
           <PlaybackGlyph mode="next" color="text" size={16} />
         </PressableScale>
       </View>
-      <MiniProgressLine fallbackDuration={track.duration} isPlaying={isPlaying} live={!isCovered} />
+      <MiniProgressLine fallbackDuration={track.duration} isPlaying={isPlaying} live={isShown && !isCovered} />
     </Animated.View>
   );
 }
@@ -760,8 +833,8 @@ function TabPillBase({
   const tabWidth = rowWidth / TABS.length;
   const lensWidth = Math.round(tabWidth * LENS_WIDE);
 
-  /** Left edge of the pill; -1 until first placed. While dragging, half a tab left of the finger. */
-  const capsuleX = useSharedValue(-1);
+  /** Left edge of the pill. While dragging, half a tab left of the finger. Its spring swings a little past Home, below 0. */
+  const capsuleX = useSharedValue(NOT_PLACED);
   /** The lens: 0 gone, 1 up. The pill fades the other way. */
   const lensShown = useSharedValue(0);
   const lensScale = useSharedValue(LENS_FROM);
@@ -799,7 +872,11 @@ function TabPillBase({
   // right after, so the bar never waits for the page. Forgotten as soon as
   // the real tab changes, so no effect is needed to clear it.
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null);
-  const litIndex = lensTab ?? (pending && pending.from === index ? pending.to : index);
+  if (pending && pending.from !== index) {
+    // Kept, it lit the tapped tab again once Back or a swipe returned to the page it was tapped on.
+    setPending(null);
+  }
+  const litIndex = lensTab ?? pending?.to ?? index;
   const select = useCallback(
     (next: number) => {
       setPending({ from: index, to: next });
@@ -874,7 +951,8 @@ function TabPillBase({
   // size or position props wait behind React drawing the new page, which
   // made the pill jump instead of glide.
   const capsuleStyle = useAnimatedStyle(() => ({
-    opacity: 1 - lensShown.get(),
+    // Not before it is placed: a row built anew (search closed) showed it on Home for a frame.
+    opacity: capsuleX.get() === NOT_PLACED ? 0 : 1 - lensShown.get(),
     transform: [{ translateX: Math.max(0, capsuleX.get()) }],
   }));
   // The tabs swell only under the lens: a pill gliding on its own leaves them still.

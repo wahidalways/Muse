@@ -56,8 +56,6 @@ import { sheetDepth } from './motion/depth';
 import { playStepsHeld } from './motion/playStep';
 import { openFromTouch } from './motion/origin';
 import {
-  addAudioBecomingNoisyListener,
-  addHeadphonesConnectedListener,
   getLibraryVersion,
   setAppIcon,
   takeLastCrash,
@@ -67,7 +65,6 @@ import type {
   MusicTrack,
   CachedLibrary,
   LibraryView,
-  ListeningEvent,
   MusicFolder,
   Screen,
   Tab,
@@ -88,6 +85,7 @@ import { ConfirmSheet, type ConfirmRequest } from './components/ConfirmSheet';
 import { PageVisible, TabLayer } from './components/TabLayer';
 import { setGlassChoice, useGlassStyle } from './theme/glassStyle';
 import { SearchScreen } from './screens/SearchScreen';
+import { makeCoversAhead } from './components/AlbumArtwork';
 import { LaunchScreen } from './components/LaunchScreen';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import type { WidgetSync as WidgetSyncType } from './widgets/WidgetSync';
@@ -100,7 +98,6 @@ import {
   LIBRARY_VIEW_KEY,
   LISTENING_GOAL_KEY,
   LISTENING_GOAL_OPTIONS,
-  MAX_LISTENING_EVENTS,
 } from './constants';
 import { EqualizerTab } from './screens/EqualizerTab';
 import { useEqualizerLabel } from './equalizer/equalizerStore';
@@ -148,8 +145,8 @@ import {
   rubberband,
   useNavDirection,
 } from './motion/motion';
-import { loadListeningHistory, saveListeningHistory } from './history/history';
-import { withListenedSeconds } from './history/stats';
+import { clearListens, useListens } from './history/listens';
+import { visibleListens } from './history/stats';
 import { formatSongCount } from './utils/format';
 import { noteTouch, whenLeftAlone } from './utils/useBuiltInSteps';
 
@@ -184,8 +181,6 @@ let pendingCrashNotice: ConfirmRequest | null = lastCrash
     }
   : null;
 
-/** History is written at most this often while songs change quickly. */
-const HISTORY_SAVE_GAP_MS = 3000;
 const NO_RECENT: MusicTrack[] = [];
 /** Without Android's library fingerprint, rescan on return at most this often. */
 const FULL_CHECK_INTERVAL_MS = 5 * 60_000;
@@ -212,8 +207,8 @@ const TAB_WARM_GAP_MS = 400;
  * have none, and that wait put the building right under the first swipe.
  */
 const HOME_SETTLE_MS = 1700;
-/** The launch cover waits this long at most for the listening history, so a stuck read never hides the app. */
-const HISTORY_WAIT_MS = 1500;
+/** The launch cover waits this long at most for the listening history (and Library's list), so a stuck read never hides the app. */
+const HISTORY_WAIT_MS = 2500;
 /** How long a committed swipe waits for its page before sliding back anyway. */
 const SWIPE_FALLBACK_MS = 300;
 /** A restore still running after this makes the launch screen's bars pulse, and lets Android's splash go. */
@@ -282,7 +277,10 @@ export function MuseApp({
   // slow restore makes the bars pulse. A first launch shows Welcome at once.
   const [isLaunchShown, setIsLaunchShown] = useState(screen === 'starting');
   // Read here: the launch cover also waits for the listening history, so Home opens whole.
-  const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
+  const { history: listeningHistory, isLoaded: isHistoryLoaded, error: historyError } = useListens();
+  // And for Library, if Muse opens there: its list first goes to the playing song.
+  const [isLibraryPlaced, setIsLibraryPlaced] = useState(false);
+  const isFirstPageWhole = isHistoryLoaded && (activeTab !== 'library' || isLibraryPlaced);
   const [isLaunchPulsing, setIsLaunchPulsing] = useState(false);
   const pulseStartedAt = useRef(0);
   useEffect(() => {
@@ -302,9 +300,9 @@ export function MuseApp({
     }
     // The still cover goes with the app's first frame; pulsing bars finish their moment.
     const left = isLaunchPulsing ? LAUNCH_MIN_SHOWN_MS - (Date.now() - pulseStartedAt.current) : 0;
-    const timer = setTimeout(() => setIsLaunchShown(false), Math.max(isHistoryLoaded ? 0 : HISTORY_WAIT_MS, left));
+    const timer = setTimeout(() => setIsLaunchShown(false), Math.max(isFirstPageWhole ? 0 : HISTORY_WAIT_MS, left));
     return () => clearTimeout(timer);
-  }, [isHistoryLoaded, isLaunchPulsing, isLaunchShown, screen]);
+  }, [isFirstPageWhole, isLaunchPulsing, isLaunchShown, screen]);
   /** The launch screen is gone, or never came: Home may play its entrance. */
   const isLaunchTimeUp = screen !== 'starting' && !isLaunchShown;
   /** Muse's one-time hello covers the app: after setup, or on the first open of an earlier setup. */
@@ -371,7 +369,7 @@ export function MuseApp({
   const [folders, setFolders] = useState<MusicFolder[]>(() => (expoDemo ? [expoDemo.DEMO_FOLDER] : []));
   const [deviceTracks, setTracks] = useState<MusicTrack[]>(() => expoDemo?.DEMO_TRACKS ?? []);
   const preferences = usePreferences();
-  const { skipShortAudio, shortAudioSeconds, leaveOut, historyPaused, hiddenFormats } = preferences;
+  const { skipShortAudio, shortAudioSeconds, leaveOut, hiddenFormats } = preferences;
   // Short audio and the Leave out kinds (WhatsApp, recordings...) stay out, as do file types turned off for a
   // folder (Choose your folders). Expo Go's demo songs (15-38 s) always stay, so testing never shows an empty library.
   const tracks = useMemo(
@@ -419,7 +417,6 @@ export function MuseApp({
   const isBuffering = usePlaybackValue((snapshot) => snapshot.isBuffering);
   const playbackError = usePlaybackValue((snapshot) => snapshot.error);
   const queueSource = usePlaybackValue((snapshot) => snapshot.queueSource);
-  const playRequestId = usePlaybackValue((snapshot) => snapshot.playRequestId);
   const sleepTimerEndsAt = usePlaybackValue((snapshot) => snapshot.sleepTimerEndsAt);
   const sleepsAtTrackEnd = usePlaybackValue((snapshot) => snapshot.sleepAtTrackEnd);
   /** Joined: the mini player and the tab pill are one frosted card (not while searching). */
@@ -476,30 +473,17 @@ export function MuseApp({
   /** Equalizer opens from Settings or the full player; back returns there. */
   const [equalizerBackTab, setEqualizerBackTab] = useState<Tab>('settings');
   const [isSleepTimerOpen, setIsSleepTimerOpen] = useState(false);
-  const [listeningHistory, setListeningHistory] = useState<ListeningEvent[]>([]);
-  const [canSaveHistory, setCanSaveHistory] = useState(false);
-  const [historyError, setHistoryError] = useState('');
   /** Daily listening goal in minutes, 0 for none. */
   const [goalMinutes, setGoalMinutes] = useState(0);
-  const recordedPlayRequest = useRef(0);
-  const lastHistorySaveAt = useRef(0);
-  /** A history save waiting for a burst of changes to settle, if any. */
-  const pendingHistorySave = useRef<(() => void) | null>(null);
-  /** `playedAt` of the play recorded this session that is still being heard. */
-  const currentListenAt = useRef<number | null>(null);
   const hasAttemptedLibraryRestore = useRef(false);
   const tracksById = useMemo(
     () => new Map(tracks.map((track) => [track.id, track])),
     [tracks],
   );
-  // Plays from hidden folders stay out of Home and Stats.
-  const visibleHistory = useMemo(() => {
-    const blocked = new Set(blockedFolderIds);
-    return listeningHistory.filter((event) => {
-      const track = tracksById.get(event.trackId);
-      return !track || !blocked.has(track.folderId);
-    });
-  }, [blockedFolderIds, listeningHistory, tracksById]);
+  const visibleHistory = useMemo(
+    () => visibleListens(listeningHistory, tracksById, blockedFolderIds),
+    [blockedFolderIds, listeningHistory, tracksById],
+  );
   const recentTracks = useMemo(() => {
     const seen = new Set<string>();
     const recent: MusicTrack[] = [];
@@ -519,6 +503,9 @@ export function MuseApp({
       (track) => track.uri !== null && !blocked.has(track.folderId),
     );
   }, [blockedFolderIds, tracks]);
+  // Once the hidden pages are built: the covers no row has asked for yet, so none comes in as a plain tile.
+  const isWarm = screen === 'app' && warmTabs >= SWIPE_TABS.length;
+  useEffect(() => (isWarm ? makeCoversAhead(playableTracks) : undefined), [isWarm, playableTracks]);
   // The folders with songs to show: Search lists them, Home and Library count them.
   // Stable between keystrokes, so Search does not regroup the whole library.
   // Song counts from the songs shown (hidden file types and short clips left out); empty folders drop out.
@@ -551,47 +538,11 @@ export function MuseApp({
   }, [playbackController, tracks]);
 
   useEffect(() => {
-    const subscription = addAudioBecomingNoisyListener(() => {
-      playbackController.handleDisconnect(!getPreferences().pauseOnDisconnect);
-    });
-    // Settings › Sound › Resume on reconnect.
-    const reconnect = addHeadphonesConnectedListener(() => {
-      const { pauseOnDisconnect, resumeOnConnect } = getPreferences();
-      if (pauseOnDisconnect && resumeOnConnect) {
-        playbackController.resumeAfterReconnect();
-      }
-    });
-    return () => {
-      subscription.remove();
-      reconnect.remove();
-    };
-  }, [playbackController]);
-
-  useEffect(() => {
     // Set the audio session up front so background play is on no matter
     // which control starts the music. A failure here is retried, and shown,
     // on the next play.
     playbackController.ensureAudioMode().catch(() => undefined);
   }, [playbackController]);
-
-  useEffect(() => {
-    const restoreListeningHistory = async () => {
-      try {
-        setListeningHistory(await loadListeningHistory());
-        setCanSaveHistory(true);
-      } catch (error) {
-        setHistoryError(
-          error instanceof Error
-            ? error.message
-            : 'Could not load your listening history.',
-        );
-      } finally {
-        setIsHistoryLoaded(true);
-      }
-    };
-
-    void restoreListeningHistory();
-  }, []);
 
   useEffect(() => {
     // An unreadable goal just means no goal.
@@ -610,97 +561,6 @@ export function MuseApp({
     AsyncStorage.setItem(LISTENING_GOAL_KEY, String(minutes)).catch(() => {
       setLibraryNotice('Could not save your daily goal. It will reset next time.');
     });
-  }, []);
-
-  // Writing the whole history takes real work, so quick skips are saved once
-  // after they settle instead of on every song. In the background (screen off,
-  // music on) Android pauses timers, so saves happen at once there.
-  useEffect(() => {
-    if (!isHistoryLoaded || !canSaveHistory) {
-      return;
-    }
-    const save = () => {
-      pendingHistorySave.current = null;
-      lastHistorySaveAt.current = Date.now();
-      saveListeningHistory(listeningHistory).catch((error: unknown) => {
-        setHistoryError(
-          error instanceof Error
-            ? error.message
-            : 'Could not save your listening history.',
-        );
-      });
-    };
-    const wait = HISTORY_SAVE_GAP_MS - (Date.now() - lastHistorySaveAt.current);
-    if (wait <= 0 || AppState.currentState !== 'active') {
-      save();
-      return;
-    }
-    pendingHistorySave.current = save;
-    const timer = setTimeout(save, wait);
-    return () => {
-      clearTimeout(timer);
-      pendingHistorySave.current = null;
-    };
-  }, [canSaveHistory, isHistoryLoaded, listeningHistory]);
-
-  // Fill in the previous play's time the moment a new listen starts, before
-  // the player even reports "playing". Waiting for that let two quick skips
-  // replace a long listen's time with the skipped song's few seconds. Runs
-  // before the effect below, which moves `currentListenAt` to the new play.
-  useEffect(() => {
-    const playedAt = currentListenAt.current;
-    if (playRequestId === 0 || playedAt === null) {
-      return;
-    }
-    const seconds = playbackController.getFinishedListenSeconds();
-    setListeningHistory((history) => withListenedSeconds(history, playedAt, seconds));
-    if (getPreferences().historyPaused) {
-      // The next play is not recorded, so its time must not land on this one.
-      currentListenAt.current = null;
-    }
-  }, [playRequestId, playbackController]);
-
-  useEffect(() => {
-    if (
-      // Settings › Listening › Pause history: plays are not written down. Turning
-      // it back on mid-song records that song from then on.
-      historyPaused ||
-      !isPlaying ||
-      !currentTrack ||
-      playRequestId === 0 ||
-      recordedPlayRequest.current === playRequestId
-    ) {
-      return;
-    }
-
-    recordedPlayRequest.current = playRequestId;
-    const playedAt = Date.now();
-    currentListenAt.current = playedAt;
-    setListeningHistory((history) =>
-      [
-        {
-          trackId: currentTrack.id,
-          title: currentTrack.title,
-          artist: currentTrack.artist,
-          folderTitle: currentTrack.folderTitle,
-          playedAt,
-          album: currentTrack.album,
-          genre: currentTrack.genre,
-          duration: currentTrack.duration,
-          // Nothing heard yet. Left out, stats would count the whole song the moment it starts.
-          listenedSeconds: 0,
-        },
-        ...history,
-      ].slice(0, MAX_LISTENING_EVENTS),
-    );
-  }, [currentTrack, historyPaused, isPlaying, playRequestId]);
-
-  // Save the time heard so far whenever playback pauses or the app leaves the
-  // screen, so a closed app keeps most of the current listen.
-  /** Settings › Listening › Clear listening history. The save effect writes the empty list. */
-  const clearHistory = useCallback(() => {
-    currentListenAt.current = null;
-    setListeningHistory([]);
   }, []);
 
   /**
@@ -722,21 +582,6 @@ export function MuseApp({
       onToggleFullScreen();
     }
   }, [changeGoal, isAmoled, isFullScreen, onSelectAccent, onSelectAppearance, onToggleAmoled, onToggleFullScreen]);
-
-  const saveCurrentListen = useCallback(() => {
-    const playedAt = currentListenAt.current;
-    if (playedAt === null) {
-      return;
-    }
-    const seconds = playbackController.getListenSeconds();
-    setListeningHistory((history) => withListenedSeconds(history, playedAt, seconds));
-  }, [playbackController]);
-
-  useEffect(() => {
-    if (!isPlaying) {
-      saveCurrentListen();
-    }
-  }, [isPlaying, saveCurrentListen]);
 
   // The chosen app icon is switched here, once Muse is in the background:
   // Android closes every screen opened from the launcher entry that gets
@@ -766,17 +611,6 @@ export function MuseApp({
       subscription.remove();
     };
   }, [isInApp]);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') {
-        // Write any waiting save now; timers stop once the app is hidden.
-        pendingHistorySave.current?.();
-        saveCurrentListen();
-      }
-    });
-    return () => subscription.remove();
-  }, [saveCurrentListen]);
 
   useEffect(() => {
     AsyncStorage.getItem(LIBRARY_VIEW_KEY)
@@ -1796,18 +1630,15 @@ export function MuseApp({
   const fullPlayerTrack =
     screen === 'app' && isFullPlayerOpen ? currentTrack : null;
   const playerTrack = screen === 'app' ? currentTrack : null;
-  const playerTrackId = playerTrack?.id;
-  // Song info in the player's menu counts plays whether or not the setting shows them.
-  const playerTotalPlays = useMemo(
-    () => (playerTrackId ? visibleHistory.filter((event) => event.trackId === playerTrackId).length : 0),
-    [playerTrackId, visibleHistory],
-  );
-  const playCount = preferences.showPlayCount && playerTrackId ? playerTotalPlays : null;
-  const menuTrackId = trackMenu?.track.id;
-  const menuPlayCount = useMemo(
-    () => (menuTrackId ? visibleHistory.filter((event) => event.trackId === menuTrackId).length : 0),
-    [menuTrackId, visibleHistory],
-  );
+  // Every song's plays, not only this one's: after a swipe the player shows the next song before the app is on it,
+  // and for a moment that song had the last one's count.
+  const plays = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { trackId } of visibleHistory) {
+      counts.set(trackId, (counts.get(trackId) ?? 0) + 1);
+    }
+    return counts;
+  }, [visibleHistory]);
 
   // Stable, so the memoized full player, mini player and bar skip the re-renders
   // that tab switches, search typing and history updates would otherwise cause.
@@ -2008,6 +1839,7 @@ export function MuseApp({
                 onChangeSortBy={setLibrarySort}
                 sortDirection={librarySortDirection}
                 onChangeSortDirection={setLibrarySortDirection}
+                onPlaced={setIsLibraryPlaced}
                 contentContainerStyle={listPageContent}
               />
             </TabLayer>
@@ -2069,7 +1901,7 @@ export function MuseApp({
                     tracks={tracks}
                     deviceTracks={deviceTracks}
                     listenCount={listeningHistory.length}
-                    onClearHistory={clearHistory}
+                    onClearHistory={clearListens}
                     onResetSettings={resetSettings}
                     scrollRef={settingsScrollRef}
                   />
@@ -2271,7 +2103,7 @@ export function MuseApp({
           <FullPlayerHost
             fallbackTrack={playerTrack}
             isOpen={isFullPlayerOpen}
-            playCount={playCount}
+            plays={plays}
             onOpenGroup={openPlayerGroup}
             showAudioDetails={preferences.showAudioDetails}
             onOpenChange={changePlayerOpen}
@@ -2288,7 +2120,6 @@ export function MuseApp({
             onOpenSleepTimer={openSleepTimer}
             onOpenEqualizer={openEqualizerFromPlayer}
             onDeleteTrack={deleteFromPlayer}
-            totalPlays={playerTotalPlays}
             trackAfterSkip={playbackController.trackAfterSkip}
             equalizerPreset={equalizerPresetName}
             recentTracks={recentTracks}
@@ -2302,7 +2133,7 @@ export function MuseApp({
       <SongMenu
         track={trackMenu?.track ?? null}
         playlistId={trackMenu?.playlistId}
-        playCount={menuPlayCount}
+        playCount={plays.get(trackMenu?.track.id ?? '') ?? 0}
         onDelete={(track) => void deleteSongs([track])}
         onClose={() => setTrackMenu(null)}
       />
@@ -2323,6 +2154,7 @@ export function MuseApp({
           isPlaying={isPlaying}
           history={visibleHistory}
           tracksById={tracksById}
+          hiddenFolderIds={blockedFolderIds}
           goalMinutes={goalMinutes}
           accent={accent}
           dark={theme === 'dark'}

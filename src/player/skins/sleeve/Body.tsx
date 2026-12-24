@@ -141,8 +141,10 @@ export function SleeveBody({
   const look = usePaneLook(ink);
   const hasObi = Boolean(audio && (audio.format || audio.specs.length > 0)) || playCount !== null;
 
+  // Out of sight while the player is closed: the cover lands on the UI thread, and with JavaScript busy the obi was
+  // moved away only after the landing (it stood on the cover for two frames, then slid in again).
   const obiY = useSharedValue(0);
-  const obiFade = useSharedValue(1);
+  const obiFade = useSharedValue(isOpen ? 1 : 0);
   // Opening: the picture that flies up from the mini player has no obi, so the cover lands bare. The first time a song
   // is seen, its obi slips down onto it after; later openings only fade it in.
   const wasOpen = useRef(isOpen);
@@ -150,20 +152,27 @@ export function SleeveBody({
   useLayoutEffect(() => {
     const isOpening = isOpen && !wasOpen.current;
     wasOpen.current = isOpen;
-    if (!isOpen || !isCover) {
+    if (!isOpen) {
+      obiFade.set(0);
+      return;
+    }
+    if (!isCover) {
       return;
     }
     // A song that changes while the player is open drops its own obi (obiDrop), so it counts as seen too.
     const isSeen = obiSeenFor.current === track.id;
     obiSeenFor.current = track.id;
-    if (!isOpening || reduceMotion) {
+    if (!isOpening) {
       return;
     }
-    if (isSeen) {
+    if (reduceMotion) {
+      obiY.set(0);
+      obiFade.set(1);
+    } else if (isSeen) {
       obiY.set(0);
       obiFade.set(withSequence(withTiming(0, { duration: 0 }), withDelay(PLAYER_SETTLE_MS, withTiming(1, OBI_FADE))));
     } else {
-      obiFade.set(1);
+      obiFade.set(withDelay(PLAYER_SETTLE_MS, withTiming(1, { duration: 0 })));
       obiY.set(withSequence(withTiming(-1, { duration: 0 }), withDelay(PLAYER_SETTLE_MS, withTiming(0, OBI_OPEN))));
     }
   }, [isCover, isOpen, obiFade, obiY, reduceMotion, track.id]);

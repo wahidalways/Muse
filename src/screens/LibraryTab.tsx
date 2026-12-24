@@ -99,11 +99,12 @@ import { AlphabetIndex, letterPositions } from '../components/AlphabetIndex';
 import { LIBRARY_SORT_OPTIONS } from '../constants';
 import { useAppStyles } from '../theme/styles';
 import { hapticImpact, hapticSelection } from '../utils/haptics';
-import { useBuiltInSteps } from '../utils/useBuiltInSteps';
+import { STEP_MS, useBuiltInSteps, whenLeftAlone } from '../utils/useBuiltInSteps';
 import { holdBar, setDockHidden, useBarScroll } from '../motion/barScroll';
 import { PageVisible } from '../components/TabLayer';
 import { sidewaysDragLock } from '../motion/gestureLock';
 import { addToQueue, playNext } from '../playback/queueActions';
+import { getPlaybackController } from '../playback/PlaybackController';
 import { usePlaybackProgress, usePlaybackValue } from '../playback/usePlayback';
 import { formatSongCount, formatTrackDuration } from '../utils/format';
 
@@ -570,6 +571,7 @@ function LibraryTabBase({
   onChangeSortBy: setSortBy,
   sortDirection,
   onChangeSortDirection: setSortDirection,
+  onPlaced,
   contentContainerStyle,
 }: {
   /** Folders with songs to show, as the Folders view lists them. */
@@ -597,6 +599,8 @@ function LibraryTabBase({
   onChangeSortBy: (sortBy: LibrarySort) => void;
   sortDirection: SortDirection;
   onChangeSortDirection: (direction: SortDirection) => void;
+  /** The list shows the playing song, or has none to show: the launch cover waits for this. */
+  onPlaced: (placed: true) => void;
   contentContainerStyle: StyleProp<ViewStyle>;
 }) {
   const styles = useAppStyles();
@@ -959,7 +963,7 @@ function LibraryTabBase({
     [paddingTop, view],
   );
   // ---------------------------------------------------------------------------
-  // The last played song: the first visit to Library lands on it (Songs only),
+  // The last played song: the first visit to Library finds the list on it (Songs only),
   // and a chip brings it back whenever it has scrolled out of view.
 
   const pageVisible = useContext(PageVisible);
@@ -969,50 +973,88 @@ function LibraryTabBase({
     () => (currentTrackId ? filteredTracks.findIndex((track) => track.id === currentTrackId) : -1),
     [currentTrackId, filteredTracks],
   );
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  const goToCurrent = useCallback(
-    (animated: boolean) => {
-      if (view !== 'songs' || currentIndex < 0) {
-        return;
-      }
-      void listRefs.current.songs?.scrollToIndex({ index: currentIndex, animated, viewPosition: 0.5 });
-    },
-    [currentIndex, view],
-  );
-  const hasLanded = useRef(false);
-  // Opened straight into Library, the list is up before the saved song is back: wait for it.
-  const isRestored = usePlaybackValue((snapshot) => snapshot.restored);
-  const isSongKnown = currentTrackId !== null || isRestored;
-  useEffect(() => {
-    if (hasLanded.current || !pageVisible || !isSongKnown) {
-      return;
-    }
-    // Once per launch: later visits keep wherever you scrolled.
-    hasLanded.current = true;
-    if (view === 'songs' && !searching && currentIndex >= 0) {
-      // After the list's first layout. The app opens with the full bar, so the landing must not fold it.
-      timers.current.push(
-        setTimeout(() => {
-          const list = listRefs.current.songs;
-          const row = list?.getLayout(currentIndex);
-          // In view above the dock already: the list stays at its top, title and all.
-          if (list && row && list.getFirstItemOffset() + row.y + row.height <= list.getWindowSize().height - Number(paddingBottom)) {
-            return;
-          }
-          holdBar(600);
-          goToCurrent(false);
-        }, 120),
-      );
-    }
-  }, [currentIndex, goToCurrent, isSongKnown, paddingBottom, pageVisible, searching, view]);
-
   /** Which way the playing song is when it is off screen; null when it shows (or there is none). */
   const [offScreen, setOffScreen] = useState<'up' | 'down' | null>(null);
   const visibleRange = useRef<[number, number] | null>(null);
   const currentIndexRef = useRef(currentIndex);
+  const isVisited = useRef(false);
+  /** Its onLoad came: moved before that, though it already reports rows in view, the list stays where it is. */
+  const [isListUp, setIsListUp] = useState(false);
+  /** The row the list was put on, and until when it may still be on its way there. */
+  const placedAt = useRef(-1);
+  const placingUntil = useRef(0);
+  const placeOn = useCallback(
+    (index: number) => {
+      const list = listRefs.current.songs;
+      const row = list?.getLayout(index);
+      if (!list || !row) {
+        return;
+      }
+      placedAt.current = index;
+      currentIndexRef.current = index;
+      const top = list.getFirstItemOffset() + row.y;
+      const height = list.getWindowSize().height;
+      // In view above the dock with the list at its top: there it stays, title and all.
+      const isNearTop = top + row.height <= height - Number(paddingBottom);
+      // The app opens with the full bar, and the jump must not fold it: held until the row is reported in view,
+      // however long a slow phone takes for that.
+      placingUntil.current = isNearTop ? 0 : Date.now() + 5000;
+      holdBar(isNearTop ? 300 : 5000);
+      // Straight to the offset, as every row is equally tall: scrollToIndex draws five steps on the way.
+      list.scrollToOffset({ offset: isNearTop ? 0 : top - (height - row.height) / 2, animated: false });
+      if (isNearTop) {
+        onPlaced(true);
+      }
+    },
+    [onPlaced, paddingBottom],
+  );
+  // Opened straight into Library, the list is up before the saved song is back: wait for it.
+  const isRestored = usePlaybackValue((snapshot) => snapshot.restored);
+  const isSongKnown = currentTrackId !== null || isRestored;
+  useEffect(() => {
+    // Once per launch: later visits keep wherever you scrolled.
+    if (isVisited.current) {
+      return;
+    }
+    if (pageVisible) {
+      const isInPlace = currentIndex === placedAt.current || currentIndex < 0 || searching || view !== 'songs';
+      if (!isSongKnown || (!isInPlace && !isListUp)) {
+        return;
+      }
+      isVisited.current = true;
+      if (isInPlace) {
+        onPlaced(true);
+      } else {
+        placeOn(currentIndex);
+      }
+      return;
+    }
+    if (!isListUp || builtTracks !== filteredTracks) {
+      return;
+    }
+    // Not visited yet: the list follows the playing song out of sight, so the visit doesn't open on a jump.
+    // Asked here, as a hidden page gets no new props.
+    const controller = getPlaybackController();
+    let cancel = () => {};
+    const follow = () => {
+      const id = controller.getSnapshot().currentTrack?.id;
+      const index = filteredTracks.findIndex((track) => track.id === id);
+      cancel();
+      if (index >= 0 && index !== placedAt.current) {
+        cancel = whenLeftAlone(() => placeOn(index), STEP_MS);
+      }
+    };
+    follow();
+    const unsubscribe = controller.subscribe(follow);
+    return () => {
+      cancel();
+      unsubscribe();
+    };
+  }, [builtTracks, currentIndex, filteredTracks, isListUp, isSongKnown, onPlaced, pageVisible, placeOn, searching, view]);
+
   const judgeOffScreen = useCallback(() => {
-    const range = visibleRange.current;
+    // Not before the list has been put on the song: the button would show and go again.
+    const range = isVisited.current && Date.now() >= placingUntil.current ? visibleRange.current : null;
     const index = currentIndexRef.current;
     setOffScreen(!range || index < 0 ? null : index < range[0] ? 'up' : index > range[1] ? 'down' : null);
   }, []);
@@ -1047,8 +1089,13 @@ function LibraryTabBase({
       }
       visibleRange.current = [Math.min(...indexes), Math.max(...indexes)];
       judgeAfter(SCROLL_SETTLE_MS);
+      if (Date.now() < placingUntil.current && visibleRange.current[0] <= placedAt.current && placedAt.current <= visibleRange.current[1]) {
+        placingUntil.current = 0;
+        holdBar(300);
+        onPlaced(true);
+      }
     },
-    [judgeAfter],
+    [judgeAfter, onPlaced],
   );
 
   const listKey =
@@ -1394,7 +1441,10 @@ function LibraryTabBase({
         // Rows depend on the current song, play state and selection as well as the data.
         extraData={rowState}
         ListHeaderComponent={listHeader}
-        onLoad={slideLine}
+        onLoad={() => {
+          slideLine();
+          setIsListUp(true);
+        }}
         ListEmptyComponent={listEmpty}
         contentContainerStyle={contentContainerStyle}
         keyboardShouldPersistTaps="handled"
@@ -1474,7 +1524,7 @@ function LibraryTabBase({
             accessibilityLabel={`Go to the playing song, ${playingRow.title}`}
             onPress={() => {
               hapticSelection();
-              goToCurrent(true);
+              void listRefs.current.songs?.scrollToIndex({ index: currentIndex, animated: true, viewPosition: 0.5 });
             }}
             style={[styles.homeChip, styles.homeChipAction, styles.libraryLocateChip]}
           >
