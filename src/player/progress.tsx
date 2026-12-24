@@ -201,7 +201,8 @@ export function MiniPlayerProgress(props: MiniProgressProps) {
  */
 function PixelTimerProgress({ fallbackDuration, isPlaying, live = true, trackStyle }: MiniProgressProps) {
   const styles = useAppStyles();
-  const offset = useSharedValue(0);
+  // Until the line is measured, a share of its own width: at 0 it was drawn full for its first frames.
+  const offset = useSharedValue<number | `${number}%`>(`${(progressRatio(fallbackDuration) - 1) * 100}%`);
   const width = useRef(0);
   const replan = useRef(() => {});
   useEffect(() => {
@@ -220,7 +221,7 @@ function PixelTimerProgress({ fallbackDuration, isPlaying, live = true, trackSty
       const time = moving ? lineTime(controller.getEstimatedTime(), shown, track) : currentTime;
       shown = moving ? { track, time } : null;
       const next = pixelOffset(time, duration, width.current, scale);
-      if (next !== offset.get()) {
+      if (width.current > 0 && next !== offset.get()) {
         offset.set(next);
       }
       const wait = moving ? msToNextPixel(time, duration, controller.getPlaybackSpeed(), width.current, scale) : Infinity;
