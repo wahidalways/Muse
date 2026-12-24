@@ -1448,7 +1448,8 @@ export class PlaybackController {
       // A broken song the player skipped by itself: the next one plays fine.
       this.setError('');
       this.updateLockScreen(track);
-      if (this.snapshot.isPlaying) {
+      // As it is now, as for a skip: a headset can have paused this song before it sounded, its report still on the way.
+      if (this.snapshot.isPlaying && (this.player.playing || this.player.isBuffering)) {
         this.countListen();
       }
     }

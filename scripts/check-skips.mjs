@@ -330,6 +330,31 @@ for (const [name, open, song, taps] of starts) {
   assert.equal(shownPlaying, false, 'the button showed Pause for a song loading while paused');
 }
 
+// ---- Next, Next and Pause from a headset before Muse hears of any of them: the song it stops on never sounded.
+{
+  const session = await playing();
+  const { controller, player } = session;
+  const before = controller.getSnapshot().playRequestId;
+  player.skipTo(player.currentIndex + 1);
+  player.skipTo(player.currentIndex + 1);
+  player.pause();
+  await wait(6000);
+  check('Next twice and Pause from a headset at once, its listens', session, 's2', false);
+  assert.equal(controller.getSnapshot().playRequestId - before, 0, 'a song that never sounded counted as a listen');
+}
+
+// A song that follows by itself, or by a headset's Next, is a listen: also while it still loads.
+for (const loads of [0, 900]) {
+  const session = await playing();
+  const { controller, player } = session;
+  const before = controller.getSnapshot().playRequestId;
+  player.loads = loads;
+  player.skipTo(player.currentIndex + 1);
+  await wait(6000);
+  check(`the next song by itself, loading ${loads} ms`, session, 's1', true);
+  assert.equal(controller.getSnapshot().playRequestId - before, 1, `the next song by itself, loading ${loads} ms: listens counted`);
+}
+
 // The time moves again with the first report after a skip, a second later.
 {
   const { controller } = await playing();
