@@ -3,6 +3,7 @@ import {
   startTransition,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -453,7 +454,8 @@ function BarForm({
   children: ReactNode;
 }) {
   const here = useSharedValue(false);
-  useEffect(() => {
+  // In the commit itself, as TabLayer does: a plain effect let the way in start that much later.
+  useLayoutEffect(() => {
     here.set(shown);
   }, [here, shown]);
   const moving = useAnimatedStyle(() => move(here.get()));
@@ -947,7 +949,8 @@ function TabPillBase({
   // size or position props wait behind React drawing the new page, which
   // made the pill jump instead of glide.
   const capsuleStyle = useAnimatedStyle(() => ({
-    opacity: 1 - lensShown.get(),
+    // Not before it is placed: a row built anew (search closed) showed it on Home for a frame.
+    opacity: capsuleX.get() < 0 ? 0 : 1 - lensShown.get(),
     transform: [{ translateX: Math.max(0, capsuleX.get()) }],
   }));
   // The tabs swell only under the lens: a pill gliding on its own leaves them still.
