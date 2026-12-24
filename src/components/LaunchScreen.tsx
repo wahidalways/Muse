@@ -11,7 +11,9 @@ const LEAVE_STILL = FadeOut.duration(200).easing(EASE_OUT);
 /**
  * Covers the app while the saved library restores: the Muse bars on the
  * page colour, a still copy of Android's splash, so it follows light and
- * dark. With `pulsing` (a slow restore) the bars pulse to show Muse is
+ * dark. The bars are in the text colour, as in the splash pictures and on Home:
+ * in the accent they changed colour as Android's fixed picture gave way to this.
+ * With `pulsing` (a slow restore) the bars pulse to show Muse is
  * working. The maker's credit lives on Welcome and in Settings › About instead.
  */
 export function LaunchScreen({ pulsing }: { pulsing: boolean }) {
@@ -23,7 +25,7 @@ export function LaunchScreen({ pulsing }: { pulsing: boolean }) {
       style={[StyleSheet.absoluteFill, styles.screen, styles.launch]}
     >
       <View style={styles.launchCenter}>
-        <BrandMark size={44} animated={pulsing} withName={false} />
+        <BrandMark size={44} animated={pulsing} withName={false} ink />
       </View>
     </Animated.View>
   );
