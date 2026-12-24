@@ -238,6 +238,9 @@ export class PlaybackController {
     if (this.fadeTimer) {
       clearInterval(this.fadeTimer);
     }
+    if (this.lookAfterEditTimer) {
+      clearTimeout(this.lookAfterEditTimer);
+    }
     this.snapshotListeners.clear();
     this.progressListeners.clear();
     try {
@@ -1272,6 +1275,8 @@ export class PlaybackController {
     if (status.currentIndex !== this.nativeIndex) {
       // Queued while this controller edited the queue: about the old layout.
       if (this.isStaleReport()) {
+        this.lastReportDropped = true;
+        this.lookAfterEdit();
         return;
       }
       this.syncWithNativeTrack();
@@ -1294,6 +1299,7 @@ export class PlaybackController {
     const step = status.currentTime - this.progress.currentTime;
     const clockStep = (now - this.lastStatusAt) / 1000;
     this.lastStatusAt = now;
+    this.lastReportDropped = false;
     if (
       !isStale &&
       status.playing &&
@@ -1343,7 +1349,10 @@ export class PlaybackController {
     }
 
     const wasPlaying = this.snapshot.isPlaying;
-    if (status.playing) {
+    // While a song loads the player repeats what it was doing before, and a pause that landed during a load is never
+    // noted there. So a loading report does not say a paused Muse plays: a real start reports again once it has loaded.
+    const reportsPlaying = status.playing && !(status.isBuffering && !wasPlaying);
+    if (reportsPlaying) {
       this.lastPlayingAt = now;
       // Playing again from anywhere (lock screen, headset button) ends the
       // headphone pause. Reports from just before the pause landed do not.
@@ -1351,7 +1360,7 @@ export class PlaybackController {
         this.pausedForDisconnectAt = null;
       }
     }
-    let playing = status.playing;
+    let playing = reportsPlaying;
     const nativeError = (status as { error?: { message?: string } }).error;
     const expected = nativeError ? null : this.expectedPlaying;
     if (nativeError) {
@@ -1385,7 +1394,10 @@ export class PlaybackController {
     if (playing && !wasPlaying) {
       // Play from a headset or the lock screen (Muse's own has said so before this report). Right after Muse opened
       // no notification came with it, so Android could end Muse in the background, and the listen was not counted.
-      this.startPlayback(true);
+      // Not while a skip waits to load: that starts and counts its own song, and this one would be counted twice.
+      if (!this.pendingLoad) {
+        this.startPlayback(true);
+      }
     } else if (
       (wasPlaying && !playing) ||
       (playing && Date.now() - this.lastSavedAt >= SAVE_INTERVAL_MS)
@@ -1438,7 +1450,8 @@ export class PlaybackController {
       // A broken song the player skipped by itself: the next one plays fine.
       this.setError('');
       this.updateLockScreen(track);
-      if (this.snapshot.isPlaying) {
+      // As it is now, as for a skip: a headset can have paused this song before it sounded, its report still on the way.
+      if (this.snapshot.isPlaying && (this.player.playing || this.player.isBuffering)) {
         this.countListen();
       }
     }
@@ -1454,6 +1467,33 @@ export class PlaybackController {
 
   private isStaleReport() {
     return Date.now() - this.windowEditedAt < STALE_REPORT_MS;
+  }
+
+  private lookAfterEditTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The last report was dropped as old, and none has got through since. */
+  private lastReportDropped = false;
+
+  /**
+   * A report dropped as old can be a real one, and the player's last: it sends none while paused. Two quick Nexts and
+   * a Pause from a headset left the song in between on the screen, with a Pause sign. So ask the player once the
+   * edit's own reports are past. Only then: asking blocks, and Muse's own edits end with a report that gets through.
+   */
+  private lookAfterEdit() {
+    if (this.lookAfterEditTimer) {
+      return;
+    }
+    this.lookAfterEditTimer = setTimeout(() => {
+      this.lookAfterEditTimer = null;
+      if (!this.lastReportDropped) {
+        return;
+      }
+      if (this.isStaleReport()) {
+        // Edited again since.
+        this.lookAfterEdit();
+      } else {
+        this.handleStatus(this.player.currentStatus);
+      }
+    }, STALE_REPORT_MS - (Date.now() - this.windowEditedAt) + 20);
   }
 
   private handleAppStateChange = (state: AppStateStatus) => {

@@ -1739,7 +1739,9 @@ export function MuseApp({
       {Platform.OS === 'android' && (
         <NavigationBar
           hidden={false}
-          style={theme === 'light' ? 'light' : 'dark'}
+          // The style names the buttons, as the status bar's does. The other way round, phones with three buttons
+          // showed a white strip under dark Muse.
+          style={theme === 'light' ? 'dark' : 'light'}
         />
       )}
 
