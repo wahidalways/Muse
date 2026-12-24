@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, type ComponentProps, type ComponentRef, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentRef, type RefObject } from 'react';
 import { ActivityIndicator, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { Glass } from '../components/Glass';
@@ -134,10 +134,23 @@ export const MiniPlayer = memo(function MiniPlayer({
   }, [isBarFolded, measure]);
   // Solid sits flush on the bar as one block; glass styles float as a card.
   const isSolid = useGlassStyle() === 'solid';
-  const Shell = isSolid ? SolidShell : joined ? BareShell : Glass;
+  const Shell = isSolid ? SolidShell : Glass;
+  // Joined again after search, the bar's glass comes up behind the song in 240 ms: until then the song keeps its own,
+  // or it stands bare on the page.
+  const [isBare, setIsBare] = useState(joined);
+  if (isBare && !joined) {
+    setIsBare(false);
+  }
+  useEffect(() => {
+    if (!joined) {
+      return;
+    }
+    const timer = setTimeout(() => setIsBare(true), SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [joined]);
   return (
     <Animated.View ref={cardRef} onLayout={measure} collapsable={false} style={handOffStyle}>
-    <Shell blurTarget={blurTarget} radius={CARD_RADIUS} style={[styles.miniPlayer, joined && joinedStyle]}>
+    <Shell blurTarget={blurTarget} radius={CARD_RADIUS} bare={isBare} style={[styles.miniPlayer, joined && joinedStyle]}>
       <View style={styles.miniPlayerTop}>
         <GestureDetector gesture={swipe.gesture}>
           <AnimatedPressable
@@ -269,10 +282,5 @@ function SolidShell({ style, children }: Pick<ComponentProps<typeof Glass>, 'sty
   return <View style={[style, styles.miniPlayerSolid]}>{children}</View>;
 }
 
-/** Joined: no glass of its own, it sits on the bar's. */
-function BareShell({ style, children }: Pick<ComponentProps<typeof Glass>, 'style' | 'children'>) {
-  return <View style={style}>{children}</View>;
-}
-
-/** A fixed height, so the bar's glass reaches exactly up to the top of it. */
-const joinedStyle = { height: JOINED_MINI_HEIGHT, paddingTop: 8, paddingBottom: 12 } as const;
+/** A fixed height, so the bar's glass reaches exactly up to the top of it; no room for a rim, as the glass is the bar's. */
+const joinedStyle = { height: JOINED_MINI_HEIGHT, paddingTop: 8, paddingBottom: 12, borderWidth: 0, borderTopWidth: 0 } as const;
