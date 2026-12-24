@@ -449,7 +449,7 @@ export class PlaybackController {
       this.expectPlaying(true);
       this.deferLoad(() => {
         this.refillWindow();
-        this.startPlayback();
+        this.startPlayback(true);
       });
     } catch (error) {
       this.setError(
@@ -561,8 +561,7 @@ export class PlaybackController {
     // start the speaker.
     if (Date.now() < this.keepPlayingUntil && !this.player.playing) {
       this.keepPlayingUntil = 0;
-      this.player.play();
-      this.expectPlaying(true);
+      this.startPlayback();
     }
   };
 
@@ -715,7 +714,12 @@ export class PlaybackController {
     this.setError('');
     const load =
       heldAt === null
-        ? () => this.skipToQueueIndex(queueIndex, play)
+        ? () => {
+            // As it is by then, not as at the tap: a headset or the lock screen can have paused the song still playing,
+            // and its report may still be on the way.
+            const isOn = this.snapshot.isPlaying && (this.player.playing || this.player.isBuffering);
+            this.skipToQueueIndex(queueIndex, isOn, isOn);
+          }
         : () => {
             this.refillWindow();
             // Reports since the skip are about this song: counting from the refill would hold its time back.
@@ -750,8 +754,8 @@ export class PlaybackController {
     this.pendingIsSkip = true;
   }
 
-  /** `play` false loads the song at its start and leaves it paused. */
-  skipToQueueIndex = (queueIndex: number, play = true) => {
+  /** `play` false loads the song at its start and leaves it paused. `sounding`: the music is on already. */
+  skipToQueueIndex = (queueIndex: number, play = true, sounding = false) => {
     this.flushPendingLoad();
     const track = this.snapshot.queue[queueIndex];
     if (!track) {
@@ -797,8 +801,11 @@ export class PlaybackController {
     }
     this.expectPlaying(true);
     this.ensureAudioMode()
-      // Pause runs a waiting skip first, so it lands before this: it must not be undone.
-      .then(() => (this.expectedPlaying?.playing === false ? stayPaused() : this.startPlayback()))
+      // Pause runs a waiting skip first, so it lands before this: it must not be undone. Nor must a headset's pause
+      // landing just now, so music that is on is not told to play: it goes on by itself, unless loadWindowAt stopped it.
+      .then(() =>
+        this.expectedPlaying?.playing === false ? stayPaused() : this.startPlayback(sounding && nativePosition !== null),
+      )
       .catch((error: unknown) => {
         this.setError(
           error instanceof Error ? error.message : 'Could not play this song.',
@@ -1361,11 +1368,13 @@ export class PlaybackController {
       this.setError('This song could not be played.');
     }
 
-    if (wasPlaying && !playing) {
-      this.save();
+    if (playing && !wasPlaying) {
+      // Play from a headset or the lock screen (Muse's own has said so before this report). Right after Muse opened
+      // no notification came with it, so Android could end Muse in the background, and the listen was not counted.
+      this.startPlayback(true);
     } else if (
-      playing &&
-      Date.now() - this.lastSavedAt >= SAVE_INTERVAL_MS
+      (wasPlaying && !playing) ||
+      (playing && Date.now() - this.lastSavedAt >= SAVE_INTERVAL_MS)
     ) {
       this.save();
     }

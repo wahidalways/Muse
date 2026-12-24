@@ -1,6 +1,6 @@
-// Self-check for Next, Previous and Pause in src/playback/PlaybackController.ts. Run: node scripts/check-skips.mjs
+// Self-check for Next, Previous, Play and Pause in src/playback/PlaybackController.ts. Run: node scripts/check-skips.mjs
 // Needs Node 22.18+ (runs TypeScript files directly). The real controller with a fake player on a fake clock: a pause
-// must hold and a skip must play, however close together they come.
+// must hold and a skip must play, however close together they come, from Muse's own buttons or from a headset.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
@@ -40,13 +40,18 @@ async function wait(ms) {
   now = end;
 }
 
-// ---- player (AudioPlaylist.kt): plays on through a skip, pauses on clear, reports a few ms late
+// ---- player (AudioPlaylist.kt): plays on through a skip, pauses on clear, reports a few ms late, a pause while a song loads not at all
 const LENGTH = 200;
 class FakePlayer {
   items = [];
   currentIndex = 0;
-  playing = false;
+  playWhenReady = false;
   volume = 1;
+  /** What its reports say while a song loads: the last state before that. */
+  intended = false;
+  /** How long a song loads, in ms: told to play by then, but not playing yet. */
+  loads = 0;
+  readyAt = 0;
   from = 0;
   since = now;
   shownIndex = 0;
@@ -58,8 +63,14 @@ class FakePlayer {
   get uri() {
     return this.items[this.currentIndex] ?? null;
   }
+  get isBuffering() {
+    return now < this.readyAt;
+  }
+  get playing() {
+    return this.playWhenReady && !this.isBuffering;
+  }
   get time() {
-    return this.playing ? this.from + (now - this.since) / 1000 : this.from;
+    return this.playing ? this.from + (now - Math.max(this.since, this.readyAt)) / 1000 : this.from;
   }
   set time(seconds) {
     this.from = seconds;
@@ -73,9 +84,9 @@ class FakePlayer {
       currentIndex: this.currentIndex,
       currentTime: this.time,
       duration: this.items.length ? LENGTH : 0,
-      playing: this.playing,
-      isBuffering: false,
-      isLoaded: true,
+      playing: this.isBuffering ? this.intended : this.playWhenReady,
+      isBuffering: this.isBuffering,
+      isLoaded: !this.isBuffering,
     });
   }
   addListener(name, listener) {
@@ -83,21 +94,27 @@ class FakePlayer {
     return { remove: () => this.listeners[name].delete(listener) };
   }
   play() {
-    if (!this.playing) {
+    if (!this.playWhenReady) {
       this.since = now;
-      this.playing = true;
+      this.playWhenReady = true;
     }
-    this.report();
+    this.tell();
   }
   pause() {
     this.from = this.time;
-    this.playing = false;
-    this.report();
+    this.playWhenReady = false;
+    this.tell();
+  }
+  tell() {
+    if (!this.isBuffering) {
+      this.intended = this.playWhenReady;
+      this.report();
+    }
   }
   clear() {
     this.items = [];
     this.currentIndex = 0;
-    this.playing = false;
+    this.playWhenReady = false;
     this.time = 0;
     this.report();
   }
@@ -118,6 +135,10 @@ class FakePlayer {
   skipTo(index) {
     this.currentIndex = index;
     this.time = 0;
+    if (this.loads) {
+      this.readyAt = now + this.loads;
+      setTimeout(() => this.tell(), this.loads);
+    }
     if (index !== this.shownIndex) {
       this.shownIndex = index;
       this.send('trackChanged', {});
@@ -137,10 +158,11 @@ class FakePlayer {
 }
 
 // ---- everything else the controller imports
-const phone = (globalThis.phone = { state: 'active', listeners: new Set(), player: null, FakePlayer });
+const phone = (globalThis.phone = { state: 'active', listeners: new Set(), player: null, saved: null, FakePlayer });
 const none = '() => () => {}';
 const stubs = {
-  '@react-native-async-storage/async-storage': 'export default { getItem: async () => null, setItem: async () => {} };',
+  '@react-native-async-storage/async-storage': `export default { setItem: async () => {}, multiSet: async () => {},
+    getItem: async (key) => (key.includes('playback-state') ? phone.saved : null) };`,
   expo: 'export const isRunningInExpoGo = () => false;',
   'expo-audio': `export const createAudioPlaylist = () => (phone.player = new phone.FakePlayer());
     export const setAudioModeAsync = () => new Promise((resolve) => setTimeout(resolve, 5));`,
@@ -184,6 +206,18 @@ async function playing() {
   return { controller, player: phone.player };
 }
 
+/** Muse just opened, paused on the song it was left on, s3. */
+async function justOpened() {
+  timers.clear();
+  phone.listeners.clear();
+  phone.state = 'active';
+  phone.saved = JSON.stringify({ trackIds: songs.map(({ id }) => id), currentTrackId: 's3', position: 0, shuffle: false, repeatMode: 'none' });
+  const controller = new PlaybackController();
+  await controller.restore(songs, []);
+  await wait(3000);
+  return { controller, player: phone.player };
+}
+
 async function setAppState(state) {
   phone.state = state;
   phone.listeners.forEach((listener) => listener(state));
@@ -207,6 +241,12 @@ const cases = [
   ['Next twice, Pause', 's2', false, async ({ controller }) => { controller.skipNext(); await wait(120); controller.skipNext(); await wait(150); controller.togglePlayback(); }],
   ['Next twice, Pause, Play', 's2', true, async ({ controller }) => { controller.skipNext(); await wait(120); controller.skipNext(); await wait(150); controller.togglePlayback(); await wait(200); controller.togglePlayback(); }],
   ['Next, paused from a headset', 's1', false, async ({ controller, player }) => { controller.skipNext(); await wait(300); player.pause(); }],
+  ['Next twice, paused from a headset', 's2', false, async ({ controller, player }) => { controller.skipNext(); await wait(120); controller.skipNext(); await wait(150); player.pause(); }],
+  ['Next twice, paused from a headset just before the second song loads', 's2', false, async ({ controller, player }) => { controller.skipNext(); await wait(120); controller.skipNext(); await wait(297); player.pause(); }],
+  ['Next twice, paused from a headset as the second song loads', 's2', false, async ({ controller, player }) => { controller.skipNext(); await wait(120); controller.skipNext(); const { skipTo } = player; player.skipTo = (index) => { skipTo.call(player, index); player.pause(); }; }],
+  ['Next twice, the songs loading slowly, paused from a headset', 's2', false, async ({ controller, player }) => { player.loads = 900; controller.skipNext(); await wait(120); controller.skipNext(); await wait(150); player.pause(); }],
+  ['Next to a song far off, paused from a headset', 's5', false, async ({ controller, player }) => { for (let tap = 0; tap < 5; tap += 1) { controller.skipNext(); await wait(120); } player.pause(); }],
+  ['Pause, Play, Next twice, the songs loading slowly', 's2', true, async ({ controller, player }) => { player.loads = 900; controller.togglePlayback(); await wait(400); controller.togglePlayback(); await wait(100); controller.skipNext(); await wait(150); controller.skipNext(); }],
   ['Next, headphones out', 's1', false, async ({ controller, player }) => { controller.skipNext(); await wait(300); player.pause(); controller.handleDisconnect(false); }],
   ['Next twice, headphones out', 's2', false, async ({ controller, player }) => { controller.skipNext(); await wait(120); controller.skipNext(); await wait(150); player.pause(); controller.handleDisconnect(false); }],
   ['Next, headphones out, set to play on', 's1', true, async ({ controller, player }) => { controller.skipNext(); await wait(300); player.pause(); controller.handleDisconnect(true); }],
@@ -219,6 +259,22 @@ for (const [name, song, isPlaying, taps] of cases) {
   await taps(session);
   await wait(6000);
   check(name, session, song, isPlaying);
+}
+
+// ---- Play from a headset or the lock screen is a Play like Muse's own: the lock screen shows the song, the listen counts.
+const starts = [
+  ["just opened, Muse's own Play", justOpened, 's3', ({ controller }) => controller.togglePlayback()],
+  ['just opened, Play from a headset', justOpened, 's3', ({ player }) => player.play()],
+  ['paused, Next, Play from the lock screen', playing, 's1', async ({ controller, player }) => { controller.togglePlayback(); await wait(2000); controller.skipNext(); await wait(2000); player.play(); }],
+  ['Next twice, headphones out, set to play on', playing, 's2', async ({ controller, player }) => { controller.skipNext(); await wait(120); controller.skipNext(); await wait(150); player.pause(); await wait(20); controller.handleDisconnect(true); }],
+];
+for (const [name, open, song, taps] of starts) {
+  const session = await open();
+  const before = session.controller.getSnapshot().playRequestId;
+  await taps(session);
+  await wait(6000);
+  check(name, session, song, true);
+  assert.equal(session.controller.getSnapshot().playRequestId - before, 1, `${name}: listens counted`);
 }
 
 // The time moves again with the first report after a skip, a second later.
@@ -239,12 +295,13 @@ const pauses = [0, 8, 50, 120, 250, 310, 450, 590, 700, 1100, 2100];
 for (let run = 0; run < 300; run += 1) {
   const session = await playing();
   const { controller, player } = session;
-  const taps = [];
+  player.loads = [0, 0, 40, 400][random(4)];
+  const taps = [`loads ${player.loads}`];
   let song = 's0';
   let isPlaying = true;
   for (let count = 2 + random(6); count > 0; count -= 1) {
     const before = controller.getSnapshot();
-    const tap = ['next', 'next', 'next', 'previous', 'button', 'button', 'queue', 'song', 'shuffle', 'repeat', 'unplug'][random(11)];
+    const tap = ['next', 'next', 'next', 'previous', 'button', 'button', 'queue', 'song', 'shuffle', 'repeat', 'unplug', 'headset'][random(12)];
     if (tap === 'next') {
       song = controller.trackAfterSkip(1).id;
       controller.skipNext();
@@ -271,9 +328,12 @@ for (let run = 0; run < 300; run += 1) {
     } else if (player.playing) {
       isPlaying = false;
       player.pause();
-      controller.handleDisconnect(false);
+      if (tap === 'unplug') {
+        controller.handleDisconnect(false);
+      }
     }
-    const pause = pauses[random(pauses.length)];
+    // A headset's pause takes a moment to be reported: a tap within it still sees a playing song.
+    const pause = Math.max(tap === 'headset' ? 8 : 0, pauses[random(pauses.length)]);
     taps.push(`${tap} ${pause}`);
     await wait(pause);
   }
