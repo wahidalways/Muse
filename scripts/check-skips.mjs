@@ -80,15 +80,18 @@ class FakePlayer {
   send(name, event) {
     setTimeout(() => this.listeners[name].forEach((listener) => listener(event)), 6);
   }
-  report() {
-    this.send('playlistStatusUpdate', {
+  get currentStatus() {
+    return {
       currentIndex: this.currentIndex,
       currentTime: this.time,
       duration: this.items.length ? LENGTH : 0,
       playing: this.isBuffering ? this.intended : this.playWhenReady,
       isBuffering: this.isBuffering,
       isLoaded: !this.isBuffering,
-    });
+    };
+  }
+  report() {
+    this.send('playlistStatusUpdate', this.currentStatus);
   }
   addListener(name, listener) {
     this.listeners[name].add(listener);
@@ -138,7 +141,8 @@ class FakePlayer {
     this.time = 0;
     if (this.loads) {
       this.readyAt = now + this.loads;
-      setTimeout(() => this.tell(), this.loads);
+      // Loaded into a pause, nothing started or stopped: what it says while the next songs load stays as it was.
+      setTimeout(() => (this.playWhenReady ? this.tell() : this.report()), this.loads);
     }
     if (index !== this.shownIndex) {
       this.shownIndex = index;
@@ -270,6 +274,11 @@ const cases = [
   ['Next, headphones out, set to play on', 's1', true, async ({ controller, player }) => { controller.skipNext(); await wait(300); player.pause(); controller.handleDisconnect(true); }],
   ['paused, Next', 's1', false, async ({ controller }) => { controller.togglePlayback(); await wait(300); controller.skipNext(); }],
   ['paused, a song tapped in Up Next', 's4', true, async ({ controller }) => { controller.togglePlayback(); await wait(200); controller.skipToQueueIndex(4); }],
+  // A headset's or the lock screen's Next moves the player itself. Its reports can come within the second after Muse
+  // edited the queue, when they are dropped as old, and a paused player sends no more.
+  ['Next twice and Pause from a headset within a moment', 's2', false, async ({ player }) => { player.skipTo(player.currentIndex + 1); await wait(40); player.skipTo(player.currentIndex + 1); await wait(40); player.pause(); }],
+  ['Next twice and Pause from a headset at once', 's2', false, async ({ player }) => { player.skipTo(player.currentIndex + 1); player.skipTo(player.currentIndex + 1); player.pause(); }],
+  ['paused, Next twice from a headset within a moment', 's2', false, async ({ controller, player }) => { controller.togglePlayback(); await wait(3000); player.skipTo(player.currentIndex + 1); await wait(200); player.skipTo(player.currentIndex + 1); }],
   ['Next, Home key', 's1', true, async ({ controller }) => { controller.skipNext(); await wait(100); setAppState('background'); }],
 ];
 for (const [name, song, isPlaying, taps] of cases) {
@@ -284,6 +293,7 @@ const starts = [
   ["just opened, Muse's own Play", justOpened, 's3', ({ controller }) => controller.togglePlayback()],
   ['just opened, Play from a headset', justOpened, 's3', ({ player }) => player.play()],
   ['paused, Next, Play from the lock screen', playing, 's1', async ({ controller, player }) => { controller.togglePlayback(); await wait(2000); controller.skipNext(); await wait(2000); player.play(); }],
+  ['paused, Next, then Next twice and Play from a headset before that song loads', playing, 's3', async ({ controller, player }) => { controller.togglePlayback(); await wait(2000); controller.skipNext(); await wait(2000); controller.skipNext(); await wait(120); controller.skipNext(); await wait(100); player.play(); }],
   ['Next twice, headphones out, set to play on', playing, 's2', async ({ controller, player }) => { controller.skipNext(); await wait(120); controller.skipNext(); await wait(150); player.pause(); await wait(20); controller.handleDisconnect(true); }],
 ];
 for (const [name, open, song, taps] of starts) {
@@ -293,6 +303,31 @@ for (const [name, open, song, taps] of starts) {
   await wait(6000);
   check(name, session, song, true);
   assert.equal(session.controller.getSnapshot().playRequestId - before, 1, `${name}: listens counted`);
+}
+
+// ---- Paused while a song loads, the player goes on saying "playing" for every song that loads after it. Songs passed
+// while paused are not listens, and the button stays on Play.
+{
+  const session = await playing();
+  const { controller, player } = session;
+  player.loads = 60;
+  controller.skipNext();
+  await wait(120);
+  controller.skipNext();
+  await wait(150);
+  controller.togglePlayback();
+  await wait(3000);
+  const before = controller.getSnapshot().playRequestId;
+  let shownPlaying = false;
+  const stop = controller.subscribe(() => { shownPlaying ||= controller.getSnapshot().isPlaying; });
+  for (const skip of [controller.skipNext, controller.skipNext, controller.skipPrevious]) {
+    skip();
+    await wait(2500);
+  }
+  stop();
+  check('paused as a song loads, then three skips', session, 's3', false);
+  assert.equal(controller.getSnapshot().playRequestId - before, 0, 'a song passed while paused counted as a listen');
+  assert.equal(shownPlaying, false, 'the button showed Pause for a song loading while paused');
 }
 
 // The time moves again with the first report after a skip, a second later.
