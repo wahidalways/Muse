@@ -741,7 +741,9 @@ function SongInBar({
   const handOffStyle = useAnimatedStyle(() => ({
     opacity: transition.progress.get() < SHEET_OPAQUE_AT ? 1 : 0,
   }));
-  const artStyle = useAnimatedStyle(() => ({ opacity: transition.progress.get() > 0.001 ? 0 : 1 }));
+  // Minimal type flies no cover, so this one stays.
+  const fliesCover = usePreferences().playerSkin !== 'minimal';
+  const artStyle = useAnimatedStyle(() => ({ opacity: fliesCover && transition.progress.get() > 0.001 ? 0 : 1 }));
   // Once it has slid in, it is the spot the player opens from and closes into,
   // even when the player is opened from elsewhere (a Home card).
   useEffect(() => {
