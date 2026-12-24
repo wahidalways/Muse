@@ -51,8 +51,9 @@ export function BrandMark({
   const styles = useAppStyles();
   const scale = size / BASE_SIZE;
   return (
-    // The bars stand on the wordmark's baseline.
-    <View style={[styles.brand, { gap: 8 * scale }]} accessibilityRole="header" accessibilityLabel="Muse">
+    // The bars stand on the wordmark's baseline. Without the name nothing gives React Native that baseline: it measured
+    // the row as 0 high in a column, and the mark stood half its height too low (the logo jumped when Muse opened).
+    <View style={[styles.brand, { gap: 8 * scale }, !withName && { height: size }]} accessibilityRole="header" accessibilityLabel="Muse">
       <View style={[styles.logo, { height: size, gap: 3 * scale }]}>
         {BAR_HEIGHTS.map((height, index) => (
           <LogoBar
