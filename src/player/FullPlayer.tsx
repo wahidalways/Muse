@@ -44,7 +44,7 @@ import { EASE_OUT, project, rubberband } from '../motion/motion';
 import { SongStage, useSongChange } from './SongStage';
 import { ProgressSlider, useFillStyle, useSmoothProgress } from './progress';
 import { PLAYER_SETTLE_MS, SHEET_OPAQUE_AT, settlePlayer, sheetTravel, type PlayerTransition } from './playerTransition';
-import { CARD_RADIUS } from './MiniPlayer';
+import { CARD_RADIUS, MINI_ART_RADIUS } from './MiniPlayer';
 import { useAppStyles } from '../theme/styles';
 import { AudioSeal, PlayTally } from './DetailsMarks';
 import { formatPlayCount, formatSleepTimer, summarizeAudio } from '../utils/format';
@@ -765,13 +765,13 @@ export const FullPlayer = memo(function FullPlayer({
 
   // The cover in flight: from the mini player's cover to the big one, along
   // with the sheet. Drawn once at full size and scaled, so it stays sharp.
-  // Its corners are fixed: an animated radius would pull this view's
-  // transform off the fast path too, and the cover would hitch.
+  // Its corners travel with it, from the mini cover's to the big one's: kept
+  // fixed they shrank with the scale, so it landed square and then snapped round.
   const flyStyle = useAnimatedStyle(() => {
     const open = progress.get();
     const hero = heroArt.get();
     if (hero.size === 0 || open <= 0.001 || open >= 0.999) {
-      return { opacity: 0, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
+      return { opacity: 0, borderRadius: flyRadius, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
     }
     const mini = transition.miniArt.get();
     const origin = transition.origin.get();
@@ -786,6 +786,11 @@ export const FullPlayer = memo(function FullPlayer({
     const scale = interpolate(open, [0, 1], [fromScale, landScale]);
     return {
       opacity: 1,
+      // The radius seen on screen, over the scale this view is drawn at. A record stays round.
+      borderRadius:
+        hasMini && skin !== 'vinyl'
+          ? interpolate(open, [0, 1], [MINI_ART_RADIUS, flyRadius * landScale]) / scale
+          : flyRadius,
       transform: [
         { translateX: interpolate(open, [0, 1], [fromCx, heroCx]) - flySize / 2 },
         { translateY: interpolate(open, [0, 1], [fromCy, heroCy]) - flySize / 2 },
