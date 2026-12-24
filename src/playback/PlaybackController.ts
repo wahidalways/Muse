@@ -1275,6 +1275,7 @@ export class PlaybackController {
     if (status.currentIndex !== this.nativeIndex) {
       // Queued while this controller edited the queue: about the old layout.
       if (this.isStaleReport()) {
+        this.lastReportDropped = true;
         this.lookAfterEdit();
         return;
       }
@@ -1298,6 +1299,7 @@ export class PlaybackController {
     const step = status.currentTime - this.progress.currentTime;
     const clockStep = (now - this.lastStatusAt) / 1000;
     this.lastStatusAt = now;
+    this.lastReportDropped = false;
     if (
       !isStale &&
       status.playing &&
@@ -1468,11 +1470,13 @@ export class PlaybackController {
   }
 
   private lookAfterEditTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The last report was dropped as old, and none has got through since. */
+  private lastReportDropped = false;
 
   /**
    * A report dropped as old can be a real one, and the player's last: it sends none while paused. Two quick Nexts and
    * a Pause from a headset left the song in between on the screen, with a Pause sign. So ask the player once the
-   * edit's own reports are past.
+   * edit's own reports are past. Only then: asking blocks, and Muse's own edits end with a report that gets through.
    */
   private lookAfterEdit() {
     if (this.lookAfterEditTimer) {
@@ -1480,6 +1484,9 @@ export class PlaybackController {
     }
     this.lookAfterEditTimer = setTimeout(() => {
       this.lookAfterEditTimer = null;
+      if (!this.lastReportDropped) {
+        return;
+      }
       if (this.isStaleReport()) {
         // Edited again since.
         this.lookAfterEdit();

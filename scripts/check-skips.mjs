@@ -80,7 +80,13 @@ class FakePlayer {
   send(name, event) {
     setTimeout(() => this.listeners[name].forEach((listener) => listener(event)), 6);
   }
+  /** How often Muse asked for the state itself: a blocking call, so not on a path that must be quick. */
+  asked = 0;
   get currentStatus() {
+    this.asked += 1;
+    return this.status;
+  }
+  get status() {
     return {
       currentIndex: this.currentIndex,
       currentTime: this.time,
@@ -91,7 +97,7 @@ class FakePlayer {
     };
   }
   report() {
-    this.send('playlistStatusUpdate', this.currentStatus);
+    this.send('playlistStatusUpdate', this.status);
   }
   addListener(name, listener) {
     this.listeners[name].add(listener);
@@ -353,6 +359,22 @@ for (const loads of [0, 900]) {
   await wait(6000);
   check(`the next song by itself, loading ${loads} ms`, session, 's1', true);
   assert.equal(controller.getSnapshot().playRequestId - before, 1, `the next song by itself, loading ${loads} ms: listens counted`);
+}
+
+// Muse's own queue edits end with a report that agrees with it, so it does not ask the player after them: not as
+// Muse opens, for a tapped song, for its own skips, nor for a song that follows by itself.
+for (const [name, open, taps] of [
+  ['Muse opens', justOpened, () => {}],
+  ['a song is tapped', playing, () => {}],
+  ['Next', playing, ({ controller }) => controller.skipNext()],
+  ['paused, Next', playing, async ({ controller }) => { controller.togglePlayback(); await wait(300); controller.skipNext(); }],
+  ['a song far off is tapped in Up Next', playing, ({ controller }) => controller.skipToQueueIndex(8)],
+  ['the next song by itself', playing, ({ player }) => player.skipTo(player.currentIndex + 1)],
+]) {
+  const session = await open();
+  await taps(session);
+  await wait(6000);
+  assert.equal(session.player.asked, 0, `${name}: Muse asked the player for its state`);
 }
 
 // The time moves again with the first report after a skip, a second later.
