@@ -96,7 +96,8 @@ type MuseAudioMetadataModule = {
   getVolumeSteps?(): number | null;
   getLyrics(trackId: string): Promise<string | null>;
   // Missing from builds made before the Lens player.
-  getWaveform?(trackId: string, bars: number): Promise<number[] | null>;
+  getWaveform?(trackId: string, bars: number, ahead: boolean): Promise<number[] | null>;
+  getSavedWaveform?(trackId: string, bars: number): Promise<number[] | null>;
 };
 
 // Missing in Expo Go, which cannot load custom native modules.
@@ -377,11 +378,21 @@ export async function getLyrics(trackId: string): Promise<string | null> {
 /**
  * The song's loudness over time: `bars` values from 0 to 1, measured once
  * by Muse's decoder and saved on the phone. Null when the file cannot be
- * read, in Expo Go, or on builds made before it.
+ * read, in Expo Go, or on builds made before it. `ahead`: for a song near the
+ * one shown, so the one shown never waits behind it.
  */
-export async function getWaveform(trackId: string, bars: number): Promise<number[] | null> {
+export async function getWaveform(trackId: string, bars: number, ahead = false): Promise<number[] | null> {
   try {
-    return (await nativeModule?.getWaveform?.(trackId, bars)) ?? null;
+    return (await nativeModule?.getWaveform?.(trackId, bars, ahead)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The same for a song measured before, in a few ms; null when it was not. */
+export async function getSavedWaveform(trackId: string, bars: number): Promise<number[] | null> {
+  try {
+    return (await nativeModule?.getSavedWaveform?.(trackId, bars)) ?? null;
   } catch {
     return null;
   }

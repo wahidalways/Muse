@@ -35,18 +35,15 @@ const READ_AHEAD_SETTLE_MS = 400;
 let waiting: ReturnType<typeof setTimeout> | undefined;
 
 /**
- * Reads the songs either side ahead of a skip (their details, cover colour and
- * waveform), so the new song's details, wash, Sleeve board and waveform land
+ * Reads the songs either side ahead of a skip (their details and cover colour, and the
+ * waveforms of `waveformIds`, a few songs further), so the new song's details, wash, Sleeve board and waveform land
  * with its title rather than after it. Each call replaces the one still waiting:
  * 20 quick skips used to queue some 40 songs to read, measured for 10 s after.
  */
-export function readAhead(trackIds: string[], wants: { details: boolean; color: boolean; waveform: boolean }) {
+export function readAhead(trackIds: string[], wants: { details: boolean; color: boolean }, waveformIds: string[]) {
   clearTimeout(waiting);
   waiting = setTimeout(() => {
     for (const trackId of trackIds) {
-      if (wants.waveform) {
-        measureWaveform(trackId);
-      }
       if (wants.details) {
         void readAudioDetails(trackId);
       }
@@ -54,5 +51,6 @@ export function readAhead(trackIds: string[], wants: { details: boolean; color: 
         void coverColor(trackId).catch(() => null);
       }
     }
+    waveformIds.forEach(measureWaveform);
   }, READ_AHEAD_SETTLE_MS);
 }

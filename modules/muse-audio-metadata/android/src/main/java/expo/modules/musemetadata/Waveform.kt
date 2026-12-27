@@ -41,12 +41,12 @@ internal object Waveform {
   private const val DSD_WINDOW_US = 25_000L
   private const val MAX_BARS = 1024
   private const val TIMEOUT_US = 10_000L
-  /** Audio fed past a window's end before the input is ended, for decoders that hold some back. */
-  private const val LEAD_US = 500_000L
-  /** Waits with no output in one bar before a stuck decoder is given up (about half a second). */
-  private const val MAX_IDLE = 50
-  /** Loop turns in one bar before giving up, whatever the reason. */
-  private const val MAX_TURNS = 4000
+  /** Sound decoded before a window, unheard: a decoder's first frames after a jump can be half silent. */
+  private const val LEAD_US = 60_000L
+  /** A decoder that takes and gives nothing for this long is stuck; the bars it did give are kept. */
+  private const val STUCK_NS = 2_000_000_000L
+  /** A longer stated length is a broken one (some voice notes say 292 million years). */
+  private const val MAX_DURATION_US = 7L * 24 * 3600 * 1_000_000
   private const val ALAC_MIME = "audio/alac"
   /** WavPack has no seek index: Muse reads this much at a time looking for the next frame, up to MAX_SCAN. */
   private const val SCAN_BYTES = 64 * 1024
@@ -55,17 +55,22 @@ internal object Waveform {
   private const val MAX_FRAME_BYTES = 16 * 1024 * 1024
 
   /**
-   * Decoders measuring one song together, each over its own share of the bars. A first measure is 120 seeks that
-   * mostly wait on the decoder, not the CPU, so three finish in about a third of the time.
+   * Decoders measuring one song together, each over its own share of the bars. A first measure is 120 jumps that
+   * mostly wait on the decoder, not the CPU: on a OnePlus 9RT six took about 0.3 s, three 0.7 s.
    */
-  private const val SHARES = 3
+  private const val SHARES = 6
 
   // One low-priority thread: a song at a time, never in the way of playback or scrolling.
-  private val worker = Executors.newSingleThreadExecutor { task ->
+  private val worker = oneThread("muse-waveform")
+
+  /** Songs measured ahead of a skip have a thread of their own: the song shown never waits behind them. */
+  private val aheadWorker = oneThread("muse-waveform-ahead")
+
+  private fun oneThread(name: String) = Executors.newSingleThreadExecutor { task ->
     Thread({
       Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
       task.run()
-    }, "muse-waveform").apply { isDaemon = true }
+    }, name).apply { isDaemon = true }
   }
 
   /** The other shares of the song the worker is measuring, at the same low priority. */
@@ -90,8 +95,8 @@ internal object Waveform {
   }
 
   /** Always resolves: `bars` values from 0 to 1, or null when the file cannot be read. */
-  fun request(context: Context, trackId: String, bars: Int, promise: Promise) {
-    val key = "$trackId|$bars"
+  fun request(context: Context, trackId: String, bars: Int, ahead: Boolean, promise: Promise) {
+    val key = "$trackId|$bars|$ahead"
     synchronized(waiting) {
       val joined = waiting[key]
       if (joined != null) {
@@ -100,14 +105,17 @@ internal object Waveform {
       }
       waiting[key] = mutableListOf(promise)
     }
-    worker.execute {
-      val values = runCatching { measure(context, trackId, bars) }.getOrNull()
+    (if (ahead) aheadWorker else worker).execute {
+      val values = runCatching { measure(context, trackId, bars, ahead) }.getOrNull()
       val promises = synchronized(waiting) { waiting.remove(key) }.orEmpty()
       for (each in promises) runCatching { each.resolve(values) }
     }
   }
 
-  private fun measure(context: Context, trackId: String, bars: Int): List<Double>? {
+  /** The song's saved bars, or null when it was not measured yet: a few ms, so quick skips can ask for each song. */
+  fun saved(context: Context, trackId: String, bars: Int): List<Double>? = measure(context, trackId, bars, ahead = false, onlySaved = true)
+
+  private fun measure(context: Context, trackId: String, bars: Int, ahead: Boolean, onlySaved: Boolean = false): List<Double>? {
     if (bars !in 1..MAX_BARS) return null
     val uri = TrackFiles.uriOf(context, trackId) ?: return null
     context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
@@ -115,8 +123,9 @@ internal object Waveform {
       val stat = Os.fstat(fd)
       val file = File(File(context.cacheDir, "waveforms"), "${hash("$trackId|${stat.st_size}|${stat.st_mtime}|$bars")}.bin")
       readSaved(file, bars)?.let { return barsOf(it) }
+      if (onlySaved) return null
       // Not closed itself: `use` closes the descriptor under it.
-      val levels = levelsOf(FileInputStream(fd).channel, fd, bars) { context.contentResolver.openFileDescriptor(uri, "r") } ?: return null
+      val levels = levelsOf(FileInputStream(fd).channel, fd, bars, ahead) { context.contentResolver.openFileDescriptor(uri, "r") } ?: return null
       val saved = shape(levels) ?: return null
       save(file, saved)
       return barsOf(saved)
@@ -125,7 +134,7 @@ internal object Waveform {
   }
 
   /** Each bar's RMS, by the reader that suits the file. */
-  private fun levelsOf(channel: FileChannel, fd: FileDescriptor, bars: Int, reopen: () -> ParcelFileDescriptor?): DoubleArray? {
+  private fun levelsOf(channel: FileChannel, fd: FileDescriptor, bars: Int, ahead: Boolean, reopen: () -> ParcelFileDescriptor?): DoubleArray? {
     val head = readAt(channel, 0, 16) ?: return null
     val magic = String(head, 0, 4, Charsets.ISO_8859_1)
     return when {
@@ -134,12 +143,12 @@ internal object Waveform {
       magic == "wvpk" -> wavPackLevels(channel, bars)
       // APE frames hold 2 to 27 seconds and only decode whole, so even sampling costs about a full decode.
       magic == "MAC " || magic == "MACF" -> null
-      else -> extractorLevels(fd, bars, reopen)
+      else -> extractorLevels(fd, bars, ahead, reopen)
     }
   }
 
   /** What Android reads (MP3, AAC, FLAC, WAV, Ogg, Opus) through its decoders; ALAC through Muse's. */
-  private fun extractorLevels(fd: FileDescriptor, bars: Int, reopen: () -> ParcelFileDescriptor?): DoubleArray? {
+  private fun extractorLevels(fd: FileDescriptor, bars: Int, ahead: Boolean, reopen: () -> ParcelFileDescriptor?): DoubleArray? {
     val extractor = MediaExtractor()
     try {
       extractor.setDataSource(fd)
@@ -149,13 +158,17 @@ internal object Waveform {
       extractor.selectTrack(track)
       val format = extractor.getTrackFormat(track)
       val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
-      val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
+      val stated = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
+      val durationUs = if (stated in 1..MAX_DURATION_US) stated else countedDurationUs(extractor)
       if (durationUs <= 0) return null
       val cookie = format.getByteBuffer("csd-0")
       if (mime == ALAC_MIME && cookie != null) {
         return alacLevels(extractor, format, cookie, durationUs, bars)
       }
       val levels = DoubleArray(bars)
+      if (ahead) {
+        return if (codecLevels(extractor, format, mime, durationUs, bars, 0 until bars, levels)) levels else null
+      }
       val shareOf = { share: Int -> (bars * share / SHARES) until (bars * (share + 1) / SHARES) }
       // Each helper opens the file again: extractors on one descriptor would share its read position.
       val others = (1 until SHARES).map { share ->
@@ -172,73 +185,118 @@ internal object Waveform {
           } ?: false
         })
       }
-      val first = runCatching { codecLevels(extractor, format, mime, durationUs, bars, shareOf(0), levels) }.getOrDefault(false)
+      val measureHere = { share: Int -> runCatching { codecLevels(extractor, format, mime, durationUs, bars, shareOf(share), levels) }.getOrDefault(false) }
+      val first = measureHere(0)
       // Every share is waited for, even after one fails, so none is still writing when the next song starts.
       val rest = others.map { runCatching { it.get() }.getOrDefault(false) }
-      return if (first && rest.all { it }) levels else null
+      // A share that failed (a phone short of decoders) is measured again here, on its own.
+      val isWhole = first && rest.withIndex().all { (index, done) -> done || measureHere(index + 1) }
+      return if (isWhole) levels else null
     } finally {
       extractor.release()
     }
   }
 
-  /** Measures the bars in [range] into [levels] with a decoder of its own; false when the file will not decode. */
+  /**
+   * Measures the bars in [range] into [levels] with a decoder of its own; false when the file will not decode.
+   * The windows go through the decoder as one unbroken stream: stopping it at each bar (flush, wait for what it
+   * holds) cost 20 ms a bar, 200 ms in some files. Each packet's time says its bar, and comes back on its sound.
+   */
   private fun codecLevels(extractor: MediaExtractor, format: MediaFormat, mime: String, durationUs: Long, bars: Int, range: IntRange, levels: DoubleArray): Boolean {
     val codec = MediaCodec.createDecoderByType(mime)
     try {
       codec.configure(format, null, null, 0)
       codec.start()
       val info = MediaCodec.BufferInfo()
+      val heard = Array(range.count()) { Level() }
+      // The bar each packet fed is for, or -1 for the lead before a window. Packets get even times, one step
+      // apart, so a sound's time gives its packet back (Android's MP3 decoder counts its own time from the first).
+      val barOf = ArrayList<Int>()
+      val stepUs = packetUs(extractor)
+      // Opus sounds come one a packet, in order, on a clock of the decoder's own.
+      var sounds = 0
       var output = format
-      for (bar in range) {
-        val startUs = windowStart(durationUs, bar, bars, WINDOW_US)
-        extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-        // Not before its first bar: a flush before any output loses the decoder's setup data.
-        if (bar > range.first) codec.flush()
-        val level = Level()
-        var inputDone = false
-        var idle = 0
-        var turns = 0
-        while (level.count < samplesIn(output)) {
-          if (++turns > MAX_TURNS) return false
-          var fed = false
-          if (!inputDone) {
-            val slot = codec.dequeueInputBuffer(0)
-            if (slot >= 0) {
-              val buffer = codec.getInputBuffer(slot) ?: return false
-              val time = extractor.sampleTime
-              // Past the window (or the song's end): end the input, so the decoder hands over what it holds.
-              val size = if (time < 0 || time > startUs + WINDOW_US + LEAD_US) -1 else extractor.readSampleData(buffer, 0)
-              if (size < 0) {
-                codec.queueInputBuffer(slot, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                inputDone = true
-              } else {
-                codec.queueInputBuffer(slot, 0, size, time, 0)
-                extractor.advance()
-              }
-              fed = true
+      var bar = range.first
+      var startUs = 0L
+      var isSought = false
+      var isHeard = false
+      var inputDone = false
+      var movedAt = System.nanoTime()
+      while (true) {
+        var fed = false
+        val slot = if (inputDone) -1 else codec.dequeueInputBuffer(0)
+        if (slot >= 0) {
+          val buffer = codec.getInputBuffer(slot) ?: return false
+          var size = -1
+          var time = 0L
+          while (bar <= range.last) {
+            if (!isSought) {
+              startUs = windowStart(durationUs, bar, bars, WINDOW_US)
+              extractor.seekTo(maxOf(0L, startUs - LEAD_US), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+              // A fragmented .m4a (YouTube Music) lands up to 10 s early, an Ogg 2 s: passed over, not decoded.
+              while (extractor.sampleTime in 0 until startUs - LEAD_US && extractor.advance()) Unit
+              isSought = true
             }
+            time = extractor.sampleTime
+            // At least one packet a bar: a voice note's (120 ms) outlasts the window.
+            size = if (time < 0 || (time >= startUs + WINDOW_US && isHeard)) -1 else extractor.readSampleData(buffer, 0)
+            if (size >= 0) break
+            bar += 1
+            isSought = false
+            isHeard = false
           }
-          // Waits only when nothing could be fed, so the loop never spins.
-          val index = codec.dequeueOutputBuffer(info, if (fed) 0 else TIMEOUT_US)
-          if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) output = codec.outputFormat
-          if (index == MediaCodec.INFO_TRY_AGAIN_LATER && !fed && ++idle > MAX_IDLE) return false
-          if (index < 0) continue
+          if (size < 0) {
+            codec.queueInputBuffer(slot, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            inputDone = true
+          } else {
+            codec.queueInputBuffer(slot, 0, size, barOf.size * stepUs, 0)
+            if (time >= startUs) isHeard = true
+            barOf += if (time >= startUs) bar - range.first else -1
+            extractor.advance()
+          }
+          fed = true
+        }
+        // Waits only when nothing could be fed, so the loop never spins.
+        val index = codec.dequeueOutputBuffer(info, if (fed) 0 else TIMEOUT_US)
+        if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) output = codec.outputFormat
+        if (index >= 0) {
           val data = codec.getOutputBuffer(index)
-          // A seek lands a little early, and a decoder's first frame after it can be half silent: only the window counts.
-          if (data != null && info.size > 0 && info.presentationTimeUs >= startUs) {
+          val packet = if (mime == MediaFormat.MIMETYPE_AUDIO_OPUS) sounds++ else ((info.presentationTimeUs + stepUs / 2) / stepUs).toInt()
+          val at = barOf.getOrElse(packet) { -1 }
+          // The sound before a window only settles the decoder after the jump.
+          if (data != null && info.size > 0 && at >= 0) {
             data.position(info.offset)
             data.limit(info.offset + info.size)
-            level.addPcm(data, output.intOr(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT))
+            heard[at].addPcm(data, output.intOr(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT))
           }
           codec.releaseOutputBuffer(index, false)
           if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
-        levels[bar] = level.rms()
+        if (fed || index >= 0) movedAt = System.nanoTime() else if (System.nanoTime() - movedAt > STUCK_NS) break
       }
-      return true
+      heard.forEachIndexed { i, level -> levels[range.first + i] = if (level.count > 0) level.rms() else Double.NaN }
+      return heard.any { it.count > 0 }
     } finally {
       codec.release()
     }
+  }
+
+  /** How long one packet of the song sounds. Not from the first packet: an Opus song's is cut short. */
+  private fun packetUs(extractor: MediaExtractor): Long {
+    extractor.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+    extractor.advance()
+    val second = extractor.sampleTime
+    return (if (extractor.advance()) extractor.sampleTime - second else 0L).takeIf { it > 0 } ?: 20_000L
+  }
+
+  /** The song's length by its last packet, for a file that states none (or a broken one: some voice notes). */
+  private fun countedDurationUs(extractor: MediaExtractor): Long {
+    var last = 0L
+    while (extractor.sampleTime >= 0) {
+      last = extractor.sampleTime
+      if (!extractor.advance()) break
+    }
+    return last
   }
 
   /** ALAC (.m4a): Android finds the packets, Muse's decoder (formats/AlacDecoder.kt) decodes them, as in playback. */

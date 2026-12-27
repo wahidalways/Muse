@@ -317,10 +317,17 @@ class MuseAudioMetadataModule : Module() {
     // The song's loudness over time (Waveform.kt): `bars` values from 0 to 1,
     // measured once on Muse's own background thread and saved. Null when the
     // file cannot be read. Resolves later, so other native calls never wait on it.
-    AsyncFunction("getWaveform") { trackId: String, bars: Int, promise: Promise ->
+    // `ahead`: a song near the one shown, measured on a thread of its own.
+    AsyncFunction("getWaveform") { trackId: String, bars: Int, ahead: Boolean, promise: Promise ->
       val context = appContext.reactContext ?: return@AsyncFunction promise.resolve(null)
-      Waveform.request(context, trackId, bars, promise)
+      Waveform.request(context, trackId, bars, ahead, promise)
     }
+
+    // The same, only when it was measured before: null at once otherwise.
+    AsyncFunction("getSavedWaveform") { trackId: String, bars: Int ->
+      val context = appContext.reactContext ?: return@AsyncFunction null
+      runCatching { Waveform.saved(context, trackId, bars) }.getOrNull()
+    }.runOnQueue(playerReads)
 
     OnStartObserving("onAudioBecomingNoisy") {
       val context = appContext.reactContext ?: return@OnStartObserving

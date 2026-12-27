@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { getWaveform } from '../../modules/muse-audio-metadata';
+import { getSavedWaveform, getWaveform } from '../../modules/muse-audio-metadata';
 import type { MusicTrack } from '../types';
 
 // Expo Go only (see demoTracks): the demo songs' measured waveforms. A release build folds `__DEV__` to false
@@ -12,11 +12,11 @@ const demo: typeof import('../library/demoTracks') | null = __DEV__ ? require('.
 /** How many bars a waveform has, whatever the song's length: hairlines, about 3 dp apart on a phone. */
 export const WAVEFORM_BARS = 120;
 
-/** Songs whose waveform (or "none") stays in memory; the oldest goes first. */
+/** Songs whose waveform stays in memory; the oldest goes first. A failed read is not kept: the next look tries again. */
 const MEMORY_SIZE = 50;
-const remembered = new Map<string, number[] | null>();
+const remembered = new Map<string, number[]>();
 
-function remember(trackId: string, bars: number[] | null) {
+function remember(trackId: string, bars: number[]) {
   remembered.delete(trackId);
   remembered.set(trackId, bars);
   if (remembered.size > MEMORY_SIZE) {
@@ -27,17 +27,22 @@ function remember(trackId: string, bars: number[] | null) {
   }
 }
 
-function measure(trackId: string): Promise<number[] | null> {
-  return getWaveform(trackId, WAVEFORM_BARS).then((measured) => {
+function measure(trackId: string, ahead = false): Promise<number[] | null> {
+  return getWaveform(trackId, WAVEFORM_BARS, ahead).then((measured) => {
     const bars = measured ?? demo?.demoWaveform(trackId, WAVEFORM_BARS) ?? null;
-    remember(trackId, bars);
+    if (bars) {
+      remember(trackId, bars);
+    }
     return bars;
   });
 }
 
-/** A song asked for this soon after another is part of a run of quick skips: it waits SETTLE_MS, so only the one the run stops on is measured. */
+/**
+ * A song asked for this soon after another is part of a run of quick skips: unless its waveform is saved, it waits
+ * SETTLE_MS, so only the one the run stops on is measured.
+ */
 const BURST_MS = 600;
-const SETTLE_MS = 400;
+const SETTLE_MS = 250;
 let asked = { trackId: '', at: 0, waits: false };
 
 /** Whether to wait before measuring this song; every caller showing the same song gets the same answer. */
@@ -51,11 +56,11 @@ function waitsBeforeMeasuring(trackId: string) {
 
 /**
  * Measures a song ahead of a skip (the songs either side), so its waveform is ready on the skip's first frame.
- * Muse's one waveform thread takes them after the song playing, which was asked first.
+ * They have a native thread of their own, so the song playing never waits for them.
  */
 export function measureWaveform(trackId: string) {
   if (!remembered.has(trackId) && AppState.currentState === 'active') {
-    void measure(trackId);
+    void measure(trackId, true);
   }
 }
 
@@ -75,18 +80,27 @@ export function useWaveform(track: MusicTrack, enabled: boolean): number[] | nul
       return;
     }
     let isActive = true;
-    const measureNow = () =>
-      void measure(trackId).then((bars) => {
-        if (isActive) {
-          setLoaded({ trackId, bars });
-        }
-      });
+    const show = (bars: number[] | null) => {
+      if (isActive) {
+        setLoaded({ trackId, bars });
+      }
+    };
+    const measureNow = () => void measure(trackId).then(show);
     // Not with the screen off (the open player stays "open" there): songs that change unseen are measured on return.
     if (AppState.currentState === 'active') {
-      const waiting = waitsBeforeMeasuring(trackId) ? setTimeout(measureNow, SETTLE_MS) : undefined;
-      if (!waiting) {
-        measureNow();
-      }
+      const waits = waitsBeforeMeasuring(trackId);
+      let waiting: ReturnType<typeof setTimeout> | undefined;
+      // Measured before: shown at once, in a run of skips too.
+      void getSavedWaveform(trackId, WAVEFORM_BARS).then((saved) => {
+        if (saved) {
+          remember(trackId, saved);
+          show(saved);
+        } else if (isActive && waits) {
+          waiting = setTimeout(measureNow, SETTLE_MS);
+        } else if (isActive) {
+          measureNow();
+        }
+      });
       return () => {
         isActive = false;
         clearTimeout(waiting);
