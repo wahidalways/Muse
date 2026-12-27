@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, PixelRatio, StyleSheet, View } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 
 import { getArtworkFile, getCoverThumb, getFullCover } from '../../modules/muse-audio-metadata';
@@ -34,6 +34,14 @@ export function clearArtworkMemory() {
   resolvedArtwork.clear();
   pendingArtwork.clear();
   coverRecords.clear();
+}
+
+/** Forgets one song's covers, after its file changed: they are read from it again. */
+export function forgetArtwork(trackId: string) {
+  for (const best of [true, false]) {
+    resolvedArtwork.delete(artworkKey(trackId, 'thumb', best));
+    resolvedArtwork.delete(artworkKey(trackId, 'full', best));
+  }
 }
 
 function needsNativeArtwork(uri: string): boolean {
@@ -122,17 +130,26 @@ let savedFolder: string | undefined;
  * with plain tiles, also in a fast scroll. A cover saved earlier now shows at once, while the phone is still asked:
  * it makes the file when it is not there.
  */
-function savedThumb(trackId: string, best: boolean): string | null {
-  return /^\d+$/.test(trackId) ? `${coverFolder()}/${best ? 'best' : 'track'}-${trackId}.jpg` : null;
+function savedThumb(track: MusicTrack, best: boolean): string | null {
+  const isBest = best && coverRecord(best)[recordKey(track)] !== 2;
+  return /^\d+$/.test(track.id) ? `${coverFolder()}/${isBest ? 'best' : 'track'}-${track.id}.jpg` : null;
+}
+
+/** The longest side of the rows' copy (ROW_ARTWORK_SIZE in MuseAudioMetadataModule.kt), in pixels. */
+const ROW_COVER_SIZE = 192;
+/** A list cover's small copy, for rows: read and decoded several times faster, so a fast scroll shows no plain tiles. */
+function rowCopy(thumb: string): string {
+  return thumb.startsWith(coverFolder()) ? thumb.replace(/\.jpg$/, '-s.jpg') : thumb;
 }
 
 /**
- * The songs whose list cover was made ahead: 1, or 0 for a song without one, whose Muse art then shows at once.
+ * The songs whose list cover was made ahead: 1 from the file's best picture, 2 from Android's own (another file
+ * name), or 0 for a song without one, whose Muse art then shows at once.
  * Kept beside the covers, so when the phone's cache is cleared both are gone and all are made again.
  */
-type CoverRecord = Record<string, 0 | 1>;
+type CoverRecord = Record<string, 0 | 1 | 2>;
 const coverRecords = new Map<boolean, CoverRecord>();
-const recordFile = (best: boolean) => new File(`${coverFolder()}/ahead-${best ? 'best' : 'track'}.json`);
+const recordFile = (best: boolean) => new File(`${coverFolder()}/made-${best ? 'best' : 'track'}.json`);
 /** With the file's date: a changed song is asked for again. */
 const recordKey = (track: MusicTrack) => `${track.id}:${track.dateModified ?? 0}`;
 
@@ -153,7 +170,11 @@ function coverRecord(best: boolean): CoverRecord {
 const AHEAD_LIMIT = 2000;
 
 /** Makes the list covers no row has asked for yet, one at a time while the screen is left alone. Returns the stop. */
-export function makeCoversAhead(tracks: MusicTrack[]): () => void {
+export function makeCoversAhead(
+  tracks: MusicTrack[],
+  onStep: (done: number, total: number) => void,
+  onDone: () => void,
+): () => void {
   const { artworkStyle, bestFileCover: best } = getPreferences();
   const record = coverRecord(best);
   const todo =
@@ -162,11 +183,13 @@ export function makeCoversAhead(tracks: MusicTrack[]): () => void {
           .slice(0, AHEAD_LIMIT)
           .filter((track) => track.albumArtUri && needsNativeArtwork(track.albumArtUri) && !(recordKey(track) in record))
       : [];
+  const total = todo.length;
   let isStopped = false;
   let cancel = () => {};
   const next = async () => {
     const track = todo.shift();
     if (!track) {
+      onDone();
       return;
     }
     const uri = await requestArtwork(track.id, 'thumb', best);
@@ -175,15 +198,14 @@ export function makeCoversAhead(tracks: MusicTrack[]): () => void {
     }
     // Read again: Settings › Storage can have cleared it, covers and all.
     const made = coverRecord(best);
-    made[recordKey(track)] = uri ? 1 : 0;
+    made[recordKey(track)] = uri ? (uri.includes('/track-') ? 2 : 1) : 0;
+    onStep(total - todo.length, total);
     if (todo.length % 50 === 0) {
       void recordFile(best).write(JSON.stringify(made)).catch(() => undefined);
     }
     cancel = whenLeftAlone(() => void next().catch(() => undefined), STEP_MS);
   };
-  if (todo.length > 0) {
-    cancel = whenLeftAlone(() => void next().catch(() => undefined), STEP_MS);
-  }
+  cancel = whenLeftAlone(() => void next().catch(() => undefined), STEP_MS);
   return () => {
     isStopped = true;
     cancel();
@@ -241,7 +263,7 @@ function useArtworkUri(track: MusicTrack, variant: Variant, best: boolean, enabl
   if (variant === 'full') {
     return { uri: null, pending: true };
   }
-  return coverRecord(best)[recordKey(track)] === 0 ? NO_COVER : { uri: savedThumb(track.id, best), pending: true };
+  return coverRecord(best)[recordKey(track)] === 0 ? NO_COVER : { uri: savedThumb(track, best), pending: true };
 }
 
 /** What a song's Muse art is drawn from: its album (or folder, or title when untagged). */
@@ -287,7 +309,8 @@ export function AlbumArtwork({
   const thumb = useArtworkUri(track, 'thumb', bestFileCover, realCovers && chosenImage === null);
   const big = useArtworkUri(track, 'full', bestFileCover, full && realCovers && chosenImage === null);
   // The full copy draws over the small one, so the cover never goes blank while it loads.
-  const below = chosenImage ?? thumb.uri;
+  const isRow = !full && PixelRatio.getPixelSizeForLayoutSize(size) <= ROW_COVER_SIZE;
+  const below = chosenImage ?? (isRow && thumb.uri ? rowCopy(thumb.uri) : thumb.uri);
   const above = full && chosenImage === null && big.uri !== thumb.uri ? big.uri : null;
   // Remember which image failed rather than "failed" for this component.
   // Recycled list rows reuse the component for a different song, and that

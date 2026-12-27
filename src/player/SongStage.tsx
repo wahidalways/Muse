@@ -118,6 +118,9 @@ export function useSongChange({
   const skipping = useSharedValue(false);
   /** The song on screen, which trails `track` while the next one gets ready. */
   const [shown, setShown] = useState<{ track: MusicTrack; direction: 1 | -1; swiped: boolean }>({ track, direction: 1, swiped: false });
+  const shownId = shown.track.id;
+  /** The song on screen, as the last commit showed it. */
+  const handedOff = useRef(shownId);
   /** A change on its way: its song, the side that song comes from, and for a skip the song the player was on. */
   const pending = useRef<{ id: string; direction: 1 | -1; swiped: boolean; from?: string } | null>(null);
   const token = useRef(0);
@@ -134,10 +137,21 @@ export function useSongChange({
    * makes one more change, straight to where it leads, instead of a render and a change for every song between.
    */
   const busy = useRef(false);
-  const queued = useRef(0);
+  /** Counts those waits, so a landing never ends the one that started after it. */
+  const waits = useRef(0);
+  /** Null: none came. */
+  const queued = useRef<number | null>(null);
   /** The way the last burst went, for the change it makes. */
   const burst = useRef<1 | -1 | null>(null);
   const busyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** The song on screen settles back where it was. */
+  const restore = useCallback(() => {
+    pending.current = null;
+    clearTimeout(restoreTimer.current);
+    isChanging.set(false);
+    drag.set(withSpring(0, SNAP_BACK_SPRING));
+  }, [drag, isChanging]);
+
   /**
    * A change has landed: the taps that came meanwhile move the player in one go (which renders once), and that
    * change in turn collects the taps that come during it.
@@ -146,11 +160,17 @@ export function useSongChange({
     clearTimeout(busyTimer.current);
     busy.current = false;
     const steps = queued.current;
-    queued.current = 0;
+    queued.current = null;
+    if (steps === null) {
+      return;
+    }
     if (steps === 0) {
+      // As many back as on: the song stays, and a swipe among them had pushed it aside.
+      restore();
       return;
     }
     busy.current = true;
+    waits.current += 1;
     // The player moves on past the skip's song (or back to the one it left): that wait is over, and this is a
     // change like any other. Kept, a burst that nets back would hold the wrong song on screen until the timer.
     pending.current = null;
@@ -158,6 +178,7 @@ export function useSongChange({
     // Safety net: a change that never shows (the player did not move) must not hold the next taps for good.
     busyTimer.current = setTimeout(() => {
       busy.current = false;
+      restore();
     }, SONG_WAIT_MS);
     const direction = steps > 0 ? 1 : -1;
     burst.current = direction;
@@ -167,22 +188,20 @@ export function useSongChange({
       landing = trackAfterSkip(direction) ?? landing;
       step();
     }
-    const back = landing;
-    if (back && back.id === live.current.id) {
-      // Back to the song the player had before the skip (Next then Previous): its moves all came in one go, so
-      // the player's song never changed and no change will come to show it. It shows now.
+    if (landing === null || landing.id === live.current.id) {
+      // Previous only restarted the song, or the moves led back to the one the player had before the skip (Next
+      // then Previous): the player's song never changed, so no change will come to end this one.
       burst.current = null;
-      setShown((now) => (now.track.id === back.id ? now : { track: back, direction, swiped: false }));
+      if (landing === null || landing.id === handedOff.current) {
+        // It is on screen already, pushed aside by the swipe that asked: left there, it took no swipe any more.
+        clearTimeout(busyTimer.current);
+        busy.current = false;
+        restore();
+      } else {
+        setShown({ track: landing, direction, swiped: false });
+      }
     }
-  }, [onNext, onPrevious, trackAfterSkip]);
-
-  /** The song on screen settles back where it was. */
-  const restore = useCallback(() => {
-    pending.current = null;
-    clearTimeout(restoreTimer.current);
-    isChanging.set(false);
-    drag.set(withSpring(0, SNAP_BACK_SPRING));
-  }, [drag, isChanging]);
+  }, [onNext, onPrevious, restore, trackAfterSkip]);
 
   useEffect(() => {
     if (pending.current?.from === track.id) {
@@ -224,8 +243,6 @@ export function useSongChange({
   }, [drag, isChanging, restore, settle, shown.track.id, skipping, still, track]);
 
   // The hand-off has started: the stages took over the old song's pull (their layout effects run first), so the new one starts clean.
-  const shownId = shown.track.id;
-  const handedOff = useRef(shownId);
   useLayoutEffect(() => {
     if (shownId === handedOff.current) {
       return;
@@ -239,9 +256,12 @@ export function useSongChange({
     // A skip's song is on screen and moving: now the player goes there, then on through any taps since.
     const skipNow = deferredSkip.current;
     deferredSkip.current = null;
+    const landed = waits.current;
     setTimeout(() => {
       skipNow?.();
-      settle();
+      if (landed === waits.current) {
+        settle();
+      }
     }, 0);
   }, [drag, isChanging, settle, shownId]);
 
@@ -266,7 +286,7 @@ export function useSongChange({
   /** A skip whose lean (or throw) has already started on the UI thread. */
   const commitSkip = (direction: 1 | -1, swiped: boolean) => {
     if (busy.current) {
-      queued.current += direction;
+      queued.current = (queued.current ?? 0) + direction;
       return;
     }
     const move = () => (direction === 1 ? onNext : onPrevious)();
@@ -278,23 +298,43 @@ export function useSongChange({
       return;
     }
     busy.current = true;
+    waits.current += 1;
     pending.current = { id: next.id, direction, swiped, from: live.current.id };
     clearTimeout(restoreTimer.current);
+    /** The player did not get there: back to the song it is on. */
+    const goBack = () => {
+      token.current += 1;
+      busy.current = false;
+      restore();
+      setShown({ track: live.current, direction: direction === 1 ? -1 : 1, swiped });
+    };
     restoreTimer.current = setTimeout(() => {
       if (pending.current?.id === next.id) {
-        // The player never got there: back to the song it is on, and the taps since are dropped.
-        token.current += 1;
-        busy.current = false;
-        queued.current = 0;
-        restore();
-        setShown({ track: live.current, direction: direction === 1 ? -1 : 1, swiped });
+        // The taps since are dropped.
+        queued.current = null;
+        goBack();
       }
     }, SONG_WAIT_MS);
     const mine = ++token.current;
-    if (artworkReady(next) && handedOff.current !== next.id) {
+    if (handedOff.current === next.id) {
+      // On screen already (the skip before it only restarted the player's song): the player follows, and what the
+      // swipe pushed aside comes back, as no change will come to end it.
+      move();
+      restore();
+      return;
+    }
+    if (artworkReady(next)) {
       // The skip's song takes over first and the player follows: the player's own work (every screen it updates)
       // would hold up the hand-off, and the leaning song would stop, wait, then go.
-      deferredSkip.current = move;
+      deferredSkip.current = () => {
+        // Asked again: a long song opens at its start and jumps to where it was left, and Previous then restarts it.
+        // The song shown would stand there until the timer, taking no taps.
+        const moves = trackAfterSkip(direction) !== null;
+        move();
+        if (!moves) {
+          goBack();
+        }
+      };
       setShown({ track: next, direction, swiped });
       return;
     }
@@ -310,7 +350,7 @@ export function useSongChange({
   const skip = (direction: 1 | -1) => {
     if (busy.current) {
       // The song on screen is already on its way out: this tap counts toward the next change.
-      queued.current += direction;
+      queued.current = (queued.current ?? 0) + direction;
       return;
     }
     if (!trackAfterSkip(direction)) {

@@ -192,7 +192,8 @@ const BoardRow = memo(function BoardRow({ entry, half, props }: { entry: Entry; 
         <RevealView order={entry.order} style={styles.lnSection}>
           <View style={styles.lnSectionRule} />
           <View style={styles.lnSectionHead}>
-            <Text accessibilityRole="header" style={styles.lnHead}>
+            {/* The row's width, not its own: sized to itself, 720p phones drew "Today & this" and hid "week". */}
+            <Text accessibilityRole="header" style={[styles.lnHead, { flex: 1 }]}>
               {entry.title}
             </Text>
             {entry.right ? <Text style={styles.lnMeta}>{entry.right}</Text> : null}

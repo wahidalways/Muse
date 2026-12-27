@@ -4,6 +4,7 @@
  * Nothing about the listener is sent.
  */
 const LATEST_RELEASE = 'https://api.github.com/repos/wahidalways/Muse/releases/latest';
+const LATEST_PAGE = 'https://github.com/wahidalways/Muse/releases/latest';
 const RELEASE_BY_TAG = 'https://api.github.com/repos/wahidalways/Muse/releases/tags/';
 
 type Release = {
@@ -79,6 +80,9 @@ export async function checkForUpdate(currentVersion: string): Promise<UpdateChec
       // No release published yet.
       return { status: 'none' };
     }
+    if (response.status === 403 || response.status === 429) {
+      return await checkByPage(currentVersion, controller.signal);
+    }
     if (!response.ok) {
       return { status: 'error' };
     }
@@ -102,6 +106,21 @@ export async function checkForUpdate(currentVersion: string): Promise<UpdateChec
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * GitHub's API answers 60 times an hour per address, and a mobile network puts many people behind one: when it
+ * says no, the release page's own address still names the newest version (without notes or the APK).
+ */
+async function checkByPage(currentVersion: string, signal: AbortSignal): Promise<UpdateCheck> {
+  const { ok, url } = await fetch(LATEST_PAGE, { signal });
+  const version = /\/releases\/tag\/v?([\d.]+)$/i.exec(url)?.[1];
+  if (!ok || !version) {
+    return { status: 'error' };
+  }
+  return isNewer(version, currentVersion)
+    ? { status: 'available', version, url, apkUrl: null, apkName: null, apkSize: null, apkSha256: null, notes: '', publishedAt: null, cards: null }
+    : { status: 'latest' };
 }
 
 function apkOf(release: Release) {

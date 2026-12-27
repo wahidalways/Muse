@@ -80,15 +80,24 @@ class FakePlayer {
   send(name, event) {
     setTimeout(() => this.listeners[name].forEach((listener) => listener(event)), 6);
   }
-  report() {
-    this.send('playlistStatusUpdate', {
+  /** How often Muse asked for the state itself: a blocking call, so not on a path that must be quick. */
+  asked = 0;
+  get currentStatus() {
+    this.asked += 1;
+    return this.status;
+  }
+  get status() {
+    return {
       currentIndex: this.currentIndex,
       currentTime: this.time,
       duration: this.items.length ? LENGTH : 0,
       playing: this.isBuffering ? this.intended : this.playWhenReady,
       isBuffering: this.isBuffering,
       isLoaded: !this.isBuffering,
-    });
+    };
+  }
+  report() {
+    this.send('playlistStatusUpdate', this.status);
   }
   addListener(name, listener) {
     this.listeners[name].add(listener);
@@ -138,7 +147,8 @@ class FakePlayer {
     this.time = 0;
     if (this.loads) {
       this.readyAt = now + this.loads;
-      setTimeout(() => this.tell(), this.loads);
+      // Loaded into a pause, nothing started or stopped: what it says while the next songs load stays as it was.
+      setTimeout(() => (this.playWhenReady ? this.tell() : this.report()), this.loads);
     }
     if (index !== this.shownIndex) {
       this.shownIndex = index;
@@ -270,6 +280,11 @@ const cases = [
   ['Next, headphones out, set to play on', 's1', true, async ({ controller, player }) => { controller.skipNext(); await wait(300); player.pause(); controller.handleDisconnect(true); }],
   ['paused, Next', 's1', false, async ({ controller }) => { controller.togglePlayback(); await wait(300); controller.skipNext(); }],
   ['paused, a song tapped in Up Next', 's4', true, async ({ controller }) => { controller.togglePlayback(); await wait(200); controller.skipToQueueIndex(4); }],
+  // A headset's or the lock screen's Next moves the player itself. Its reports can come within the second after Muse
+  // edited the queue, when they are dropped as old, and a paused player sends no more.
+  ['Next twice and Pause from a headset within a moment', 's2', false, async ({ player }) => { player.skipTo(player.currentIndex + 1); await wait(40); player.skipTo(player.currentIndex + 1); await wait(40); player.pause(); }],
+  ['Next twice and Pause from a headset at once', 's2', false, async ({ player }) => { player.skipTo(player.currentIndex + 1); player.skipTo(player.currentIndex + 1); player.pause(); }],
+  ['paused, Next twice from a headset within a moment', 's2', false, async ({ controller, player }) => { controller.togglePlayback(); await wait(3000); player.skipTo(player.currentIndex + 1); await wait(200); player.skipTo(player.currentIndex + 1); }],
   ['Next, Home key', 's1', true, async ({ controller }) => { controller.skipNext(); await wait(100); setAppState('background'); }],
 ];
 for (const [name, song, isPlaying, taps] of cases) {
@@ -284,6 +299,7 @@ const starts = [
   ["just opened, Muse's own Play", justOpened, 's3', ({ controller }) => controller.togglePlayback()],
   ['just opened, Play from a headset', justOpened, 's3', ({ player }) => player.play()],
   ['paused, Next, Play from the lock screen', playing, 's1', async ({ controller, player }) => { controller.togglePlayback(); await wait(2000); controller.skipNext(); await wait(2000); player.play(); }],
+  ['paused, Next, then Next twice and Play from a headset before that song loads', playing, 's3', async ({ controller, player }) => { controller.togglePlayback(); await wait(2000); controller.skipNext(); await wait(2000); controller.skipNext(); await wait(120); controller.skipNext(); await wait(100); player.play(); }],
   ['Next twice, headphones out, set to play on', playing, 's2', async ({ controller, player }) => { controller.skipNext(); await wait(120); controller.skipNext(); await wait(150); player.pause(); await wait(20); controller.handleDisconnect(true); }],
 ];
 for (const [name, open, song, taps] of starts) {
@@ -293,6 +309,72 @@ for (const [name, open, song, taps] of starts) {
   await wait(6000);
   check(name, session, song, true);
   assert.equal(session.controller.getSnapshot().playRequestId - before, 1, `${name}: listens counted`);
+}
+
+// ---- Paused while a song loads, the player goes on saying "playing" for every song that loads after it. Songs passed
+// while paused are not listens, and the button stays on Play.
+{
+  const session = await playing();
+  const { controller, player } = session;
+  player.loads = 60;
+  controller.skipNext();
+  await wait(120);
+  controller.skipNext();
+  await wait(150);
+  controller.togglePlayback();
+  await wait(3000);
+  const before = controller.getSnapshot().playRequestId;
+  let shownPlaying = false;
+  const stop = controller.subscribe(() => { shownPlaying ||= controller.getSnapshot().isPlaying; });
+  for (const skip of [controller.skipNext, controller.skipNext, controller.skipPrevious]) {
+    skip();
+    await wait(2500);
+  }
+  stop();
+  check('paused as a song loads, then three skips', session, 's3', false);
+  assert.equal(controller.getSnapshot().playRequestId - before, 0, 'a song passed while paused counted as a listen');
+  assert.equal(shownPlaying, false, 'the button showed Pause for a song loading while paused');
+}
+
+// ---- Next, Next and Pause from a headset before Muse hears of any of them: the song it stops on never sounded.
+{
+  const session = await playing();
+  const { controller, player } = session;
+  const before = controller.getSnapshot().playRequestId;
+  player.skipTo(player.currentIndex + 1);
+  player.skipTo(player.currentIndex + 1);
+  player.pause();
+  await wait(6000);
+  check('Next twice and Pause from a headset at once, its listens', session, 's2', false);
+  assert.equal(controller.getSnapshot().playRequestId - before, 0, 'a song that never sounded counted as a listen');
+}
+
+// A song that follows by itself, or by a headset's Next, is a listen: also while it still loads.
+for (const loads of [0, 900]) {
+  const session = await playing();
+  const { controller, player } = session;
+  const before = controller.getSnapshot().playRequestId;
+  player.loads = loads;
+  player.skipTo(player.currentIndex + 1);
+  await wait(6000);
+  check(`the next song by itself, loading ${loads} ms`, session, 's1', true);
+  assert.equal(controller.getSnapshot().playRequestId - before, 1, `the next song by itself, loading ${loads} ms: listens counted`);
+}
+
+// Muse's own queue edits end with a report that agrees with it, so it does not ask the player after them: not as
+// Muse opens, for a tapped song, for its own skips, nor for a song that follows by itself.
+for (const [name, open, taps] of [
+  ['Muse opens', justOpened, () => {}],
+  ['a song is tapped', playing, () => {}],
+  ['Next', playing, ({ controller }) => controller.skipNext()],
+  ['paused, Next', playing, async ({ controller }) => { controller.togglePlayback(); await wait(300); controller.skipNext(); }],
+  ['a song far off is tapped in Up Next', playing, ({ controller }) => controller.skipToQueueIndex(8)],
+  ['the next song by itself', playing, ({ player }) => player.skipTo(player.currentIndex + 1)],
+]) {
+  const session = await open();
+  await taps(session);
+  await wait(6000);
+  assert.equal(session.player.asked, 0, `${name}: Muse asked the player for its state`);
 }
 
 // The time moves again with the first report after a skip, a second later.

@@ -13,6 +13,8 @@ dependencies {
   compileOnly "androidx.media3:media3-exoplayer:1.9.1"
   // React Native's image loader, which the app already ships: keep in step with fresco in node_modules/react-native/gradle/libs.versions.toml.
   compileOnly "com.facebook.fresco:fresco:3.7.0"
+  // Writes a chosen cover into a song's tags (CoverWriter.kt): MP3, M4A, FLAC, Ogg, Opus, WAV, AIFF. About 0.5 MB.
+  implementation "io.github.kyant0:taglib:1.0.6"
   // Its version comes from React Native's Gradle plugin, as in expo-modules-core.
   compileOnly "com.facebook.react:react-android"
 }

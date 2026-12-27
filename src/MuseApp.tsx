@@ -76,6 +76,7 @@ import {
   resetPreferences,
   setPreference,
   usePreferences,
+  SKIN_SEEK_BAR,
 } from './settings/preferences';
 import { setWeekStart } from './settings/pulse';
 import { hapticImpact, hapticSelection } from './utils/haptics';
@@ -85,7 +86,8 @@ import { ConfirmSheet, type ConfirmRequest } from './components/ConfirmSheet';
 import { PageVisible, TabLayer } from './components/TabLayer';
 import { setGlassChoice, useGlassStyle } from './theme/glassStyle';
 import { SearchScreen } from './screens/SearchScreen';
-import { makeCoversAhead } from './components/AlbumArtwork';
+import { useCoversInSongs } from './library/coverFiles';
+import { getLibraryReady } from './library/getReady';
 import { LaunchScreen } from './components/LaunchScreen';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import type { WidgetSync as WidgetSyncType } from './widgets/WidgetSync';
@@ -388,7 +390,7 @@ export function MuseApp({
    * saved, so Cancel never restores an old snapshot.
    */
   const [formatsBeforeEdit, setFormatsBeforeEdit] = useState<Record<string, string[]> | null>(null);
-  /** Asking before deleting files that cannot go to the trash; Delete runs deleteSongs again, confirmed. */
+  /** Asking before deleting songs; Delete runs deleteSongs again, confirmed. */
   const [deleteConfirm, setDeleteConfirm] = useState<(ConfirmRequest & { picked: MusicTrack[] }) | null>(null);
   const [hasSavedFolderRules, setHasSavedFolderRules] = useState(expoDemo !== null);
   const [errorMessage, setErrorMessage] = useState('');
@@ -503,9 +505,15 @@ export function MuseApp({
       (track) => track.uri !== null && !blocked.has(track.folderId),
     );
   }, [blockedFolderIds, tracks]);
-  // Once the hidden pages are built: the covers no row has asked for yet, so none comes in as a plain tile.
-  const isWarm = screen === 'app' && warmTabs >= SWIPE_TABS.length;
-  useEffect(() => (isWarm ? makeCoversAhead(playableTracks) : undefined), [isWarm, playableTracks]);
+  // Every song's cover and seek bar, so none comes in late: from the first scan on (setup is still open), and at a
+  // later start once the hidden pages are built.
+  const mayGetReady = playableTracks.length > 0 && (screen !== 'app' || warmTabs >= SWIPE_TABS.length);
+  const showsWaveform = (preferences.seekBars[preferences.playerSkin] ?? SKIN_SEEK_BAR[preferences.playerSkin]) === 'waveform';
+  useEffect(
+    () => (mayGetReady ? getLibraryReady(playableTracks, showsWaveform) : undefined),
+    [mayGetReady, playableTracks, showsWaveform],
+  );
+  useCoversInSongs(playableTracks, currentTrack?.id, playbackController.isHeld);
   // The folders with songs to show: Search lists them, Home and Library count them.
   // Stable between keystrokes, so Search does not regroup the whole library.
   // Song counts from the songs shown (hidden file types and short clips left out); empty folders drop out.
@@ -884,25 +892,27 @@ export function MuseApp({
     setTrackMenu({ track, playlistId });
   }, []);
   /**
-   * Deletes a song's file after Android's own confirm dialog, then takes it
+   * Deletes a song's file once Muse has asked (Android's own prompt does not
+   * come up on every phone), then takes it
    * out of the library, its saved copy, the queue and every playlist. Plays
    * stay in history, so stats do not change.
    */
   const deleteSongs = useCallback(
     async (picked: MusicTrack[], confirmed = false) => {
       const list = picked.filter(canDeleteTrack);
-      // Files Android cannot trash (picked folders, All files access) get no
-      // Android prompt and are gone for good, so Muse asks first.
+      // Files Android cannot trash (picked folders, All files access) are gone for good.
       const permanent = list.filter((track) => track.id.startsWith('doc-')).length;
-      if (permanent > 0 && !confirmed) {
+      if (list.length > 0 && !confirmed) {
         setDeleteConfirm({
           picked,
           eyebrow: 'DELETE FROM PHONE',
           title: list.length === 1 ? `Delete "${list[0].title}"?` : `Delete ${formatSongCount(list.length)}?`,
           message:
-            permanent === list.length
-              ? 'These files cannot go to the trash, so they are deleted for good.'
-              : `${permanent} of them cannot go to the trash and are deleted for good. The rest go to the trash.`,
+            permanent === 0
+              ? `${list.length === 1 ? 'It goes' : 'They go'} to your phone's trash, which Android empties after 30 days.`
+              : permanent === list.length
+                ? 'These files cannot go to the trash, so they are deleted for good.'
+                : `${permanent} of them cannot go to the trash and are deleted for good. The rest go to the trash.`,
           confirmLabel: 'Delete',
           cancelLabel: 'Keep',
           destructive: true,
@@ -1739,7 +1749,9 @@ export function MuseApp({
       {Platform.OS === 'android' && (
         <NavigationBar
           hidden={false}
-          style={theme === 'light' ? 'light' : 'dark'}
+          // The style names the buttons, as the status bar's does. The other way round, phones with three buttons
+          // showed a white strip under dark Muse.
+          style={theme === 'light' ? 'dark' : 'light'}
         />
       )}
 

@@ -48,6 +48,8 @@ import kotlin.math.sin
 private const val BUCKET_ID = "bucket_id"
 private const val BUCKET_DISPLAY_NAME = "bucket_display_name"
 private const val ARTWORK_SIZE = 512
+/** The copy for list rows: about a sixth of the bytes to read and decode, so rows keep up with a fast scroll. */
+private const val ROW_ARTWORK_SIZE = 192
 /** Album art for songs without a picture of their own is asked for at up to this size. */
 private const val FULL_ARTWORK_SIZE = 4096
 /** Pictures with more pixels than this (4000 x 4000) are scaled down: Android cannot draw bitmaps over about 100 MB. */
@@ -176,6 +178,7 @@ class MuseAudioMetadataModule : Module() {
         runCatching { trimArtworkCache(artwork) }
         runCatching { UpdateInstaller.deleteDownloads(context) }
         runCatching { Waveform.trim(context) }
+        runCatching { CoverWriter.finish(context) }
       }, "muse-cache-trim").apply { start() }
     }
 
@@ -317,10 +320,17 @@ class MuseAudioMetadataModule : Module() {
     // The song's loudness over time (Waveform.kt): `bars` values from 0 to 1,
     // measured once on Muse's own background thread and saved. Null when the
     // file cannot be read. Resolves later, so other native calls never wait on it.
-    AsyncFunction("getWaveform") { trackId: String, bars: Int, promise: Promise ->
+    // `ahead`: a song near the one shown, measured on a thread of its own.
+    AsyncFunction("getWaveform") { trackId: String, bars: Int, ahead: Boolean, promise: Promise ->
       val context = appContext.reactContext ?: return@AsyncFunction promise.resolve(null)
-      Waveform.request(context, trackId, bars, promise)
+      Waveform.request(context, trackId, bars, ahead, promise)
     }
+
+    // The same, only when it was measured before: null at once otherwise.
+    AsyncFunction("getSavedWaveform") { trackId: String, bars: Int ->
+      val context = appContext.reactContext ?: return@AsyncFunction null
+      runCatching { Waveform.saved(context, trackId, bars) }.getOrNull()
+    }.runOnQueue(playerReads)
 
     OnStartObserving("onAudioBecomingNoisy") {
       val context = appContext.reactContext ?: return@OnStartObserving
@@ -436,6 +446,24 @@ class MuseAudioMetadataModule : Module() {
         ?: throw IllegalStateException("Muse cannot access the Android media library.")
       readFullCover(context.contentResolver, context.cacheDir, trackId, best)
     }
+
+    // Puts a cover into the song's own file (CoverWriter.kt), or with null takes Muse's out again. Resolves the
+    // CRC-32 of the one written, 0 for none.
+    AsyncFunction("writeCover") { trackId: String, uri: String?, remove: Double ->
+      val context = appContext.reactContext
+        ?: throw IllegalStateException("Muse cannot access the Android media library.")
+      val written = CoverWriter.write(context, trackId, uri?.let { File(Uri.parse(it).path.orEmpty()) }, remove.toLong())
+      // Made from the file as it was.
+      val root = artworkDirectory(context.cacheDir)
+      for (name in listOf("best-$trackId", "track-$trackId")) {
+        File(root, "$name.jpg").delete()
+        rowCopyOf(File(root, "$name.jpg")).delete()
+      }
+      File(root, "full").listFiles { file ->
+        file.nameWithoutExtension == "best-$trackId" || file.nameWithoutExtension == "file-$trackId" || file.name.startsWith("pic-$trackId-")
+      }?.forEach { it.delete() }
+      written.toDouble()
+    }.runOnQueue(playerReads)
 
     // Every picture in the file, full size, for Change cover.
     AsyncFunction("getFilePictures") { trackId: String ->
@@ -684,14 +712,14 @@ class MuseAudioMetadataModule : Module() {
     // Per song: Android groups untagged files in one folder into one album,
     // so an album-keyed file showed the first song's cover on all of them.
     val file = File(artworkDirectory(cacheDir), "track-$trackId.jpg")
-    if (file.exists() && file.length() > 0) {
+    if (isThumbSaved(file)) {
       return Uri.fromFile(file).toString()
     }
 
     val bitmap = loadArtworkBitmap(resolver, trackRowId, albumIdOf(resolver, trackId))
       ?: bestPicture(picturesOf(resolver, trackId))?.let { decodeScaled(it.bytes, ARTWORK_SIZE) }
       ?: return null
-    val saved = writeAtomically(file) { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    val saved = saveThumb(file, bitmap)
     bitmap.recycle()
     return if (saved) Uri.fromFile(file).toString() else null
   }
@@ -737,6 +765,30 @@ class MuseAudioMetadataModule : Module() {
     return saved
   }
 
+  /** A list cover's copy for rows, beside it. src/components/AlbumArtwork.tsx names it the same way. */
+  private fun rowCopyOf(thumb: File) = File(thumb.parentFile, "${thumb.nameWithoutExtension}-s.jpg")
+
+  private fun saveThumb(file: File, bitmap: Bitmap): Boolean =
+    saveRowCopy(file, bitmap) && writeAtomically(file) { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+
+  private fun saveRowCopy(file: File, bitmap: Bitmap): Boolean {
+    val scale = ROW_ARTWORK_SIZE.toFloat() / maxOf(bitmap.width, bitmap.height)
+    val row = if (scale >= 1) bitmap else Bitmap.createScaledBitmap(
+      bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true,
+    )
+    val saved = writeAtomically(rowCopyOf(file)) { row.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+    if (row !== bitmap) row.recycle()
+    return saved
+  }
+
+  /** Whether a list cover is there, its row copy too: one saved before 2.2 gets it here. */
+  private fun isThumbSaved(file: File): Boolean {
+    if (file.length() == 0L) return false
+    if (rowCopyOf(file).length() > 0) return true
+    val bitmap = BitmapFactory.decodeFile(file.path) ?: return false
+    return saveRowCopy(file, bitmap).also { bitmap.recycle() }
+  }
+
   private fun trackUriOf(trackId: String): Uri? = appContext.reactContext?.let { TrackFiles.uriOf(it, trackId) }
 
   /** Every picture in the song's tags (FilePictures.kt). */
@@ -756,12 +808,12 @@ class MuseAudioMetadataModule : Module() {
    */
   private fun readBestThumb(resolver: ContentResolver, cacheDir: File, trackId: String): String? {
     val file = File(artworkDirectory(cacheDir), "best-$trackId.jpg")
-    if (file.exists() && file.length() > 0) {
+    if (isThumbSaved(file)) {
       return Uri.fromFile(file).toString()
     }
     val best = bestPicture(picturesOf(resolver, trackId)) ?: return readArtworkFile(resolver, cacheDir, trackId)
     val bitmap = decodeScaled(best.bytes, ARTWORK_SIZE) ?: return readArtworkFile(resolver, cacheDir, trackId)
-    val saved = writeAtomically(file) { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    val saved = saveThumb(file, bitmap)
     bitmap.recycle()
     return if (saved) Uri.fromFile(file).toString() else null
   }

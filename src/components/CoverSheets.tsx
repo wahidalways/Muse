@@ -23,8 +23,9 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { launchImageLibraryAsync } from 'expo-image-picker';
-import { getFilePictures, type FilePicture } from '../../modules/muse-audio-metadata';
+import { canWriteCovers, getFilePictures, type FilePicture } from '../../modules/muse-audio-metadata';
 import type { MusicTrack } from '../types';
+import { ORIGINAL_REF, allowCoverInSong, useCoverInSong } from '../library/coverFiles';
 import { coverQuery, searchCovers, type OnlineCover } from '../library/coverSearch';
 import { removeSavedCover, saveImageCover, saveOnlineCover, savedCovers, setSongCover, useSongCover, type SongCover } from '../library/covers';
 import { usePreferences } from '../settings/preferences';
@@ -98,7 +99,7 @@ export function CoverHost() {
 
 // ---------------------------------------------------------------------------
 // Change cover: the big preview, then one grid. One tap on any cover uses it
-// for this song at once; nothing in the music file changes.
+// for this song at once. A download or a photo goes into the music file too (coverFiles.ts).
 
 /** The sheet's side padding (sleepTimerSheet) and the grid's gap, for three tiles a row. */
 const SHEET_PADDING = 22;
@@ -139,23 +140,25 @@ function ChangeCoverBody({ track, onConfirm }: { track: MusicTrack; onConfirm: (
   const { artworkStyle, bestFileCover, artSet } = usePreferences();
   const cover = useSongCover(track.id);
   /** Which tile is in use: 'original', 'muse', or the chosen picture's ref. */
-  const chosen = !cover ? 'original' : cover.kind === 'muse' ? 'muse' : cover.ref;
+  const chosen = !cover || (cover.kind === 'image' && cover.ref === ORIGINAL_REF) ? 'original' : cover.kind === 'muse' ? 'muse' : cover.ref;
 
   // The file's other pictures (a back cover, a booklet...), beside the one it shows.
-  const [pictures, setPictures] = useState<FilePicture[]>([]);
+  const inSong = useCoverInSong(track.id);
+  // `ours`: the first one is the cover Muse put there. Read together, so the two always match.
+  const [{ pictures, ours }, setPictures] = useState<{ pictures: FilePicture[]; ours: boolean }>({ pictures: [], ours: false });
   useEffect(() => {
     let isActive = true;
     void getFilePictures(track.id).then((found) => {
       if (isActive) {
-        setPictures(found);
+        setPictures({ pictures: found, ours: inSong });
       }
     });
     return () => {
       isActive = false;
     };
-  }, [track.id]);
-  const shownIndex = bestFileCover ? pictures.findIndex((picture) => picture.best) : 0;
-  const extras = pictures.map((picture, index) => ({ picture, index })).filter(({ index }) => index !== shownIndex);
+  }, [inSong, track.id]);
+  const shownIndex = ours ? 1 : bestFileCover ? pictures.findIndex((picture) => picture.best) : 0;
+  const extras = pictures.map((picture, index) => ({ picture, index })).filter(({ index }) => index !== shownIndex && !(ours && index === 0));
 
   // Covers online, looked up as the sheet opens; "Search" looks again with other words.
   const [query, setQuery] = useState(() => coverQuery(track));
@@ -201,14 +204,28 @@ function ChangeCoverBody({ track, onConfirm }: { track: MusicTrack; onConfirm: (
     setSongCover(track.id, next);
     setSaved(savedCovers(track.id));
   };
+  /** The file's own picture. While Muse's is still in the file too, a copy shows until that is out again. */
+  const chooseOriginal = async () => {
+    const original = ours ? pictures[1] : undefined;
+    if (original) {
+      await applyCover('original', () => saveImageCover(track.id, original.uri, ORIGINAL_REF));
+    } else {
+      // Nothing else in the file: a song without a cover, which shows Muse art.
+      choose(ours ? { kind: 'muse' } : null);
+    }
+    void allowCoverInSong(track.id);
+  };
   const removeSaved = (uri: string) =>
     onConfirm({
       eyebrow: 'ARTWORK',
       title: 'Remove this saved cover?',
-      message: 'It is deleted from Muse. If the song shows it now, the original comes back. The music file is not touched.',
+      message: 'It is deleted from Muse. If the song shows it now, the original comes back.',
       confirmLabel: 'Remove',
       destructive: true,
-      onConfirm: () => {
+      onConfirm: async () => {
+        if (cover?.kind === 'image' && cover.uri === uri) {
+          await chooseOriginal();
+        }
         removeSavedCover(track.id, uri);
         setSaved(savedCovers(track.id));
       },
@@ -227,6 +244,7 @@ function ChangeCoverBody({ track, onConfirm }: { track: MusicTrack; onConfirm: (
     setBusy(ref);
     try {
       await save();
+      void allowCoverInSong(track.id);
     } catch {
       setFailed(true);
     } finally {
@@ -260,14 +278,26 @@ function ChangeCoverBody({ track, onConfirm }: { track: MusicTrack; onConfirm: (
       )}
 
       <Text style={styles.coverSheetLabel}>Tap a cover to use it</Text>
+      {canWriteCovers && (
+        <Text style={styles.coverSheetNote}>
+          A download or photo is saved in the song too, so other players show it. For the song playing now, that happens after it.
+        </Text>
+      )}
       <View accessibilityRole="radiogroup" style={styles.coverPickGrid}>
         <Tile
           size={tile}
           label="Original"
           selected={chosen === 'original'}
-          onPress={() => choose(null)}
+          busy={busy === 'original'}
+          onPress={() => void chooseOriginal()}
         >
-          <AlbumArtwork track={track} size={tile} radius={0} original />
+          {!ours ? (
+            <AlbumArtwork track={track} size={tile} radius={0} original />
+          ) : pictures[1] ? (
+            <Image source={{ uri: pictures[1].uri }} resizeMethod="resize" style={StyleSheet.absoluteFill} />
+          ) : (
+            <MuseArtView art={generatedArtFor(track, artSet)} size={tile} />
+          )}
         </Tile>
         {extras.map(({ picture, index }) => {
           const ref = `file:${index}`;
@@ -314,7 +344,10 @@ function ChangeCoverBody({ track, onConfirm }: { track: MusicTrack; onConfirm: (
             caption="Hold to remove"
             hint="Saved for this song. Hold to remove it"
             selected={cover?.kind === 'image' && cover.uri === file.uri}
-            onPress={() => choose({ kind: 'image', uri: file.uri, ref: `saved:${file.name}` })}
+            onPress={() => {
+              choose({ kind: 'image', uri: file.uri, ref: `saved:${file.name}` });
+              void allowCoverInSong(track.id);
+            }}
             onLongPress={() => removeSaved(file.uri)}
           >
             <Image source={{ uri: file.uri }} resizeMethod="resize" style={StyleSheet.absoluteFill} />

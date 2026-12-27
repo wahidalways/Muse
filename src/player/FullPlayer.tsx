@@ -588,6 +588,11 @@ export const FullPlayer = memo(function FullPlayer({
   // The songs either side, read ahead: a skip then shows its details, wash and board with the title, not after it.
   const nextId = queue[currentIndex + 1]?.id;
   const previousId = queue[currentIndex - 1]?.id;
+  // Several quick skips land on a measured song. One string, so an equal list does not read again.
+  const waveformIds =
+    seekBar === 'waveform'
+      ? [...queue.slice(currentIndex + 1, currentIndex + 5), ...queue.slice(Math.max(0, currentIndex - 1), currentIndex)].map((item) => item.id).join('\n')
+      : '';
   const readsColor = preferences.coverBackground && preferences.artworkStyle !== 'generated';
   useEffect(() => {
     if (!isOpen) {
@@ -597,10 +602,9 @@ export const FullPlayer = memo(function FullPlayer({
       readAhead([nextId, previousId].filter((id): id is string => id !== undefined), {
         details: showAudioDetails,
         color: readsColor,
-        waveform: seekBar === 'waveform',
-      }),
+      }, waveformIds.split('\n').filter(Boolean)),
     );
-  }, [afterOpening, isOpen, nextId, previousId, readsColor, seekBar, showAudioDetails]);
+  }, [afterOpening, isOpen, nextId, previousId, readsColor, showAudioDetails, waveformIds]);
   // A colour read ahead (or for an earlier visit), until this song's own read lands.
   const aheadColor = preferences.coverBackground && !showsMuseArt && coverTint?.key !== coverKey ? cachedCoverColor(shown.id) : undefined;
   const tintColor = !preferences.coverBackground
