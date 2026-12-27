@@ -125,11 +125,16 @@ function tally(
   name: string | null | undefined,
   trackId: string,
   seconds: number,
+  lookup: Lookup,
 ) {
   if (!name) {
     return;
   }
   const entry = map.get(name) ?? { name, plays: 0, seconds: 0, trackId };
+  // Its cover comes from a song that is still there.
+  if (!lookup(entry.trackId)) {
+    entry.trackId = trackId;
+  }
   entry.plays += 1;
   entry.seconds += seconds;
   map.set(name, entry);
@@ -206,6 +211,8 @@ export function computeStats(
   const folders = new Map<string, RankedName>();
   const genres = new Map<string, RankedName>();
   const days = new Set<string>();
+  // A deleted song still counts in the totals, but no list shows it.
+  const inLibrary = (item: { trackId: string }) => lookup(item.trackId) !== undefined;
   let seconds = 0;
   let estimatedSeconds = 0;
   let measured = 0;
@@ -244,13 +251,13 @@ export function computeStats(
     track.seconds += heard;
     tracks.set(event.trackId, track);
 
-    tally(artists, event.artist, event.trackId, heard);
-    tally(albums, event.album ?? lookup(event.trackId)?.album, event.trackId, heard);
-    tally(folders, event.folderTitle, event.trackId, heard);
+    tally(artists, event.artist, event.trackId, heard, lookup);
+    tally(albums, event.album ?? lookup(event.trackId)?.album, event.trackId, heard, lookup);
+    tally(folders, event.folderTitle, event.trackId, heard, lookup);
     const genre = event.genre ?? lookup(event.trackId)?.genre;
     if (genre) {
       genrePlays += 1;
-      tally(genres, genre, event.trackId, heard);
+      tally(genres, genre, event.trackId, heard, lookup);
     }
   });
 
@@ -267,11 +274,11 @@ export function computeStats(
     bucketUnit,
     hours,
     weekdays,
-    topTracks: rank(tracks.values(), 10),
-    topArtists: rank(artists.values(), 8),
-    topAlbums: rank(albums.values(), 10),
-    topFolders: rank(folders.values(), 6),
-    topGenres: rank(genres.values(), 8),
+    topTracks: rank([...tracks.values()].filter((track) => lookup(track.id)), 10),
+    topArtists: rank([...artists.values()].filter(inLibrary), 8),
+    topAlbums: rank([...albums.values()].filter(inLibrary), 10),
+    topFolders: rank([...folders.values()].filter(inLibrary), 6),
+    topGenres: rank([...genres.values()].filter(inLibrary), 8),
     genrePlays,
     skips: { measured, skipped },
     firstListens,
@@ -492,12 +499,12 @@ export function visibleListens(
   });
 }
 
-/** Most recent plays, one per song. */
-export function getRecentTracks(history: ListeningEvent[], limit: number): ListeningEvent[] {
+/** Most recent plays, one per song, without songs that are no longer in the library. */
+export function getRecentTracks(history: ListeningEvent[], limit: number, lookup: Lookup): ListeningEvent[] {
   const seen = new Set<string>();
   const recent: ListeningEvent[] = [];
   for (const event of history) {
-    if (!seen.has(event.trackId)) {
+    if (!seen.has(event.trackId) && lookup(event.trackId)) {
       seen.add(event.trackId);
       recent.push(event);
       if (recent.length === limit) {
