@@ -11,6 +11,7 @@ import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import com.facebook.react.views.image.ReactImageView
 import com.facebook.react.views.scroll.ReactScrollView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
@@ -50,6 +51,7 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     }
 
   private var skipChildren = false
+  private var picturesLetGo = false
 
   /**
    * Its cost. Left out of the drawing, the children leave the render thread's tree, and Android throws
@@ -264,12 +266,42 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
     stopPictures()
     if (visibility != View.VISIBLE) {
       picturesUp = false
-    } else if (skipChildren) {
-      prepareUnseen(RECORD_AFTER_RETURN_MS)
+    } else {
+      if (picturesLetGo) {
+        picturesLetGo = false
+        showPictures(this, true)
+      }
+      if (skipChildren) prepareUnseen(RECORD_AFTER_RETURN_MS)
     }
   }
 
+  /**
+   * Muse is away and paused: a page out of sight lets its covers go, so clearing the image memory frees them (the
+   * closed player alone held 16 MB). They load again on return, still out of sight. The page last seen keeps its own.
+   */
+  fun letPicturesGo() {
+    if (!skipChildren || windowVisibility == View.VISIBLE) return
+    picturesLetGo = true
+    showPictures(this, false)
+  }
+
+  // Fresco releases a picture whose drawable is not visible, as it does for an INVISIBLE view.
+  private fun showPictures(group: ViewGroup, show: Boolean) {
+    for (i in 0 until group.childCount) {
+      when (val child = group.getChildAt(i)) {
+        is ReactImageView -> child.drawable?.setVisible(show && child.visibility == View.VISIBLE, false)
+        is ViewGroup -> showPictures(child, show)
+      }
+    }
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    attachedBoxes.add(this)
+  }
+
   override fun onDetachedFromWindow() {
+    attachedBoxes.remove(this)
     stopRecording()
     stopPictures()
     super.onDetachedFromWindow()
@@ -291,6 +323,8 @@ class MuseHideView(context: Context, appContext: AppContext) : ExpoView(context,
   }
 }
 
+/** Every box on the window; UI thread only. */
+internal val attachedBoxes = mutableSetOf<MuseHideView>()
 /** The last frame any box recorded in. */
 private var lastRecordFrame = 0L
 private const val RECORD_AFTER_MS = 40L

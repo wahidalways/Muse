@@ -1,8 +1,10 @@
 package expo.modules.musemetadata
 
 import android.app.Activity
+import android.app.Application
 import android.app.UiModeManager
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.ContentUris
@@ -60,6 +62,8 @@ private const val LOCK_SCREEN_SIZE = 1440
 private const val WIDGET_COVER_SIZE = 320
 /** Slices of the color wheel a cover's colors are tallied in (15 degrees each). */
 private const val HUE_SLICES = 24
+/** Muse counts as away before its window is hidden: about 0.8 s on a phone. Android freezes the app after about 10. */
+private const val CLEAR_AFTER_MS = 2000L
 /** A second color counts when it covers at least this share of the main one's area. */
 private const val SECOND_COLOR_SHARE = 0.25
 private val ALBUM_ART_URI: Uri = Uri.parse("content://media/external/audio/albumart")
@@ -229,9 +233,21 @@ class MuseAudioMetadataModule : Module() {
     }
 
     // Empties the covers React Native's image loader keeps in memory, which it otherwise holds until the app closes.
-    // Covers still on screen go once their views let them go; each decodes again from its file when shown.
+    // Called as Muse leaves the screen, so it waits until the window is really hidden: only then can the pages out of
+    // sight let their covers go too. Each decodes again from its file when shown.
     Function("clearImageMemory") {
-      runCatching { com.facebook.drawee.backends.pipeline.Fresco.getImagePipeline().clearMemoryCaches() }.isSuccess
+      val main = Handler(Looper.getMainLooper())
+      main.postDelayed({
+        if (appContext.currentActivity?.window?.decorView?.windowVisibility != View.VISIBLE) {
+          attachedBoxes.toList().forEach { it.letPicturesGo() }
+          // Fresco lets go in a message of its own, posted just now.
+          main.post {
+            runCatching { com.facebook.drawee.backends.pipeline.Fresco.getImagePipeline().clearMemoryCaches() }
+            // React Native skips Android's "hidden" warning; this level makes the JavaScript engine tidy up.
+            appContext.reactContext?.applicationContext?.let { (it as? Application)?.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) }
+          }
+        }
+      }, CLEAR_AFTER_MS)
     }
 
     // A phone with little memory: Android's own low-RAM flag, or under 3.5 GB (a "3 GB" phone
