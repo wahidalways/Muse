@@ -275,7 +275,8 @@ internal object Waveform {
         if (fed || index >= 0) movedAt = System.nanoTime() else if (System.nanoTime() - movedAt > STUCK_NS) break
       }
       heard.forEachIndexed { i, level -> levels[range.first + i] = if (level.count > 0) level.rms() else Double.NaN }
-      return heard.any { it.count > 0 }
+      // A short voice note can end before its last share: nothing to hear there is not a failure.
+      return heard.any { it.count > 0 } || barOf.none { it >= 0 }
     } finally {
       codec.release()
     }
