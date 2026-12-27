@@ -4387,6 +4387,13 @@ const styleDefinitions = {
     marginTop: 24,
     marginBottom: 10,
   },
+  coverSheetNote: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: -4,
+    marginBottom: 12,
+  },
   coverPickGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

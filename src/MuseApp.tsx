@@ -76,6 +76,7 @@ import {
   resetPreferences,
   setPreference,
   usePreferences,
+  SKIN_SEEK_BAR,
 } from './settings/preferences';
 import { setWeekStart } from './settings/pulse';
 import { hapticImpact, hapticSelection } from './utils/haptics';
@@ -85,7 +86,8 @@ import { ConfirmSheet, type ConfirmRequest } from './components/ConfirmSheet';
 import { PageVisible, TabLayer } from './components/TabLayer';
 import { setGlassChoice, useGlassStyle } from './theme/glassStyle';
 import { SearchScreen } from './screens/SearchScreen';
-import { makeCoversAhead } from './components/AlbumArtwork';
+import { useCoversInSongs } from './library/coverFiles';
+import { getLibraryReady } from './library/getReady';
 import { LaunchScreen } from './components/LaunchScreen';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import type { WidgetSync as WidgetSyncType } from './widgets/WidgetSync';
@@ -503,9 +505,15 @@ export function MuseApp({
       (track) => track.uri !== null && !blocked.has(track.folderId),
     );
   }, [blockedFolderIds, tracks]);
-  // Once the hidden pages are built: the covers no row has asked for yet, so none comes in as a plain tile.
-  const isWarm = screen === 'app' && warmTabs >= SWIPE_TABS.length;
-  useEffect(() => (isWarm ? makeCoversAhead(playableTracks) : undefined), [isWarm, playableTracks]);
+  // Every song's cover and seek bar, so none comes in late: from the first scan on (setup is still open), and at a
+  // later start once the hidden pages are built.
+  const mayGetReady = playableTracks.length > 0 && (screen !== 'app' || warmTabs >= SWIPE_TABS.length);
+  const showsWaveform = (preferences.seekBars[preferences.playerSkin] ?? SKIN_SEEK_BAR[preferences.playerSkin]) === 'waveform';
+  useEffect(
+    () => (mayGetReady ? getLibraryReady(playableTracks, showsWaveform) : undefined),
+    [mayGetReady, playableTracks, showsWaveform],
+  );
+  useCoversInSongs(playableTracks, currentTrack?.id, playbackController.isHeld);
   // The folders with songs to show: Search lists them, Home and Library count them.
   // Stable between keystrokes, so Search does not regroup the whole library.
   // Song counts from the songs shown (hidden file types and short clips left out); empty folders drop out.

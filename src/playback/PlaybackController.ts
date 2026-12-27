@@ -663,6 +663,10 @@ export class PlaybackController {
     return queue[(queueIndex + direction + queue.length) % queue.length] ?? null;
   };
 
+  /** Whether the player has this song's file open, or may open it any moment: the one playing and those beside it. */
+  isHeld = (trackId: string): boolean =>
+    this.snapshot.currentTrack?.id === trackId || this.window.some((index) => this.snapshot.queue[index]?.id === trackId);
+
   skipNext = () => {
     this.flushUnlessSkip();
     const { queue, queueIndex } = this.snapshot;

@@ -14,8 +14,9 @@ const demo: typeof import('./demoTracks') | null = __DEV__ ? require('./demoTrac
 /**
  * A song's own cover, chosen in Change cover, for that song only. `image` is
  * a picture saved inside Muse (from the song's file, online or a photo), and
- * `ref` says which one, so Change cover can mark it. The music file itself is
- * never changed: removing the choice brings the original back. Downloads and
+ * `ref` says which one, so Change cover can mark it. A download or a photo also
+ * goes into the song's file (coverFiles.ts), beside the original: removing the
+ * choice brings that back. Downloads and
  * photos stay saved for the song after another cover is chosen (savedCovers),
  * until removed in Change cover; a copy of the file's own picture does not,
  * as the file still has it.
@@ -44,6 +45,10 @@ const store = createSavedStore<Record<string, SongCover>>(AsyncStorage, '@muse/s
 
 export function getSongCover(trackId: string): SongCover | undefined {
   return store.get()[trackId];
+}
+
+export function songsWithCover(): string[] {
+  return Object.keys(store.get());
 }
 
 /** Calls `listener` whenever any song's cover is set or reset. */

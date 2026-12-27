@@ -64,6 +64,7 @@ import {
   normalizeSearch,
   searchWords,
 } from '../library/search';
+import { useGettingReady } from '../library/getReady';
 import {
   directionLabelsFor,
   sortKindOf,
@@ -1266,12 +1267,12 @@ function LibraryTabBase({
         >
           Library
         </Text>
-        <Text style={styles.libraryDescription}>
-          {[
+        <LibrarySummary
+          summary={[
             plural(includedTracks.length, 'song', 'songs'),
             plural(folderCount, 'folder', 'folders'),
           ].join(' · ')}
-        </Text>
+        />
       </View>
 
       {/* Songs and two more views as text tabs (hold one to change them), the sort at the right of the same row. */}
@@ -1750,3 +1751,16 @@ function SelectAction({
 
 // Skips renders when its props are unchanged (the app re-renders on every play, pause and song change).
 export const LibraryTab = memo(LibraryTabBase);
+
+/** The line under the title: how much music there is, or how far Muse is with its covers and seek bars after a scan. */
+function LibrarySummary({ summary }: { summary: string }) {
+  const styles = useAppStyles();
+  const ready = useGettingReady();
+  return (
+    <Text numberOfLines={1} style={styles.libraryDescription}>
+      {ready
+        ? `Getting ${ready.what} ready · ${ready.done.toLocaleString('en-US')} of ${ready.total.toLocaleString('en-US')}`
+        : summary}
+    </Text>
+  );
+}

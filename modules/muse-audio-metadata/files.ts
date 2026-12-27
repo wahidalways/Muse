@@ -40,6 +40,8 @@ type NativeFiles = {
   getMusicFolders(): MusicFolderPick[];
   removeMusicFolder(uri: string): void;
   trashTracks(ids: string[]): Promise<boolean>;
+  // Missing from builds made before 2.2.
+  askToEdit?(id: string): Promise<boolean>;
   getOutputOptions(): OutputOptions & { bitPerfectSupported: boolean };
   setOutputOptions(hiRes: boolean, bitPerfect: boolean, dop: boolean): void;
   getOutputState(): OutputState;
@@ -120,6 +122,11 @@ export function removeMusicFolder(uri: string): void {
 /** Media-library songs go to Android's trash (one Android prompt); picked-folder files are deleted. False when declined. */
 export function trashTracks(ids: string[]): Promise<boolean> {
   return native?.trashTracks(ids) ?? Promise.resolve(false);
+}
+
+/** Whether Muse may write into the song's file. Android asks first when Muse has no access to all files. */
+export function askToEdit(id: string): Promise<boolean> {
+  return native?.askToEdit?.(id) ?? Promise.resolve(false);
 }
 
 export function getOutputOptions(): (OutputOptions & { bitPerfectSupported: boolean }) | null {

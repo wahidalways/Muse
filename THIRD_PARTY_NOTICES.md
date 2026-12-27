@@ -1,6 +1,6 @@
 # Third-party notices
 
-Muse plays APE, WavPack and Apple Lossless files with decoders translated to Kotlin from the open-source projects below, and its glass bars use a changed part of BlurView. Their licenses ask that these notices travel with Muse.
+Muse plays APE, WavPack and Apple Lossless files with decoders translated to Kotlin from the open-source projects below, its glass bars use a changed part of BlurView, and it writes covers with TagLib. Their licenses ask that these notices travel with Muse.
 
 ## Monkey's Audio (APE)
 https://monkeysaudio.com
@@ -51,6 +51,14 @@ Copyright 2025 Dmytro Saviuk
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 
 Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.
+
+## TagLib
+https://github.com/taglib/taglib and https://github.com/Kyant0/taglib
+Muse writes a chosen cover into a song's file with the unmodified TagLib for Android 1.0.6.
+
+TagLib is distributed under the GNU Lesser General Public License (LGPL) and Mozilla Public License (MPL); Muse uses it under the MPL 1.1, https://www.mozilla.org/MPL/MPL-1.1.html. Its source code is at the first address above.
+
+The Android library around it: Copyright 2025 Kyant. Licensed under the Apache License, Version 2.0, on the same terms as BlurView above.
 
 The full Apache License 2.0 follows.
 

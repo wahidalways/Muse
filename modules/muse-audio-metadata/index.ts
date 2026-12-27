@@ -64,6 +64,8 @@ type MuseAudioMetadataModule = {
   getCoverThumb?(trackId: string): Promise<string | null>;
   getFullCover?(trackId: string, best: boolean): Promise<CoverFile | null>;
   getFilePictures?(trackId: string): Promise<FilePicture[]>;
+  // Missing from builds made before 2.2.
+  writeCover?(trackId: string, uri: string | null, remove: number): Promise<number>;
   getImageColor?(uri: string): Promise<CoverColor | null>;
   // Missing from builds made before the lock-screen size cap.
   getLockScreenCover?(uri: string): Promise<string | null>;
@@ -387,6 +389,18 @@ export async function getWaveform(trackId: string, bars: number, ahead = false):
   } catch {
     return null;
   }
+}
+
+/** Whether this build can put covers into songs (writeCover). */
+export const canWriteCovers = typeof nativeModule?.writeCover === 'function';
+
+/**
+ * Puts a picture into the song's own file as its front cover (null: none), and takes out the one Muse put there
+ * before (`remove`, what this resolved then). Resolves what names the new one, 0 for none. Rejects, with the song left
+ * as it was, when it cannot.
+ */
+export function writeCover(trackId: string, uri: string | null, remove: number): Promise<number> {
+  return nativeModule?.writeCover?.(trackId, uri, remove) ?? Promise.reject(new Error('Not in this build.'));
 }
 
 /** The same for a song measured before, in a few ms; null when it was not. */

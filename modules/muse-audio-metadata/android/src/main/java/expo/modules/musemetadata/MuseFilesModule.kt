@@ -16,6 +16,7 @@ import expo.modules.musemetadata.playback.MusePlayback
 
 private const val PICK_FOLDER = 4701
 private const val TRASH = 4702
+private const val EDIT = 4703
 
 /**
  * Picked folders (for APE, WavPack and DSD, which Android's media library
@@ -25,6 +26,7 @@ private const val TRASH = 4702
 class MuseFilesModule : Module() {
   private var pickPromise: Promise? = null
   private var trashPromise: Promise? = null
+  private var editPromise: Promise? = null
   /** Picked-folder files of a delete, waiting for Android's trash prompt. */
   private var trashPicked: List<String> = emptyList()
   private val outputListener: (Map<String, Any?>) -> Unit = { sendEvent("onOutputChange", it) }
@@ -112,8 +114,31 @@ class MuseFilesModule : Module() {
       }
     }
 
+    // Whether Muse may write into this song: yes with All files access and for picked folders, else Android asks.
+    AsyncFunction("askToEdit") { id: String, promise: Promise ->
+      val context = appContext.reactContext ?: return@AsyncFunction promise.resolve(false)
+      val rowId = id.toLongOrNull()
+      if (rowId == null || LibraryFiles.hasAllFilesAccess(context)) return@AsyncFunction promise.resolve(true)
+      if (Build.VERSION.SDK_INT < 30) return@AsyncFunction promise.resolve(false)
+      val song = android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, rowId)
+      val request = MediaStore.createWriteRequest(context.contentResolver, listOf(song))
+      editPromise?.resolve(false)
+      editPromise = promise
+      val activity = appContext.throwingActivity
+      activity.runOnUiThread {
+        runCatching { activity.startIntentSenderForResult(request.intentSender, EDIT, null, 0, 0, 0) }.onFailure {
+          if (editPromise === promise) editPromise = null
+          promise.resolve(false)
+        }
+      }
+    }
+
     OnActivityResult { _: Activity, payload ->
       when (payload.requestCode) {
+        EDIT -> {
+          editPromise?.resolve(payload.resultCode == Activity.RESULT_OK)
+          editPromise = null
+        }
         PICK_FOLDER -> {
           val promise = pickPromise ?: return@OnActivityResult
           pickPromise = null

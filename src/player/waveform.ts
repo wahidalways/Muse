@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 
 import { getSavedWaveform, getWaveform } from '../../modules/muse-audio-metadata';
 import type { MusicTrack } from '../types';
+import { STEP_MS, whenLeftAlone } from '../utils/useBuiltInSteps';
 
 // Expo Go only (see demoTracks): the demo songs' measured waveforms. A release build folds `__DEV__` to false
 // and drops this require (an import could not be dropped).
@@ -62,6 +63,54 @@ export function measureWaveform(trackId: string) {
   if (!remembered.has(trackId) && AppState.currentState === 'active') {
     void measure(trackId, true);
   }
+}
+
+/** Muse is behind another app: look again this much later, rather than work the phone unseen. */
+const AWAY_MS = 5000;
+
+/** Measures every song not measured yet, one at a time while Muse is open and the screen is left alone. Returns the stop. */
+export function measureAllAhead(tracks: MusicTrack[], onStep: (done: number, total: number) => void, onDone: () => void): () => void {
+  let isStopped = false;
+  let cancel = () => {};
+  const todo = tracks.map((track) => track.id);
+  const total = todo.length;
+  // A few new songs are measured without a word.
+  let measured = 0;
+  const next = async () => {
+    if (AppState.currentState !== 'active') {
+      cancel = whenLeftAlone(() => void next(), AWAY_MS);
+      return;
+    }
+    // Those measured before cost a few ms each: a handful between two looks at the screen.
+    for (let looked = 0; looked < 5; looked += 1) {
+      const trackId = todo.shift();
+      if (trackId === undefined || isStopped) {
+        if (!isStopped) {
+          onDone();
+        }
+        return;
+      }
+      const isNew = (await getSavedWaveform(trackId, WAVEFORM_BARS)) === null;
+      if (isNew) {
+        // Not kept in memory: a whole library would push out the songs around the one playing.
+        measured += (await getWaveform(trackId, WAVEFORM_BARS, true)) === null ? 0 : 1;
+      }
+      if (measured > 10 && !isStopped) {
+        onStep(total - todo.length, total);
+      }
+      if (isNew) {
+        break;
+      }
+    }
+    if (!isStopped) {
+      cancel = whenLeftAlone(() => void next(), STEP_MS);
+    }
+  };
+  cancel = whenLeftAlone(() => void next(), STEP_MS);
+  return () => {
+    isStopped = true;
+    cancel();
+  };
 }
 
 /**
