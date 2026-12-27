@@ -49,9 +49,11 @@ internal object CoverWriter {
       File(folder, "$trackId.path").writeText(target.orEmpty())
       val ready = File(folder, "$trackId.ready")
       check(copy.renameTo(ready)) { "The cover could not be written." }
+      // The copy carries the song's date: with a new one the song would jump to the top of lists sorted by it.
+      target?.let { File(it).lastModified() }?.takeIf { it > 0 }?.let(ready::setLastModified)
       // Opened first: when Android says no, nothing has been touched and the copy goes.
       try {
-        overwrite(context, uri, ready)
+        overwrite(context, uri, ready, target)
       } catch (error: SecurityException) {
         forget(folder, trackId)
         throw error
@@ -99,7 +101,7 @@ internal object CoverWriter {
       val path = runCatching { File(folder, "$trackId.path").readText() }.getOrNull()
       val uri = TrackFiles.uriOf(context, trackId)
       if (uri != null && path != null && path == pathOf(context, uri).orEmpty()) {
-        runCatching { overwrite(context, uri, ready) }.onFailure { return@forEach }
+        runCatching { overwrite(context, uri, ready, path) }.onFailure { return@forEach }
         MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
       }
       forget(folder, trackId)
@@ -115,7 +117,7 @@ internal object CoverWriter {
   private fun open(context: Context, uri: Uri) =
     context.contentResolver.openInputStream(uri) ?: throw IllegalStateException("Song not found.")
 
-  private fun overwrite(context: Context, uri: Uri, from: File) {
+  private fun overwrite(context: Context, uri: Uri, from: File, path: String?) {
     val descriptor = context.contentResolver.openFileDescriptor(uri, "rw") ?: throw SecurityException("Android did not open the song.")
     descriptor.use {
       FileOutputStream(it.fileDescriptor).channel.let { out ->
@@ -128,6 +130,7 @@ internal object CoverWriter {
       }
       Os.fsync(it.fileDescriptor)
     }
+    path?.let { File(it).setLastModified(from.lastModified()) }
   }
 
   /** The file's path, or null for one from a picked folder. */

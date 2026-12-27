@@ -89,7 +89,18 @@ assert.deepEqual(getStreaks(history.slice(2), now), { current: 1, best: 1, previ
 assert.equal(getStreaks([play('a', 0), play('a', 1), play('a', 2), play('a', 5)], now).previousBest, 1);
 assert.equal(isSkip({ listenedSeconds: 20, duration: 20 }), false, 'a short song played through is not a skip');
 assert.equal(isSkip({ listenedSeconds: 5, duration: 20 }), true);
-assert.deepEqual(getRecentTracks(history, 5).map((event) => event.trackId), ['a', 'b']);
+assert.deepEqual(getRecentTracks(history, 5, lookup).map((event) => event.trackId), ['a', 'b']);
+
+// A deleted song leaves every list; what was listened to stays.
+{
+  const withGone = [play('gone', 0, { artist: 'Artist A', album: 'Album a' }), play('lost', 0, { artist: 'Only Lost' }), ...history];
+  const stats = computeStats(withGone, '7d', lookup, now);
+  assert.deepEqual(getRecentTracks(withGone, 2, lookup).map((event) => event.trackId), ['a', 'b'], 'the next songs fill the shelf');
+  assert.deepEqual(stats.topTracks.map((song) => song.id), ['a', 'b']);
+  assert.deepEqual(stats.topArtists.map((artist) => [artist.name, artist.trackId, artist.plays]), [['Artist A', 'a', 3]], 'an artist shows a cover that is still there');
+  assert.equal(stats.topAlbums[0].trackId, 'a');
+  assert.equal(stats.plays, week.plays + 2);
+}
 
 const calendar = getCalendar(history, lookup, 2, now);
 assert.equal(calendar.columns.length, 2);

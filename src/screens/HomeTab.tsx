@@ -227,7 +227,7 @@ export const HomeTab = memo(function HomeTab({
       todaySeconds: week.days.filter((day) => day.seconds !== null).at(-1)?.seconds ?? 0,
       streak: getStreaks(history),
       coverage: getLibraryCoverage(history, tracks),
-      recent: getRecentTracks(history, 12),
+      recent: getRecentTracks(history, 12, lookup),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `today`: the stats read the clock, so they rebuild when the day turns.
   }, [goalSeconds, history, today, tracks, tracksById, weekStart]);

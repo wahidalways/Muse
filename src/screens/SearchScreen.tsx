@@ -320,7 +320,7 @@ function SongsFirst({
   const styles = useAppStyles();
   const recent = useMemo(
     () =>
-      getRecentTracks(history, 8)
+      getRecentTracks(history, 8, (id) => byId.get(id))
         .map((event) => byId.get(event.trackId))
         .filter((track): track is MusicTrack => track !== undefined),
     [byId, history],
