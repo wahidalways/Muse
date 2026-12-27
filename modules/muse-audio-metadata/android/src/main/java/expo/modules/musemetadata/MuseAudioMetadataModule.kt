@@ -30,6 +30,7 @@ import android.os.Looper
 import android.provider.BaseColumns
 import android.provider.MediaStore
 import android.util.Size
+import android.view.View
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
