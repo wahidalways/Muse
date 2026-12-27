@@ -1706,7 +1706,7 @@ function LibraryTabBase({
                   onPress={() => {
                     const list = groupMenu.tracks;
                     setGroupMenu(null);
-                    // After the menu has gone: Android's own confirm comes up next.
+                    // After the menu has gone: the confirm comes up next.
                     setTimeout(() => onDeleteTracks(list), 260);
                   }}
                 />

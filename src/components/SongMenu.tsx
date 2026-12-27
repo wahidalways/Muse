@@ -215,7 +215,7 @@ function SongMenuBody({
         />
       )}
       {extra}
-      {/* Always shown, so it is easy to find. Android asks to confirm before
+      {/* Always shown, so it is easy to find. Muse asks to confirm before
           anything is deleted; sample songs explain why they cannot be. */}
       <SheetRow
         icon={<ControlIcon name="delete" size={18} tone="muted" />}

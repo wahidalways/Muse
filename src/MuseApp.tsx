@@ -388,7 +388,7 @@ export function MuseApp({
    * saved, so Cancel never restores an old snapshot.
    */
   const [formatsBeforeEdit, setFormatsBeforeEdit] = useState<Record<string, string[]> | null>(null);
-  /** Asking before deleting files that cannot go to the trash; Delete runs deleteSongs again, confirmed. */
+  /** Asking before deleting songs; Delete runs deleteSongs again, confirmed. */
   const [deleteConfirm, setDeleteConfirm] = useState<(ConfirmRequest & { picked: MusicTrack[] }) | null>(null);
   const [hasSavedFolderRules, setHasSavedFolderRules] = useState(expoDemo !== null);
   const [errorMessage, setErrorMessage] = useState('');
@@ -884,25 +884,27 @@ export function MuseApp({
     setTrackMenu({ track, playlistId });
   }, []);
   /**
-   * Deletes a song's file after Android's own confirm dialog, then takes it
+   * Deletes a song's file once Muse has asked (Android's own prompt does not
+   * come up on every phone), then takes it
    * out of the library, its saved copy, the queue and every playlist. Plays
    * stay in history, so stats do not change.
    */
   const deleteSongs = useCallback(
     async (picked: MusicTrack[], confirmed = false) => {
       const list = picked.filter(canDeleteTrack);
-      // Files Android cannot trash (picked folders, All files access) get no
-      // Android prompt and are gone for good, so Muse asks first.
+      // Files Android cannot trash (picked folders, All files access) are gone for good.
       const permanent = list.filter((track) => track.id.startsWith('doc-')).length;
-      if (permanent > 0 && !confirmed) {
+      if (list.length > 0 && !confirmed) {
         setDeleteConfirm({
           picked,
           eyebrow: 'DELETE FROM PHONE',
           title: list.length === 1 ? `Delete "${list[0].title}"?` : `Delete ${formatSongCount(list.length)}?`,
           message:
-            permanent === list.length
-              ? 'These files cannot go to the trash, so they are deleted for good.'
-              : `${permanent} of them cannot go to the trash and are deleted for good. The rest go to the trash.`,
+            permanent === 0
+              ? `${list.length === 1 ? 'It goes' : 'They go'} to your phone's trash, which Android empties after 30 days.`
+              : permanent === list.length
+                ? 'These files cannot go to the trash, so they are deleted for good.'
+                : `${permanent} of them cannot go to the trash and are deleted for good. The rest go to the trash.`,
           confirmLabel: 'Delete',
           cancelLabel: 'Keep',
           destructive: true,
