@@ -195,6 +195,12 @@ function ChangeCoverBody({ track, onConfirm }: { track: MusicTrack; onConfirm: (
   // Pictures saved for this song, read again after each save or removal. The one in use as "Your photo" or as
   // a file picture shows on that tile instead.
   const [saved, setSaved] = useState(() => savedCovers(track.id));
+  // The original's copy goes by itself once the song's file is put back (coverFiles.ts).
+  const [savedWith, setSavedWith] = useState(cover);
+  if (cover !== savedWith) {
+    setSavedWith(cover);
+    setSaved(savedCovers(track.id));
+  }
   const savedTiles = saved.filter(
     (file) => !(cover?.kind === 'image' && cover.uri === file.uri && (cover.ref === 'photo' || cover.ref.startsWith('file:'))),
   );
