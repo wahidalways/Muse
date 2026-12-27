@@ -707,6 +707,14 @@ console.log('update checks passed');
     const found = await checkForUpdate('9.8.0');
     assert.equal(found.status, 'available');
     assert.equal(found.cards.items[0].title, 'One', 'the daily check carries the cards');
+    // GitHub's API limit is per address, which a mobile network shares: the release page answers instead.
+    let page = 'https://github.com/wahidalways/Muse/releases/tag/v9.9';
+    globalThis.fetch = async (url) => (url.includes('api.github.com') ? new Response('{}', { status: 403 }) : { ok: true, url: page });
+    const byPage = await checkForUpdate('9.8.0');
+    assert.deepEqual([byPage.status, byPage.version, byPage.url, byPage.apkUrl], ['available', '9.9', page, null]);
+    assert.equal((await checkForUpdate('9.9.0')).status, 'latest');
+    page = 'https://github.com/wahidalways/Muse/releases';
+    assert.equal((await checkForUpdate('9.8.0')).status, 'error', 'an address without a version is no answer');
   } finally {
     globalThis.fetch = realFetch;
   }

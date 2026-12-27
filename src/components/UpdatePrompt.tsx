@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Linking, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { AppState, Linking, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedRef,
   useAnimatedScrollHandler,
@@ -579,7 +579,8 @@ function UpdateBody({
 /**
  * Runs once Muse is on screen (after the launch screen): What's new once
  * after an update, else the daily update check. Quiet when offline, up to
- * date, turned off or paused.
+ * date, turned off or paused. Looks again each time Muse comes back to the
+ * front, so a start without internet does not lose the day's check.
  */
 export function UpdatePrompt({ enabled }: { enabled: boolean }) {
   const [whatsNew, setWhatsNew] = useState<AvailableUpdate | null>(null);
@@ -590,7 +591,8 @@ export function UpdatePrompt({ enabled }: { enabled: boolean }) {
       return;
     }
     let isActive = true;
-    void (async () => {
+    let isLooking = false;
+    const look = async () => {
       await updatePromptReady;
       const prompt = getUpdatePrompt();
       const now = Date.now();
@@ -628,9 +630,24 @@ export function UpdatePrompt({ enabled }: { enabled: boolean }) {
       if (result.status === 'available' && !isSnoozed(getUpdatePrompt(), now)) {
         setUpdate(result);
       }
-    })();
+    };
+    const start = () => {
+      if (!isLooking) {
+        isLooking = true;
+        void look().finally(() => {
+          isLooking = false;
+        });
+      }
+    };
+    start();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        start();
+      }
+    });
     return () => {
       isActive = false;
+      subscription.remove();
     };
   }, [enabled]);
 
