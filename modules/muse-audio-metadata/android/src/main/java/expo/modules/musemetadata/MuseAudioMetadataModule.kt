@@ -246,6 +246,8 @@ class MuseAudioMetadataModule : Module() {
             runCatching { com.facebook.drawee.backends.pipeline.Fresco.getImagePipeline().clearMemoryCaches() }
             // React Native skips Android's "hidden" warning; this level makes the JavaScript engine tidy up.
             appContext.reactContext?.applicationContext?.let { (it as? Application)?.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) }
+            // The covers let go above stay in memory until Java's own clean-up, and Android may freeze Muse before it.
+            Thread { Runtime.getRuntime().gc() }.start()
           }
         }
       }, CLEAR_AFTER_MS)
