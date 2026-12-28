@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Muse",
+    "name": "Muse Test",
     "slug": "muse-offline-player",
     "version": "2.1.0",
     "orientation": "portrait",
@@ -141,7 +141,7 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.muse.offlineplayer",
+      "package": "com.muse.offlineplayer.test",
       "versionCode": 19,
       "allowBackup": false,
       "blockedPermissions": [
