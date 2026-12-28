@@ -1335,7 +1335,7 @@ function PlaylistActions({
             });
           })}
         />
-        <SheetRow icon={<ControlIcon name="delete" size={18} tone="muted" />} label="Delete playlist" danger onPress={confirmDelete} />
+        <SheetRow icon={<ControlIcon name="delete" size={18} tone="danger" />} label="Delete playlist" danger onPress={confirmDelete} />
       </Sheet>
       <AddSongsSheet playlist={playlist} tracks={allTracks} visible={sheet === 'add'} onClose={close} />
       <CoverPickerSheet playlist={playlist} tracks={songs} visible={sheet === 'cover'} onClose={close} />

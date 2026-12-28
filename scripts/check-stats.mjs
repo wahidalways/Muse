@@ -215,9 +215,9 @@ assert.equal(formatPlayCount(1200), '1,200 plays');
 // Dynamic accent: nearest Muse hue; grey or missing covers keep the chosen one.
 // The swatches as in src/theme/theme.ts.
 const ACCENTS = [
-  { id: 'lime', swatch: '#A4D65E' }, { id: 'ocean', swatch: '#4D9DD1' }, { id: 'violet', swatch: '#8A6AD6' },
-  { id: 'sunset', swatch: '#C88732' }, { id: 'rose', swatch: '#E2558A' },
-  { id: 'coral', swatch: '#D56B68' }, { id: 'teal', swatch: '#4C9B91' },
+  { id: 'lime', swatch: '#A4D65E' }, { id: 'ocean', swatch: '#1496FF' }, { id: 'violet', swatch: '#8B5CF6' },
+  { id: 'sunset', swatch: '#FF8A1F' }, { id: 'rose', swatch: '#E2558A' },
+  { id: 'coral', swatch: '#FF6F61' }, { id: 'teal', swatch: '#00BFA6' },
   { id: 'red', swatch: '#E11D2A' },
 ];
 assert.equal(accentForCover({ hue: 205, colorfulness: 0.4 }, 'lime', ACCENTS), 'ocean');
@@ -225,8 +225,8 @@ assert.equal(accentForCover({ hue: 95, colorfulness: 0.4 }, 'rose', ACCENTS), 'l
 assert.equal(accentForCover({ hue: 270, colorfulness: 0.4 }, 'lime', ACCENTS), 'violet', 'purple covers');
 assert.equal(accentForCover({ hue: 30, colorfulness: 0.4 }, 'lime', ACCENTS), 'sunset');
 assert.equal(accentForCover({ hue: 335, colorfulness: 0.4 }, 'lime', ACCENTS), 'rose');
-// Coral sits at about 2 degrees: 359 is 2.6 away across 0, not 357.
-assert.equal(accentForCover({ hue: 359, colorfulness: 0.4 }, 'lime', ACCENTS), 'coral', 'wraps around 0');
+// Coral sits at about 5 degrees: 359 is 6 away across 0, not 354 (Red, at 356, is left out: it is closer still).
+assert.equal(accentForCover({ hue: 359, colorfulness: 0.4 }, 'lime', ACCENTS.filter(({ id }) => id !== 'red')), 'coral', 'wraps around 0');
 assert.equal(accentForCover({ hue: 352, colorfulness: 0.4 }, 'lime', ACCENTS), 'red');
 assert.equal(accentForCover({ hue: 170, colorfulness: 0.4 }, 'lime', ACCENTS), 'teal');
 assert.equal(accentForCover({ hue: 205, colorfulness: 0.05 }, 'rose', ACCENTS), 'rose', 'grey cover');

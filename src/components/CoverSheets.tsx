@@ -374,6 +374,7 @@ function ChangeCoverBody({ track, onConfirm }: { track: MusicTrack; onConfirm: (
           accessibilityLabel="Search for a cover"
           placeholder="Artist and album"
           placeholderTextColor={String(styles.coverMessageText.color)}
+          selectionColor={String(styles.libraryTrackTitleCurrent.color)}
           style={styles.coverSearchInput}
         />
         {query.length > 0 && (

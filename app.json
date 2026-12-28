@@ -70,7 +70,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F5F6F0",
+          "backgroundColor": "#F2F2F5",
           "image": "./assets/splash-bars-light.png",
           "imageWidth": 46,
           "resizeMode": "contain",

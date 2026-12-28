@@ -152,7 +152,7 @@ export const MiniPlayer = memo(function MiniPlayer({
   }, [joined]);
   return (
     <Animated.View ref={cardRef} onLayout={measure} collapsable={false} style={handOffStyle}>
-    <Shell blurTarget={blurTarget} radius={CARD_RADIUS} bare={isBare} style={[styles.miniPlayer, joined && joinedStyle]}>
+    <Shell blurTarget={blurTarget} radius={CARD_RADIUS} bare={isBare} closeShadow style={[styles.miniPlayer, joined && joinedStyle]}>
       <View style={styles.miniPlayerTop}>
         <GestureDetector gesture={swipe.gesture}>
           <AnimatedPressable

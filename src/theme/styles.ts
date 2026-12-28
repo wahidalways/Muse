@@ -2375,7 +2375,7 @@ const styleDefinitions = {
   /** The row under the main button keeps its room in every state. */
   updateUnder: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   /** The APK size beside Update, quieter than the word. */
-  updateSize: { fontWeight: '400', opacity: 0.78 },
+  updateSize: { fontWeight: '400' },
   updateErrorLine: { color: '#EAA38E', fontSize: 13.5, lineHeight: 19, textAlign: 'center' },
   updateErrorLink: {
     color: colors.muted,
@@ -3905,7 +3905,7 @@ const styleDefinitions = {
     backgroundColor: '#252C20',
   },
   prefRowDisabled: {
-    opacity: 0.45,
+    opacity: 0.6,
   },
   prefRowCopy: {
     flex: 1,
@@ -4523,7 +4523,7 @@ const styleDefinitions = {
 } as const;
 
 /** Accent-filled buttons and the text on them: the accent's fill colour and its label colour (theme.ts lightFill/onLightFill in light). */
-const ACTION_FILLS = new Set(['lnButtonAcc', 'lnPlay', 'primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone']);
+const ACTION_FILLS = new Set(['lnButtonAcc', 'lnPlay', 'primaryButton', 'sheetDone', 'coverSearchButton', 'updateBarFill', 'updateBarDone', 'libraryCheckOn', 'swipeStripArmed', 'coverTileCheck']);
 const ACTION_LABELS = new Set(['lnButtonAccText', 'primaryButtonLabel', 'buttonArrow', 'sheetDoneText', 'coverSearchButtonText', 'updateBarFillText', 'updateGoGlyph']);
 
 function buildStyles(theme: Theme, accent: Accent, isAmoled: boolean) {
@@ -4568,56 +4568,41 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
     // Muse Lime: the app icon's lime.
     lime: {
       primary: '#C4F27A',
-      action: '#C4F27A',
-      onAction: '#24331A',
       muted: '#93BF55',
       surface: '#313E1F',
     },
     violet: {
-      primary: '#C5B3FF',
-      action: '#C5B3FF',
-      onAction: '#271D45',
-      muted: '#9A85E2',
-      surface: '#2A2147',
+      primary: '#A78BFF',
+      muted: '#7C57D6',
+      surface: '#372C5A',
     },
     ocean: {
-      primary: '#8BD7FF',
-      action: '#8BD7FF',
-      onAction: '#173247',
-      muted: '#5AA9D8',
-      surface: '#193247',
+      primary: '#45A4FF',
+      muted: '#0675CA',
+      surface: '#0F375D',
     },
     sunset: {
-      primary: '#FFD18A',
-      action: '#FFD18A',
-      onAction: '#3B2A18',
-      muted: '#D49A4A',
-      surface: '#3B2A18',
+      primary: '#FF8A1F',
+      muted: '#C06300',
+      surface: '#542801',
     },
     coral: {
-      primary: '#FFB0A8',
-      action: '#FFB0A8',
-      onAction: '#4A2423',
-      muted: '#D47F78',
-      surface: '#422625',
+      primary: '#FF6F61',
+      muted: '#BF4B40',
+      surface: '#57221D',
     },
     teal: {
-      primary: '#8DE1D5',
-      action: '#8DE1D5',
-      onAction: '#173E3A',
-      muted: '#5FB3A7',
-      surface: '#1C3835',
+      primary: '#21C8AF',
+      muted: '#009581',
+      surface: '#003F36',
     },
-    // A strong red. Buttons use the deeper shade so white on top stays
-    // readable; text uses the brighter one so it reads on near-black.
     red: {
-      primary: '#FF4D4D',
-      action: '#E11D2A',
-      onAction: '#FFFFFF',
+      primary: '#FF5C5C',
       muted: '#D93A40',
-      surface: '#3D1214',
+      surface: '#521113',
     },
   }[accentTheme] : accentTones(accentTheme).dark;
+  const { darkFill, onDarkFill } = accentOption(accentTheme);
   // Neutral, iOS-style darks: near-black page, grey cards, bright text. The
   // older olive-tinted greys read as murky and washed out, with low contrast
   // for secondary text and icons. Only the accent carries color now.
@@ -4641,21 +4626,19 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
     '#F3F1E9': '#F5F5F7', // the text colour as a fill (Home's ink)
     '#2B3821': accent.surface,
     '#382724': '#3A2422',
+    '#EAA38E': '#FF6961',
   };
   const amoledBackgrounds: Record<string, string> = {
     '#0B0B0C': '#000000',
     '#161618': '#000000',
-    '#18181B': '#050505',
-    '#1C1C1E': '#0E0E0E', // cards: near-black, so they still show on the true-black page
-    '#222225': '#101012',
-    '#242427': '#121214',
-    '#2C2C2E': '#181818', // raised
-    '#333336': '#222224',
-    '#48484A': '#2C2C2E',
-    '#3A2422': '#271A17',
-    [accent.surface]: '#111111',
+    // Each step stands out as much as in Dark (about 1.16 to 1); the accent's tint and the tracks keep Dark's own colour.
+    '#1C1C1E': '#161618', // cards
+    '#222225': '#1E1E20',
+    '#2C2C2E': '#262629', // raised
   };
   const darkBorders: Record<string, string> = {
+    '#11130F': isAmoled ? '#000000' : '#0B0B0C', // a ring in the page colour
+    '#454C3F': '#48484A',
     '#2A3123': '#38383A', // iOS opaque separator
     '#2A3024': '#2C2C2E',
     '#292E23': '#2C2C2E',
@@ -4666,6 +4649,7 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
     '#46513A': '#48484A',
     '#606A54': '#636366',
     '#718B4E': accent.muted,
+    '#EAA38E': '#FF6961',
     '#F3F1E9': '#F5F5F7',
   };
   // Every secondary text and icon tone reads at 4.5:1 or better on the cards.
@@ -4680,7 +4664,7 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
     '#929987': '#A1A1A6',
     '#858D78': '#A1A1A6',
     '#818978': '#A1A1A6',
-    '#EAA38E': '#FF9F8A',
+    '#EAA38E': '#FF6961',
     '#C4F078': accent.primary,
   };
 
@@ -4696,11 +4680,11 @@ function createDarkStyleDefinitions<T extends Record<string, object>>(
             return [property, value];
           }
           const color = value.toUpperCase();
-          if (ACTION_FILLS.has(styleName) && property === 'backgroundColor') {
-            return [property, accent.action];
+          if (ACTION_FILLS.has(styleName) && (property === 'backgroundColor' || property === 'borderColor')) {
+            return [property, darkFill];
           }
           if (ACTION_LABELS.has(styleName) && property === 'color') {
-            return [property, accent.onAction];
+            return [property, onDarkFill];
           }
           if (property === 'backgroundColor') {
             const darkColor = darkBackgrounds[color] ?? value;
@@ -4736,51 +4720,51 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
   accentTheme: Accent,
 ): T {
   const accent = isPresetAccent(accentTheme) ? {
-    // Muse Lime: text deeper than the icon's lime so it reads on light backgrounds (4.7:1); fills and rings keep the lime.
+    // Muse Lime: text deeper than the icon's lime so it reads on light backgrounds and its own tint (4.6:1); fills and rings keep the lime.
     lime: {
-      primary: '#4F7A12',
+      primary: '#477201',
       border: '#A4D65E',
-      surface: '#F2F8E6',
-      tint: '#E9F4D6',
+      surface: '#DBEEC7',
+      tint: '#DBEEC7',
     },
     violet: {
-      primary: '#6644C4',
-      border: '#7556D0',
-      surface: '#F5F2FE',
-      tint: '#ECE6FC',
+      primary: '#7642DB',
+      border: '#8657F0',
+      surface: '#E6E2FF',
+      tint: '#E6E2FF',
     },
     ocean: {
-      primary: '#176A9A',
-      border: '#2478A8',
-      surface: '#F0F7FC',
-      tint: '#E3F1FA',
+      primary: '#0068B7',
+      border: '#007AD4',
+      surface: '#D4E9FF',
+      tint: '#D4E9FF',
     },
     sunset: {
-      primary: '#87520F',
-      border: '#9A5E13',
-      surface: '#FFF8EC',
-      tint: '#FFF0D6',
+      primary: '#9D5000',
+      border: '#FF8A1F',
+      surface: '#FFDFCA',
+      tint: '#FFDFCA',
     },
     coral: {
-      primary: '#A64643',
-      border: '#C26762',
-      surface: '#FFF1EF',
-      tint: '#FFE3E0',
+      primary: '#BC3029',
+      border: '#FF6F61',
+      surface: '#FFDDD8',
+      tint: '#FFDDD8',
     },
     teal: {
-      primary: '#28766E',
-      border: '#4C9B91',
-      surface: '#EAF8F6',
-      tint: '#D9F0ED',
+      primary: '#007464',
+      border: '#00BFA6',
+      surface: '#C1F2E7',
+      tint: '#C1F2E7',
     },
     red: {
       primary: '#C3121C',
       border: '#D11A26',
-      surface: '#FFF1F1',
-      tint: '#FFE1E2',
+      surface: '#FFDDD9',
+      tint: '#FFDDD9',
     },
   }[accentTheme] : accentTones(accentTheme).light;
-  const { lightFill, onLightFill } = accentOption(accentTheme);
+  const { lightFill, onLightFill, lightIcon } = accentOption(accentTheme);
   const transformed = Object.fromEntries(
     Object.entries(definitions).map(([styleName, style]) => [
       styleName,
@@ -4794,7 +4778,7 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
           }
           const color = value.toUpperCase();
           // Accent buttons in light: the accent's fill (Muse Lime's own lime; a mid accent's deep tone) and its label.
-          if (ACTION_FILLS.has(styleName) && property === 'backgroundColor') {
+          if (ACTION_FILLS.has(styleName) && (property === 'backgroundColor' || property === 'borderColor')) {
             return [property, lightFill];
           }
           if (ACTION_LABELS.has(styleName) && property === 'color') {
@@ -4810,7 +4794,7 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
             styleName === 'libraryTopBarSort' &&
             property === 'borderColor'
           ) {
-            return [property, '#B8C4B4'];
+            return [property, '#C0C0C3'];
           }
           if (
             styleName === 'librarySortButtonSelected' &&
@@ -4822,7 +4806,11 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
             styleName === 'librarySortIconLine' &&
             property === 'backgroundColor'
           ) {
-            return [property, '#26302A'];
+            return [property, '#2D2D31'];
+          }
+          // The lit tab's glyph: the brighter icon tone, not the text's.
+          if (styleName === 'bottomTabIconActive' || styleName === 'solidIconActive') {
+            return [property, lightIcon];
           }
           // The accent: fills (bars, dials, sliders, dots) in its fill colour, rings in its border tone, text in its deep tone.
           if (color === '#C4F078') {
@@ -4830,15 +4818,15 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
           }
           // Home's plate is a white card with a hairline in light; the record is ink.
           if (styleName === 'lnPlate') {
-            return [property, property === 'borderColor' ? '#D9DFD1' : '#FFFFFF'];
+            return [property, property === 'borderColor' ? '#DDDDE0' : '#FFFFFF'];
           }
           if (styleName === 'lnDisc' && property === 'backgroundColor') {
-            return [property, '#192218'];
+            return [property, '#1F1F23'];
           }
           // The volume slider's fill, handle and number bubble are in the text colour, which as a background
           // would turn white (the fill vanished on its pale track); the number on the bubble is in the page colour.
           if ((styleName === 'volumeFill' || styleName === 'volumeThumb' || styleName === 'volumeBubble') && property === 'backgroundColor') {
-            return [property, '#192218'];
+            return [property, '#1F1F23'];
           }
           // The player's seal stays Red whatever the accent: Red's light shade.
           if (styleName.startsWith('playerMetaSeal') && color === '#FF4D4D') {
@@ -4846,17 +4834,17 @@ function createLightStyleDefinitions<T extends Record<string, object>>(
           }
           // The play count's chip: a soft grey, not the white other unknown fills become.
           if (styleName === 'playerMetaTally' && property === 'backgroundColor') {
-            return [property, '#E8ECE2'];
+            return [property, '#E2E2E6'];
           }
           if ((styleName === 'volumeBubbleText' || styleName === 'playerMetaSealQuality') && property === 'color') {
-            return [property, '#F5F6F0'];
+            return [property, '#F5F5F8'];
           }
           // Skeleton shapes: white on a near-white page would vanish.
           if (styleName === 'pulseSkel' && property === 'backgroundColor') {
-            return [property, '#E3E8DB'];
+            return [property, '#DEDEE2'];
           }
           if (styleName === 'pulseSkelCard' && property === 'backgroundColor') {
-            return [property, '#ECF0E6'];
+            return [property, '#E8E8EB'];
           }
           if (property === 'backgroundColor') {
             if (color === '#2B3821' || color === '#20271A' || color === '#22291D') {
@@ -4890,87 +4878,89 @@ function toLightColor(property: string, value: string): string {
   }
   if (property === 'backgroundColor') {
     const backgrounds: Record<string, string> = {
-      '#11130F': '#F5F6F0',
-      '#2A3123': '#D9DFD1',
+      '#11130F': '#F2F2F5', // page: deep enough for white cards to stand out
+      '#2A3123': '#DDDDE0',
       '#191C16': '#FFFFFF',
       '#171A14': '#FFFFFF',
       '#1C2118': '#FFFFFF',
-      '#20251B': '#F5F7F2',
-      '#252C20': '#F1F5EF',
-      '#30372A': '#E8EEE5',
-      '#22291D': '#F0F6EA',
-      '#2B3821': '#F1F6EC',
-      '#382724': '#F7EAE5',
-      '#20271A': '#F1F6EC',
-      '#454C3F': '#B9C2AD',
-      '#30362A': '#DCE1D4',
+      '#20251B': '#E6E6E9',
+      '#252C20': '#E6E6E9' /* raised: on the page and on cards */,
+      '#30372A': '#DADADD' /* tracks */,
+      '#22291D': '#F4F4F7',
+      '#2B3821': '#F4F4F7',
+      '#382724': '#ECECEF',
+      '#20271A': '#F4F4F7',
+      '#454C3F': '#BEBEC2',
+      '#30362A': '#DFDFE2',
       '#9CC75F': '#91BA55',
       '#E8EBDD': '#FFFFFF',
       '#FFFFFF': '#FFFFFF',
-      '#818A72': '#C9D2BC',
+      '#818A72': '#CECED2',
       '#F3F4EF': '#FFFFFF',
       '#DDF3B8': '#BCE58A',
-      '#F3F1E9': '#192218',
-      '#7E8771': '#8F9886',
+      '#F3F1E9': '#1F1F23',
+      '#EAA38E': '#C3221C',
+      '#7E8771': '#959598',
     };
     return backgrounds[color] ?? '#FFFFFF';
   }
 
   if (property.toLowerCase().includes('border')) {
     const borders: Record<string, string> = {
-      '#2A3123': '#D9DFD1',
-      '#30362A': '#D7DECF',
-      '#39412F': '#D3DAC9',
-      '#46513A': '#C9D4BD',
-      '#303A27': '#CBD6BE',
-      '#292E23': '#E0E4D9',
-      '#3B4630': '#CAD5BD',
+      '#2A3123': '#DDDDE0',
+      '#30362A': '#DBDBDE',
+      '#39412F': '#D7D7DA',
+      '#46513A': '#D0D0D3',
+      '#303A27': '#D2D2D5',
+      '#292E23': '#E2E2E5',
+      '#3B4630': '#D1D1D4',
       '#718B4E': '#79964E',
-      '#606A54': '#AAB59B',
-      '#2A3024': '#DCE2D4',
+      '#EAA38E': '#C3221C',
+      '#606A54': '#B1B1B4',
+      '#2A3024': '#E0E0E3',
       // A ring in the page color (badges that sit on an avatar).
-      '#11130F': '#F5F6F0',
-      '#F3F1E9': '#192218',
+      '#11130F': '#F2F2F5',
+      '#F3F1E9': '#1F1F23',
     };
     if (color === colors.lime.toUpperCase()) {
       return '#527A2C';
     }
-    return borders[color] ?? '#D9E0D8';
+    return borders[color] ?? '#DEDEE1';
   }
 
   const foregrounds: Record<string, string> = {
     '#C4F078': '#365D1C',
-    '#F3F1E8': '#192218',
-    '#A5A99A': '#515D49',
-    '#C5C9B9': '#34402C',
-    '#858D78': '#526047',
-    '#E4E7DB': '#20291C',
-    '#A5AA9C': '#515E49',
-    '#202719': '#26311F',
-    '#767D6E': '#536047',
-    '#E4E6DB': '#20291C',
-    '#959B8D': '#56624D',
-    '#B3B7A9': '#485442',
-    '#EAA38E': '#A84E35',
-    '#D5D9CC': '#36412F',
-    '#303A27': '#46543A',
-    '#A0A895': '#4C5944',
-    '#B1B6A8': '#485440',
-    '#D4D8CA': '#36412F',
-    '#89917E': '#55624A',
-    '#E7E8DE': '#20291C',
-    '#939B86': '#526047',
-    '#929987': '#59644F',
-    '#818978': '#56614C',
-    '#A84E35': '#A84E35',
-    '#27331D': '#26331D',
-    '#667060': '#475341',
-    '#555B52': '#4A5146',
-    '#777F6E': '#58634F',
-    '#68715F': '#536047',
+    '#F3F1E8': '#1F1F23',
+    '#A5A99A': '#59595C',
+    '#C5C9B9': '#3C3C3F',
+    '#858D78': '#5B5B5F',
+    '#E4E7DB': '#262629',
+    '#A5AA9C': '#5A5A5D',
+    '#202719': '#2E2E31',
+    '#767D6E': '#5C5C5F',
+    '#E4E6DB': '#262629',
+    '#959B8D': '#5E5E61',
+    '#B3B7A9': '#505053',
+    '#EAA38E': '#C3221C',
+    '#D5D9CC': '#3D3D41',
+    '#303A27': '#4F4F53',
+    '#A0A895': '#555558',
+    '#B1B6A8': '#505053',
+    '#D4D8CA': '#3D3D41',
+    '#89917E': '#5E5E61',
+    '#E7E8DE': '#262629',
+    '#939B86': '#5B5B5F',
+    '#929987': '#606063',
+    '#818978': '#5D5D60',
+    '#A84E35': '#C3221C',
+    '#27331D': '#2F2F32',
+    '#667060': '#4F4F52',
+    '#555B52': '#4F4F52',
+    '#777F6E': '#5F5F62',
+    '#68715F': '#5C5C5F',
   };
   if (color === '#FFFFFF') {
     return '#FFFFFF';
   }
-  return foregrounds[color] ?? '#26302A';
+  return foregrounds[color] ?? '#2D2D31';
 }

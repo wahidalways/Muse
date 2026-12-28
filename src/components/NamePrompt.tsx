@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { Pressable } from './Pressable';
 import { Sheet } from './Sheet';
-import { colors, useAppStyles } from '../theme/styles';
+import { useAppStyles } from '../theme/styles';
 
 /** Asks for a playlist name. Save explains itself when the name is empty. */
 export function NamePrompt({
@@ -61,7 +61,8 @@ function NameForm({
         }}
         onSubmitEditing={submit}
         placeholder="My playlist"
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={String(styles.description.color)}
+        selectionColor={String(styles.libraryTrackTitleCurrent.color)}
         returnKeyType="done"
         style={styles.sheetInput}
         value={name}

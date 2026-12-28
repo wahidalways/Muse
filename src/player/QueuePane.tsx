@@ -350,7 +350,7 @@ const QueueList = memo(function QueueList({
         <View style={styles.sheetBody}>
           <SheetRow icon={<ControlIcon name="playlist-add" size={18} tone="accent" />} label="Save as playlist" onPress={() => setSheet('name')} />
           <SheetRow
-            icon={<ControlIcon name="delete" size={18} tone="muted" />}
+            icon={<ControlIcon name="delete" size={18} tone="danger" />}
             label="Clear Up Next"
             danger
             onPress={() => {

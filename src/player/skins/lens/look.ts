@@ -4,30 +4,30 @@ import type { VolumeTone } from '../../volumeControl';
 import type { PaneLook } from '../types';
 
 /**
- * Lens's colours and type ("Muse, grown up"): true black or sage-grey, one
+ * Lens's colours and type ("Muse, grown up"): true black or a clean light grey, one
  * accent kept for "now" (the played waveform, the lyric line playing, the song playing in
  * Up Next, switched-on buttons, the heart). The play button stays neutral.
  */
 const DARK = {
   bg: '#000000',
-  text: '#F2F3EE',
-  muted: '#A0A598',
+  text: '#F2F2F5',
+  muted: '#A3A3A6',
   faint: 'rgba(242, 243, 238, 0.14)',
   // Brighter than light mode's: on black, 0.22 sank the song's shape next to the lit accent.
   waveOff: 'rgba(242, 243, 238, 0.34)',
   // The mock's glass, rgba(52, 54, 50, 0.5), already laid over the background: in the player nothing moves under it.
-  glass: '#1A1B19',
+  glass: '#1A1A1E',
   glassEdge: 'rgba(255, 255, 255, 0.08)',
   glassTop: 'rgba(255, 255, 255, 0.17)',
   glassBottom: 'rgba(255, 255, 255, 0.08)',
-  play: '#F2F3EE',
+  play: '#F2F2F5',
   glyph: '#000000',
   err: '#FF8E7E',
   coverShadow: '0px 24px 44px -20px rgba(0, 0, 0, 0.95)',
   coverEdge: 'rgba(255, 255, 255, 0.08)',
   // The waveform's loupe, which rises above the finger while scrubbing. One ring colour: a lighter top edge would
   // be redrawn on the CPU as it moves.
-  lens: '#20221E',
+  lens: '#212124',
   lensRing: 'rgba(255, 255, 255, 0.2)',
   lensShadow: '0px 6px 14px -4px rgba(0, 0, 0, 0.8)',
   softAlpha: 0.17,
@@ -38,18 +38,18 @@ const DARK = {
 };
 
 const LIGHT: typeof DARK = {
-  bg: '#ECEEE8',
-  text: '#12150F',
-  muted: '#596052',
+  bg: '#EDEDF0',
+  text: '#141417',
+  muted: '#5D5D61',
   faint: 'rgba(18, 21, 15, 0.12)',
-  waveOff: 'rgba(18, 21, 15, 0.17)',
-  // rgba(255, 255, 255, 0.7) over the sage background.
-  glass: '#F9FAF8',
+  waveOff: 'rgba(18, 21, 15, 0.3)',
+  // rgba(255, 255, 255, 0.7) over the grey background.
+  glass: '#F9F9FD',
   glassEdge: 'rgba(255, 255, 255, 0.95)',
   glassTop: '#FFFFFF',
   glassBottom: 'rgba(20, 30, 10, 0.07)',
-  play: '#12150F',
-  glyph: '#ECEEE8',
+  play: '#141417',
+  glyph: '#EDEDF0',
   err: '#B5352A',
   coverShadow: '0px 26px 40px -22px rgba(28, 38, 12, 0.6)',
   coverEdge: 'rgba(0, 0, 0, 0.06)',

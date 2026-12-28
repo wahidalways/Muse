@@ -2,41 +2,23 @@ import { useContext, type ComponentProps } from 'react';
 import { Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { usePreferences } from '../settings/preferences';
-import { ThemeContext, accentOption, isPresetAccent, type Accent, type Theme } from '../theme/theme';
-import { accentTones } from '../theme/accentEngine';
+import { ThemeContext, accentOption, type Accent, type Theme } from '../theme/theme';
 import { useAppStyles } from '../theme/styles';
 
-type IconTone = 'text' | 'muted' | 'accent';
+type IconTone = 'text' | 'muted' | 'accent' | 'danger';
 
 /** Theme colors for icons, matching the text and accent colors. */
 function useIconColor(tone: IconTone): string {
   const { theme, accent } = useContext(ThemeContext);
   if (tone === 'accent') {
-    if (!isPresetAccent(accent)) return theme === 'light' ? accentOption(accent).lightText : accentOption(accent).darkText;
-    return theme === 'light'
-      ? {
-          lime: '#4F7A12',
-          violet: '#6644C4',
-          ocean: '#17678F',
-          sunset: '#9B5B12',
-          coral: '#A64643',
-          teal: '#28766E',
-          red: '#C3121C',
-        }[accent]
-      : {
-          lime: '#C4F27A',
-          violet: '#C5B3FF',
-          ocean: '#8BD7FF',
-          sunset: '#FFD18A',
-          coral: '#FFB0A8',
-          teal: '#8DE1D5',
-          red: '#FF4D4D',
-        }[accent];
+    return theme === 'light' ? accentOption(accent).lightIcon : accentOption(accent).darkText;
   }
+  // As the label of a row that deletes (sheetRowDanger).
+  if (tone === 'danger') return theme === 'light' ? '#C3221C' : '#FF6961';
   if (tone === 'muted') {
-    return theme === 'light' ? '#767D6E' : '#AEAEB2';
+    return theme === 'light' ? '#646467' : '#AEAEB2';
   }
-  return theme === 'light' ? '#202719' : '#F5F5F7';
+  return theme === 'light' ? '#252528' : '#F5F5F7';
 }
 
 export type ControlIconName =
@@ -302,22 +284,8 @@ export function PlaybackGlyph({
 }) {
   const { theme, accent } = useContext(ThemeContext);
   const textColor = useIconColor('text');
-  // In light mode accent buttons use the accent's strong shade, so the glyph
-  // on them is white. In dark mode they use the light shade, so it is dark.
-  const actionColor =
-    theme === 'light'
-      ? '#FFFFFF'
-      : !isPresetAccent(accent)
-        ? accentTones(accent).dark.onAction
-        : {
-          lime: '#24331A',
-          violet: '#271D45',
-          ocean: '#173247',
-          sunset: '#3B2A18',
-          coral: '#4A2423',
-          teal: '#173E3A',
-          red: '#FFFFFF',
-        }[accent];
+  // The glyph takes the accent fill's own label colour: dark on a bright fill (Lime, Sunset), white on a deep one.
+  const actionColor = theme === 'light' ? accentOption(accent).onLightFill : accentOption(accent).onDarkFill;
 
   const glyphSize = opticalSize(PLAYBACK_GLYPHS[mode], size * 1.5);
   return (
@@ -340,12 +308,12 @@ export function PlaybackGlyph({
 
 /**
  * The play button in the accent, as its other fills show it: in light mode the accent's fill (Muse Lime's own
- * lime, a mid accent's deep tone) under its label colour, in dark mode bright under the accent's own deep shade.
+ * lime, a mid accent's deep tone) under its label colour, in dark mode its darkFill, the same way.
  * Every accent's glyph reads at 4.5:1 or more in both modes.
  */
 function accentPlay(theme: Theme, accent: Accent): { background: string; glyph: string } {
   const option = accentOption(accent);
-  return theme === 'light' ? { background: option.lightFill, glyph: option.onLightFill } : { background: option.darkText, glyph: option.darkSurface };
+  return theme === 'light' ? { background: option.lightFill, glyph: option.onLightFill } : { background: option.darkFill, glyph: option.onDarkFill };
 }
 
 /**

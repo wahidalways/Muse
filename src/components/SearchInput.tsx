@@ -1,7 +1,7 @@
 import type { ComponentRef, Ref } from 'react';
 import { TextInput } from 'react-native';
 import { Pressable } from './Pressable';
-import { colors, useAppStyles } from '../theme/styles';
+import { useAppStyles } from '../theme/styles';
 import { CloseIcon, ControlIcon } from './icons';
 
 /**
@@ -41,9 +41,9 @@ export function SearchInput({
         onFocus={() => onFocusChange?.(true)}
         onBlur={() => onFocusChange?.(false)}
         placeholder={placeholder}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={String(styles.description.color)}
         returnKeyType="search"
-        selectionColor={colors.lime}
+        selectionColor={String(styles.libraryTrackTitleCurrent.color)}
         style={styles.searchFieldInput}
         value={query}
       />

@@ -821,7 +821,7 @@ export const b = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   dim: {
-    opacity: 0.4,
+    opacity: 0.6,
   },
   pane: {
     position: 'absolute',

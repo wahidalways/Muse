@@ -1700,7 +1700,7 @@ function LibraryTabBase({
                   onPress={() => closeGroupMenu(() => onExcludeFolder(groupMenu.key, groupMenu.title))}
                 />
                 <SheetRow
-                  icon={<ControlIcon name="delete" size={18} tone="muted" />}
+                  icon={<ControlIcon name="delete" size={18} tone="danger" />}
                   label="Delete from phone"
                   detail={`${formatSongCount(groupMenu.tracks.length)}. Other files stay`}
                   danger
@@ -1743,7 +1743,7 @@ function SelectAction({
       }}
       style={({ pressed }) => [styles.librarySelectAction, pressed && styles.libraryActionPressed]}
     >
-      <ControlIcon name={icon} size={20} tone={danger ? 'muted' : 'accent'} />
+      <ControlIcon name={icon} size={20} tone={danger ? 'danger' : 'accent'} />
       <Text style={[styles.librarySelectActionText, danger && styles.sheetRowDanger]}>{label}</Text>
     </Pressable>
   );

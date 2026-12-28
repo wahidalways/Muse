@@ -9,6 +9,7 @@ import { SurpriseButton } from '../../components/SurpriseButton';
 import { funkyName } from '../../settings/funkyNames';
 import { Sheet, SheetRow } from '../../components/Sheet';
 import { Avatar, PRESETS } from '../../components/Avatar';
+import { inkOn } from '../../components/PaletteSheet';
 import { PressableScale } from '../../components/PressableScale';
 import { usePlayButtonColors } from '../../components/icons';
 import {
@@ -177,7 +178,7 @@ function Editor({ onSaved, onDirty, onCustomize }: { onSaved: () => void; onDirt
           <PressableScale accessibilityRole="button" accessibilityLabel={hasPhoto ? 'Change photo' : 'Choose a photo'} onPress={pickPhoto}>
             <Avatar profile={draft} size={72} />
             <View style={[styles.profileCamBadge, styles.pulseFill]}>
-              <Ionicons accessible={false} name="camera" size={13} color="#11130F" />
+              <Ionicons accessible={false} name="camera" size={13} color={inkOn(String(styles.pulseFill.backgroundColor))} />
             </View>
           </PressableScale>
           <View style={styles.homeSongCopy}>
@@ -202,6 +203,7 @@ function Editor({ onSaved, onDirty, onCustomize }: { onSaved: () => void; onDirt
               maxLength={NAME_LIMIT}
               placeholder="Your name"
               placeholderTextColor={muted}
+              selectionColor={String(styles.libraryTrackTitleCurrent.color)}
               autoComplete="nickname"
               autoCapitalize="words"
               returnKeyType="done"
@@ -301,7 +303,7 @@ function Choice({ size, label, on, onPress, children }: { size: number; label: s
       {on && <View pointerEvents="none" style={[styles.profileRing, { borderRadius: size / 2 + 4 }]} />}
       {on && (
         <View style={[styles.profileTick, styles.pulseFill]}>
-          <Ionicons accessible={false} name="checkmark" size={11} color="#11130F" />
+          <Ionicons accessible={false} name="checkmark" size={11} color={inkOn(String(styles.pulseFill.backgroundColor))} />
         </View>
       )}
     </Pressable>

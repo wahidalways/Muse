@@ -8,7 +8,7 @@ import { addToPlaylist, type Playlist } from '../library/playlists';
 import { AlbumArtwork } from './AlbumArtwork';
 import { ControlIcon } from './icons';
 import { Sheet } from './Sheet';
-import { colors, useAppStyles } from '../theme/styles';
+import { useAppStyles } from '../theme/styles';
 import { formatSongCount } from '../utils/format';
 
 const NO_ANCHOR = { disabled: true };
@@ -64,7 +64,8 @@ export function AddSongsSheet({
           accessibilityLabel="Search songs to add"
           onChangeText={setSearch}
           placeholder="Search songs, artists, albums"
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={String(styles.description.color)}
+          selectionColor={String(styles.libraryTrackTitleCurrent.color)}
           style={styles.sheetInput}
           value={search}
         />

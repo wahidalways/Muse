@@ -121,7 +121,7 @@ function showTogether(show: () => void) {
 
 /** Where the native module keeps the list covers (readBestThumb, readArtworkFile). */
 function coverFolder(): string {
-  return (savedFolder ??= `${Paths.cache.uri.replace(/\/*$/, '')}/muse-artwork`);
+  return (savedFolder ??= `${(Paths.cache.uri ?? '').replace(/\/*$/, '')}/muse-artwork`);
 }
 let savedFolder: string | undefined;
 
