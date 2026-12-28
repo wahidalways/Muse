@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The playback card, closed: Android gives it 48 dp. Only views RemoteViews allows; filled in by MuseCard.kt. The panel is the card's own colour, for phones that ignore a coloured notification. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="48dp">
+  <ImageView android:id="@+id/muse_card_panel" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/muse_card_panel" android:importantForAccessibility="no" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="4dp" android:paddingEnd="2dp">
+    <ImageView android:id="@+id/muse_card_cover" android:layout_width="40dp" android:layout_height="40dp" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:orientation="vertical">
+      <TextView android:id="@+id/muse_card_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false" android:textSize="15sp" android:textStyle="bold" />
+      <ImageView android:id="@+id/muse_card_wave" android:layout_width="match_parent" android:layout_height="18dp" android:layout_marginTop="3dp" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <FrameLayout android:id="@+id/muse_card_toggle" android:layout_width="40dp" android:layout_height="40dp">
+      <ImageView android:id="@+id/muse_card_key" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/muse_card_key" android:importantForAccessibility="no" />
+      <ImageView android:id="@+id/muse_card_glyph" android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center" android:src="@drawable/muse_card_play" android:importantForAccessibility="no" />
+    </FrameLayout>
+    <ImageView android:id="@+id/muse_card_next" android:layout_width="40dp" android:layout_height="40dp" android:padding="8dp" android:src="@drawable/muse_card_next" android:contentDescription="Next song" />
+  </LinearLayout>
+</FrameLayout>

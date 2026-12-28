@@ -1202,54 +1202,7 @@ class MuseAudioMetadataModule : Module() {
     val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
       ?: return null
     try {
-      val hsv = FloatArray(3)
-      // Per slice: colorful area, the direction of its hues (to average them
-      // around the wheel) and its saturation.
-      val amount = DoubleArray(HUE_SLICES)
-      val x = DoubleArray(HUE_SLICES)
-      val y = DoubleArray(HUE_SLICES)
-      val saturation = DoubleArray(HUE_SLICES)
-      var brightness = 0.0
-      val pixels = bitmap.width * bitmap.height
-      for (px in 0 until bitmap.width) {
-        for (py in 0 until bitmap.height) {
-          Color.colorToHSV(bitmap.getPixel(px, py), hsv)
-          val colorfulness = (hsv[1] * hsv[2]).toDouble()
-          val slice = (hsv[0] / 360f * HUE_SLICES).toInt().coerceIn(0, HUE_SLICES - 1)
-          val angle = Math.toRadians(hsv[0].toDouble())
-          amount[slice] += colorfulness
-          x[slice] += cos(angle) * colorfulness
-          y[slice] += sin(angle) * colorfulness
-          saturation[slice] += hsv[1] * colorfulness
-          brightness += hsv[2]
-        }
-      }
-      val total = amount.sum()
-      if (pixels == 0 || total == 0.0) {
-        return null
-      }
-      // A slice with its two neighbours, so a color on a slice edge counts whole.
-      fun window(slice: Int) = (-1..1).map { (slice + it + HUE_SLICES) % HUE_SLICES }
-      fun area(slice: Int) = window(slice).sumOf { amount[it] }
-      fun hueAt(slice: Int): Double {
-        val parts = window(slice)
-        return (Math.toDegrees(atan2(parts.sumOf { y[it] }, parts.sumOf { x[it] })) + 360.0) % 360.0
-      }
-      val main = (0 until HUE_SLICES).maxByOrNull { area(it) } ?: return null
-      val colors = mutableMapOf(
-        "hue" to hueAt(main),
-        "colorfulness" to total / pixels,
-        "saturation" to window(main).sumOf { saturation[it] } / area(main),
-        "lightness" to brightness / pixels,
-      )
-      // Three slices (45 degrees) away at least: another color, not a shade of the first.
-      val second = (0 until HUE_SLICES)
-        .filter { minOf(abs(it - main), HUE_SLICES - abs(it - main)) >= 3 }
-        .maxByOrNull { area(it) }
-      if (second != null && area(second) >= area(main) * SECOND_COLOR_SHARE) {
-        colors["secondHue"] = hueAt(second)
-      }
-      return colors
+      return colorsOf(bitmap)
     } finally {
       bitmap.recycle()
     }
@@ -1504,4 +1457,56 @@ private class CrashRecorder(
     }
     previous?.uncaughtException(thread, error)
   }
+}
+
+/** The colours of a small picture (see colorOf). The playback card reads its cover's with it too. */
+internal fun colorsOf(bitmap: android.graphics.Bitmap): Map<String, Double>? {
+  val hsv = FloatArray(3)
+  // Per slice: colorful area, the direction of its hues (to average them
+  // around the wheel) and its saturation.
+  val amount = DoubleArray(HUE_SLICES)
+  val x = DoubleArray(HUE_SLICES)
+  val y = DoubleArray(HUE_SLICES)
+  val saturation = DoubleArray(HUE_SLICES)
+  var brightness = 0.0
+  val pixels = bitmap.width * bitmap.height
+  for (px in 0 until bitmap.width) {
+    for (py in 0 until bitmap.height) {
+      Color.colorToHSV(bitmap.getPixel(px, py), hsv)
+      val colorfulness = (hsv[1] * hsv[2]).toDouble()
+      val slice = (hsv[0] / 360f * HUE_SLICES).toInt().coerceIn(0, HUE_SLICES - 1)
+      val angle = Math.toRadians(hsv[0].toDouble())
+      amount[slice] += colorfulness
+      x[slice] += cos(angle) * colorfulness
+      y[slice] += sin(angle) * colorfulness
+      saturation[slice] += hsv[1] * colorfulness
+      brightness += hsv[2]
+    }
+  }
+  val total = amount.sum()
+  if (pixels == 0 || total == 0.0) {
+    return null
+  }
+  // A slice with its two neighbours, so a color on a slice edge counts whole.
+  fun window(slice: Int) = (-1..1).map { (slice + it + HUE_SLICES) % HUE_SLICES }
+  fun area(slice: Int) = window(slice).sumOf { amount[it] }
+  fun hueAt(slice: Int): Double {
+    val parts = window(slice)
+    return (Math.toDegrees(atan2(parts.sumOf { y[it] }, parts.sumOf { x[it] })) + 360.0) % 360.0
+  }
+  val main = (0 until HUE_SLICES).maxByOrNull { area(it) } ?: return null
+  val colors = mutableMapOf(
+    "hue" to hueAt(main),
+    "colorfulness" to total / pixels,
+    "saturation" to window(main).sumOf { saturation[it] } / area(main),
+    "lightness" to brightness / pixels,
+  )
+  // Three slices (45 degrees) away at least: another color, not a shade of the first.
+  val second = (0 until HUE_SLICES)
+    .filter { minOf(abs(it - main), HUE_SLICES - abs(it - main)) >= 3 }
+    .maxByOrNull { area(it) }
+  if (second != null && area(second) >= area(main) * SECOND_COLOR_SHARE) {
+    colors["secondHue"] = hueAt(second)
+  }
+  return colors
 }

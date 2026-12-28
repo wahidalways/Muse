@@ -1,8 +1,11 @@
 package expo.modules.musemetadata.playback
 
+import android.app.PendingIntent
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
+import android.widget.RemoteViews
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
@@ -48,6 +51,23 @@ object MusePlayback {
   @JvmStatic
   fun onNotificationAction(action: String) {
     actionListener?.invoke(action)
+  }
+
+  // ---- Muse's own playback card (MuseHooks calls these by name) ----
+
+  @JvmStatic
+  fun cardColor(context: Context, artwork: Bitmap?): Int = MuseCard.color(context, artwork)
+
+  @JvmStatic
+  fun cardViews(
+    context: Context, open: Boolean, title: String, artist: String, artwork: Bitmap?,
+    positionMs: Long, durationMs: Long, isPlaying: Boolean, actions: Array<PendingIntent>,
+  ): RemoteViews = MuseCard.views(context, open, title, artist, artwork, positionMs, durationMs, isPlaying, favorite, actions)
+
+  /** The song's waveform for the card; empty while it is not known. */
+  fun setNotificationWaveform(bars: List<Double>) {
+    MuseCard.waveform = if (bars.isEmpty()) null else FloatArray(bars.size) { bars[it].toFloat() }
+    refresh?.run()
   }
 
   fun setNotificationButtons(favorite: Int, shuffle: Int) {

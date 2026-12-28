@@ -234,6 +234,11 @@ class MuseFilesModule : Module() {
       MusePlayback.setNotificationButtons(favorite, shuffle)
     }
 
+    // 0 to 1 a bar, for the playback card; empty when the song has none yet.
+    Function("setNotificationWaveform") { bars: List<Double> ->
+      MusePlayback.setNotificationWaveform(bars)
+    }
+
     OnStartObserving("onNotificationAction") {
       MusePlayback.actionListener = { sendEvent("onNotificationAction", mapOf("action" to it)) }
     }

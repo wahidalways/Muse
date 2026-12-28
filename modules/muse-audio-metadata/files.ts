@@ -54,6 +54,7 @@ type NativeFiles = {
   addListener(event: 'onUpdateStatus', listener: (status: UpdateStatus) => void): { remove(): void };
   // Missing from builds made before them.
   setNotificationButtons?(favorite: number, shuffle: number): void;
+  setNotificationWaveform?(bars: number[]): void;
   addListener(event: 'onNotificationAction', listener: (event: { action: NotificationAction }) => void): { remove(): void };
 };
 
@@ -196,6 +197,15 @@ export function setNotificationButtons(favorite: boolean | null, shuffle: boolea
     native?.setNotificationButtons?.(state(favorite), state(shuffle));
   } catch {
     // An older build without the buttons: nothing to update.
+  }
+}
+
+/** The waveform on the playback card: empty while the song has none, which draws a plain line. */
+export function setNotificationWaveform(bars: number[]): void {
+  try {
+    native?.setNotificationWaveform?.(bars);
+  } catch {
+    // An older build without the card: nothing to update.
   }
 }
 
