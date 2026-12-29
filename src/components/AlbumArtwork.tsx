@@ -214,17 +214,40 @@ export function makeCoversAhead(
 
 type ArtworkState = { uri: string | null; pending: boolean };
 const NO_COVER: ArtworkState = { uri: null, pending: false };
+const BEING_MADE: ArtworkState = { uri: null, pending: true };
+
+/** An image that would not load, and how many times since it last did. Per address: a recycled row shows another song. */
+type Failed = { uri: string; times: number } | null;
+const timesFailed = (failed: Failed, uri: string | null) => (failed !== null && failed.uri === uri ? failed.times : 0);
 
 /**
  * The image address to show for a track (null: it has none), and whether the
  * phone is still being asked. Off while Muse art or the song's own cover shows,
  * so no cover is read at all.
+ *
+ * `remake`: the saved file would not load. Covers are kept in the cache folder, which Android empties when the phone
+ * runs short of space (or the owner does, in App info), also while Muse runs; Muse still held the old address, showed
+ * Muse art in its place and never asked again until it was closed. The phone is asked again: it makes a missing file.
  */
-function useArtworkUri(track: MusicTrack, variant: Variant, best: boolean, enabled: boolean): ArtworkState {
+function useArtworkUri(
+  track: MusicTrack,
+  variant: Variant,
+  best: boolean,
+  enabled: boolean,
+): ArtworkState & { remake: () => void } {
   const source = track.albumArtUri;
   const isNative = source !== null && needsNativeArtwork(source);
   const key = artworkKey(track.id, variant, best);
   const [loaded, setLoaded] = useState<{ key: string; uri: string | null } | null>(null);
+  const [remaking, setRemaking] = useState<string | null>(null);
+  const remake = () => {
+    if (!enabled || !isNative) {
+      return;
+    }
+    setRemaking(key);
+    const done = () => setRemaking((now) => (now === key ? null : now));
+    void requestArtwork(track.id, variant, best).then(() => (variant === 'thumb' ? showTogether(done) : done()));
+  };
 
   useEffect(() => {
     if (!enabled || !source || !isNative || resolvedArtwork.has(key)) {
@@ -248,22 +271,29 @@ function useArtworkUri(track: MusicTrack, variant: Variant, best: boolean, enabl
     };
   }, [best, enabled, isNative, key, source, track.id, variant]);
 
-  if (!enabled || !source) {
-    return NO_COVER;
-  }
-  if (!isNative) {
-    return { uri: source, pending: false };
-  }
-  if (resolvedArtwork.has(key)) {
-    return { uri: resolvedArtwork.get(key) ?? null, pending: false };
-  }
-  if (loaded?.key === key) {
-    return { uri: loaded.uri, pending: false };
-  }
-  if (variant === 'full') {
-    return { uri: null, pending: true };
-  }
-  return coverRecord(best)[recordKey(track)] === 0 ? NO_COVER : { uri: savedThumb(track, best), pending: true };
+  const state = (): ArtworkState => {
+    if (!enabled || !source) {
+      return NO_COVER;
+    }
+    if (!isNative) {
+      return { uri: source, pending: false };
+    }
+    // Nothing shows meanwhile, so the image is mounted anew, and so loads again, once the file is there.
+    if (remaking === key) {
+      return BEING_MADE;
+    }
+    if (resolvedArtwork.has(key)) {
+      return { uri: resolvedArtwork.get(key) ?? null, pending: false };
+    }
+    if (loaded?.key === key) {
+      return { uri: loaded.uri, pending: false };
+    }
+    if (variant === 'full') {
+      return BEING_MADE;
+    }
+    return coverRecord(best)[recordKey(track)] === 0 ? NO_COVER : { uri: savedThumb(track, best), pending: true };
+  };
+  return { ...state(), remake };
 }
 
 /** What a song's Muse art is drawn from: its album (or folder, or title when untagged). */
@@ -315,12 +345,14 @@ export function AlbumArtwork({
   // Remember which image failed rather than "failed" for this component.
   // Recycled list rows reuse the component for a different song, and that
   // song's art must still get its own try.
-  const [failedUri, setFailedUri] = useState<string | null>(null);
-  // The small one gets a second try once the phone has answered: the first can come before its file is made.
-  const [failedBelow, setFailedBelow] = useState<{ uri: string; times: number } | null>(null);
-  const failures = failedBelow !== null && failedBelow.uri === below ? failedBelow.times : 0;
+  // Each gets a second try once the phone has answered: the first can come before its file is made, or after it was
+  // emptied out of the cache (useArtworkUri's `remake`). One that loads again starts from nought.
+  const [failedBelow, setFailedBelow] = useState<Failed>(null);
+  const [failedAbove, setFailedAbove] = useState<Failed>(null);
+  const failures = timesFailed(failedBelow, below);
+  const failuresAbove = timesFailed(failedAbove, above);
   const showBelow = below !== null && failures < (thumb.pending ? 1 : 2);
-  const showAbove = above !== null && failedUri !== above;
+  const showAbove = above !== null && failuresAbove < 2;
   // Muse art only once it is known there is no cover. While a cover is still
   // being read the tile stays plain, so bright art never flashes before it.
   const art = !showBelow && !showAbove && !thumb.pending && !big.pending ? generatedArtFor(track, artSet) : null;
@@ -362,7 +394,13 @@ export function AlbumArtwork({
           resizeMethod={resizeMethod}
           resizeMultiplier={resizeMultiplier}
           style={styles.playerArtworkImage}
-          onError={() => setFailedBelow({ uri: below, times: failures + 1 })}
+          onError={() => {
+            if (failures === 0) {
+              thumb.remake();
+            }
+            setFailedBelow({ uri: below, times: failures + 1 });
+          }}
+          onLoad={failures > 0 ? () => setFailedBelow(null) : undefined}
           // No fade: recycled rows would visibly flash as they scroll in.
           fadeDuration={0}
         />
@@ -375,7 +413,13 @@ export function AlbumArtwork({
           resizeMethod={resizeMethod}
           resizeMultiplier={resizeMultiplier}
           style={styles.playerArtworkImage}
-          onError={() => setFailedUri(above)}
+          onError={() => {
+            if (failuresAbove === 0) {
+              big.remake();
+            }
+            setFailedAbove({ uri: above, times: failuresAbove + 1 });
+          }}
+          onLoad={failuresAbove > 0 ? () => setFailedAbove(null) : undefined}
           fadeDuration={0}
         />
       )}
