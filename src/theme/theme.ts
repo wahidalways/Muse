@@ -23,95 +23,121 @@ export type AccentOption = {
   /** Fills in any theme (switch tracks, the widget). For a palette accent, its id is the colour as picked. */
   swatch: string;
   lightText: string;
+  /** Light mode's accent icons: brighter than its text, as a glyph reads at 3:1. */
+  lightIcon: string;
   darkText: string;
   lightSurface: string;
   darkSurface: string;
   /** Light mode's accent fills (buttons, play buttons, bars, dials, sliders) and the label or glyph on them. */
   lightFill: string;
   onLightFill: string;
+  /** Dark mode's, the same way: blues, violets and reds in their strong shade under white, not the pastel their text needs. */
+  darkFill: string;
+  onDarkFill: string;
 };
 
 /** The presets, hand-tuned. Rose left on 2026-12-09 for the Palette (anyone on it keeps it as a palette colour). */
 export const ACCENT_OPTIONS: (AccentOption & { id: PresetAccent })[] = [
-  // The default: the lime of the app icon's bars. Deeper in light mode so text stays readable (4.7:1).
+  // The default: the lime of the app icon's bars. Deeper in light mode so text stays readable, also on its own tint (4.6:1).
   {
     id: 'lime',
     label: 'Muse Lime',
     swatch: '#A4D65E',
-    lightText: '#4F7A12',
+    lightText: '#477201',
+    lightIcon: '#628F00',
     darkText: '#C4F27A',
-    lightSurface: '#EEF6DF',
+    lightSurface: '#DBEEC7',
     darkSurface: '#313E1F',
     // Fills keep the real lime: deepened, it reads as olive (the 1.9 complaint); the label is Lime's own deep ink (7.9:1).
     lightFill: '#A4D65E',
     onLightFill: '#24331A',
+    darkFill: '#C4F27A',
+    onDarkFill: '#24331A',
   },
   {
     id: 'ocean',
     label: 'Ocean Blue',
-    swatch: '#4D9DD1',
-    lightText: '#176A9A',
-    darkText: '#8BD7FF',
-    lightSurface: '#E4F2FB',
-    darkSurface: '#193247',
-    lightFill: '#176A9A',
+    swatch: '#1496FF',
+    lightText: '#0068B7',
+    lightIcon: '#0083E4',
+    darkText: '#45A4FF',
+    lightSurface: '#D4E9FF',
+    darkSurface: '#0F375D',
+    lightFill: '#0076CE',
     onLightFill: '#FFFFFF',
+    darkFill: '#0076CE',
+    onDarkFill: '#FFFFFF',
   },
   // Fills the gap between Ocean Blue and the reds (it replaced Muse Green, 2 degrees from Lime); purple covers match it.
   {
     id: 'violet',
     label: 'Violet',
-    swatch: '#8A6AD6',
-    lightText: '#6644C4',
-    darkText: '#C5B3FF',
-    lightSurface: '#F0ECFC',
-    darkSurface: '#2A2147',
-    lightFill: '#6644C4',
+    swatch: '#8B5CF6',
+    lightText: '#7642DB',
+    lightIcon: '#8B5CF6',
+    darkText: '#A78BFF',
+    lightSurface: '#E6E2FF',
+    darkSurface: '#372C5A',
+    lightFill: '#8555EF',
     onLightFill: '#FFFFFF',
+    darkFill: '#8555EE',
+    onDarkFill: '#FFFFFF',
   },
   {
     id: 'sunset',
     label: 'Sunset Amber',
-    swatch: '#C88732',
-    lightText: '#87520F',
-    darkText: '#FFD18A',
-    lightSurface: '#FFF0D9',
-    darkSurface: '#3B2A18',
-    lightFill: '#87520F',
-    onLightFill: '#FFFFFF',
+    swatch: '#FF8A1F',
+    lightText: '#9D5000',
+    lightIcon: '#C66600',
+    darkText: '#FF8A1F',
+    lightSurface: '#FFDFCA',
+    darkSurface: '#542801',
+    lightFill: '#FF8A1F',
+    onLightFill: '#341600',
+    darkFill: '#FF8A1F',
+    onDarkFill: '#341600',
   },
   {
     id: 'coral',
     label: 'Coral',
-    swatch: '#D56B68',
-    lightText: '#A64643',
-    darkText: '#FFB0A8',
-    lightSurface: '#FFF1EF',
-    darkSurface: '#422625',
-    lightFill: '#A64643',
-    onLightFill: '#FFFFFF',
+    swatch: '#FF6F61',
+    lightText: '#BC3029',
+    lightIcon: '#DD5044',
+    darkText: '#FF6F61',
+    lightSurface: '#FFDDD8',
+    darkSurface: '#57221D',
+    lightFill: '#FF6F61',
+    onLightFill: '#3A0E0B',
+    darkFill: '#FF6F61',
+    onDarkFill: '#3A0E0B',
   },
   {
     id: 'teal',
     label: 'Teal',
-    swatch: '#4C9B91',
-    lightText: '#28766E',
-    darkText: '#8DE1D5',
-    lightSurface: '#EAF8F6',
-    darkSurface: '#1C3835',
-    lightFill: '#28766E',
-    onLightFill: '#FFFFFF',
+    swatch: '#00BFA6',
+    lightText: '#007464',
+    lightIcon: '#00937F',
+    darkText: '#21C8AF',
+    lightSurface: '#C1F2E7',
+    darkSurface: '#003F36',
+    lightFill: '#00BFA6',
+    onLightFill: '#002620',
+    darkFill: '#21C8AF',
+    onDarkFill: '#002620',
   },
   {
     id: 'red',
     label: 'Red',
     swatch: '#E11D2A',
     lightText: '#C3121C',
-    darkText: '#FF4D4D',
-    lightSurface: '#FFF1F1',
-    darkSurface: '#3D1214',
-    lightFill: '#C3121C',
+    lightIcon: '#E11D2A',
+    darkText: '#FF5C5C',
+    lightSurface: '#FFDDD9',
+    darkSurface: '#521113',
+    lightFill: '#E11D2A',
     onLightFill: '#FFFFFF',
+    darkFill: '#E11D2A',
+    onDarkFill: '#FFFFFF',
   },
 ];
 
@@ -126,7 +152,7 @@ export function accentOption(accent: Accent): AccentOption {
   let option = paletteOptions.get(key);
   if (!option) {
     const tones = accentTones(key);
-    option = { id: key as Accent, label: 'Palette', swatch: tones.fill, lightText: tones.light.primary, darkText: tones.dark.primary, lightSurface: tones.lightSurface, darkSurface: tones.darkSurface, lightFill: tones.light.action, onLightFill: tones.light.onAction };
+    option = { id: key as Accent, label: 'Palette', swatch: tones.fill, lightText: tones.light.primary, lightIcon: tones.light.icon, darkText: tones.dark.primary, lightSurface: tones.lightSurface, darkSurface: tones.darkSurface, lightFill: tones.light.action, onLightFill: tones.light.onAction, darkFill: tones.dark.action, onDarkFill: tones.dark.onAction };
     if (paletteOptions.size >= 32) paletteOptions.clear();
     paletteOptions.set(key, option);
   }

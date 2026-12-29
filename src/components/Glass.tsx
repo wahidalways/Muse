@@ -66,6 +66,7 @@ export function useGlassColors() {
       edge: 'rgba(0, 0, 0, 0.07)',
       rim: 'rgba(0, 0, 0, 0.07)',
       shadow: '0px 8px 24px rgba(0, 0, 0, 0.12)',
+      shadowClose: '0px 1px 6px rgba(0, 0, 0, 0.12)',
       /** Color and alpha, top to bottom (at 0, 0.5 and 1). */
       pill: [
         ['#FFFFFF', 0.94],
@@ -105,6 +106,7 @@ export function useGlassColors() {
     edge: `rgba(255, 255, 255, ${isAmoled ? 0.1 : 0.06})`,
     rim: `rgba(255, 255, 255, ${isAmoled ? 0.1 : 0.06})`,
     shadow: isAmoled ? undefined : '0px 1px 2px rgba(0, 0, 0, 0.45), 0px 12px 32px rgba(0, 0, 0, 0.5)',
+    shadowClose: isAmoled ? undefined : '0px 1px 6px rgba(0, 0, 0, 0.45)',
     // A clear lens at rest: a faint sheen at the top and lift at the bottom,
     // drawn out by its line (below) rather than by a grey body.
     pill: [
@@ -155,6 +157,7 @@ export function Glass({
   blurTarget,
   radius,
   bare = false,
+  closeShadow = false,
   style,
   children,
 }: {
@@ -162,6 +165,8 @@ export function Glass({
   radius: number;
   /** No glass, only what is on it, which stays mounted as the glass comes and goes. */
   bare?: boolean;
+  /** Glass right above other glass (the floating mini player): the full shadow fell on the tabs and dulled their colours. */
+  closeShadow?: boolean;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
@@ -175,7 +180,7 @@ export function Glass({
             style={[
               glassStyles.shell,
               glassStyles.rim,
-              { borderRadius: radius, borderColor: glass.edge, borderTopColor: glass.rim, boxShadow: glass.shadow },
+              { borderRadius: radius, borderColor: glass.edge, borderTopColor: glass.rim, boxShadow: closeShadow ? glass.shadowClose : glass.shadow },
             ]}
           />
         </View>

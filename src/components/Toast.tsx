@@ -67,7 +67,7 @@ const EXIT = () => {
 // Light: dark card, so it reads over any page. Dark: a raised grey card,
 // not a white one, so it does not glare (and lights fewer OLED pixels).
 const TONES = {
-  light: { card: '#1C211B', edge: 'rgba(255, 255, 255, 0.06)', text: '#F5F6F0', detail: 'rgba(245, 246, 240, 0.66)' },
+  light: { card: '#1F1F23', edge: 'rgba(255, 255, 255, 0.06)', text: '#F5F5F8', detail: 'rgba(245, 246, 240, 0.66)' },
   dark: { card: '#2A2B2E', edge: 'rgba(255, 255, 255, 0.10)', text: '#F5F5F7', detail: 'rgba(245, 245, 247, 0.62)' },
 };
 

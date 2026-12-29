@@ -21,7 +21,7 @@ type Look = { plate: Hex; text: Hex; muted: Hex; raised: Hex; key: Hex; onKey: H
 const lookFor = (state: WidgetState): Look => ({
   ...(state.dark
     ? { plate: '#1C1C1E' as Hex, text: '#F5F5F7' as Hex, muted: '#AEAEB2' as Hex, raised: '#2C2C2E' as Hex }
-    : { plate: '#FFFFFF' as Hex, text: '#192218' as Hex, muted: '#515D49' as Hex, raised: '#E8EEE5' as Hex }),
+    : { plate: '#FFFFFF' as Hex, text: '#1F1F23' as Hex, muted: '#59595C' as Hex, raised: '#ECECEF' as Hex }),
   key: state.accent,
   onKey: state.onAccent,
   accentText: state.accentText,

@@ -434,11 +434,11 @@ export function SleeveBody({
 function usePaneLook(ink: string): PaneLook {
   return useMemo(
     () => ({
-      lyricLine: { fontFamily: TYPE.serif, fontWeight: 'normal', fontSize: 22, lineHeight: 30, letterSpacing: -0.1, color: ink, opacity: 0.4, marginBottom: 14 },
+      lyricLine: { fontFamily: TYPE.serif, fontWeight: 'normal', fontSize: 22, lineHeight: 30, letterSpacing: -0.1, color: ink, opacity: 0.55, marginBottom: 14 },
       lyricActive: { opacity: 1 },
       lyricTimes: true,
       lyricTime: { fontFamily: TYPE.sans, fontSize: 12, color: 'transparent' },
-      lyricTimeActive: { color: withAlpha(ink, 0.62) },
+      lyricTimeActive: { color: withAlpha(ink, 0.72) },
       lyricNote: { fontFamily: TYPE.italic, fontSize: 15, color: withAlpha(ink, 0.55) },
       lyricPlain: { fontFamily: TYPE.serif, fontWeight: 'normal', fontSize: 20, lineHeight: 30, color: ink },
       emptyTitle: { fontFamily: TYPE.italic, fontWeight: 'normal', fontSize: 24, lineHeight: 31, color: ink },
@@ -450,12 +450,12 @@ function usePaneLook(ink: string): PaneLook {
       // A faint ink wash on the track playing, cornered like the printed card.
       queueNowRow: { backgroundColor: withAlpha(ink, 0.08), borderRadius: 8 },
       queueNowTitle: { color: ink },
-      queueCount: { fontFamily: TYPE.sans, fontSize: 13, color: withAlpha(ink, 0.62) },
+      queueCount: { fontFamily: TYPE.sans, fontSize: 13, color: withAlpha(ink, 0.72) },
       queueChipOn: { backgroundColor: withAlpha(ink, 0.1) },
       queueNumbered: true,
-      queueNumber: { fontFamily: TYPE.sans, fontSize: 13.5, color: withAlpha(ink, 0.62) },
+      queueNumber: { fontFamily: TYPE.sans, fontSize: 13.5, color: withAlpha(ink, 0.72) },
       queueArtRadius: 4,
-      queueDuration: { fontFamily: TYPE.sans, fontSize: 13.5, color: withAlpha(ink, 0.62) },
+      queueDuration: { fontFamily: TYPE.sans, fontSize: 13.5, color: withAlpha(ink, 0.72) },
       queueModeColor: withAlpha(ink, 0.6),
       queueModeOnColor: ink,
     }),
@@ -951,6 +951,6 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   dim: {
-    opacity: 0.36,
+    opacity: 0.6,
   },
 });

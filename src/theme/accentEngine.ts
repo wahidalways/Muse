@@ -93,13 +93,14 @@ function reach(h: number, C: number, start: number, dir: 1 | -1, ratio: number, 
 }
 
 /** The surfaces accent text has to read on (styles.ts: Light page and card; Dark page, card and raised). */
-export const LIGHT_SURFACES = ['#F5F6F0', '#FFFFFF'];
+export const LIGHT_SURFACES = ['#F2F2F5', '#FFFFFF'];
 export const DARK_SURFACES = ['#0B0B0C', '#1C1C1E', '#2C2C2E'];
 
 /** The same roles as the hand-tuned accents in styles.ts and theme.ts. */
 export type AccentTones = {
   /** action / onAction: accent fills (buttons, bars, dials, sliders) and what sits on them. */
-  light: { primary: string; border: string; surface: string; tint: string; action: string; onAction: string };
+  /** icon: glyphs need less contrast than words (3:1, not 4.5), so they stay nearer the accent: orange, where its text is brown. */
+  light: { primary: string; icon: string; border: string; surface: string; tint: string; action: string; onAction: string };
   dark: { primary: string; action: string; onAction: string; muted: string; surface: string };
   /** Selected surfaces (theme.ts's lightSurface and darkSurface). */
   lightSurface: string;
@@ -109,46 +110,50 @@ export type AccentTones = {
 };
 
 const built = new Map<string, AccentTones>();
-/** OKLCH lightness from which a colour counts as pale (Muse Lime is 0.82; Ocean, Violet, Red and the other presets 0.58 to 0.68). */
-const PALE = 0.75;
+/** Colours whose fills stay as picked in Light, under a dark label: light ones (Muse Lime is 0.82, Coral 0.71), and from orange to teal
+ * already at 0.6, because deepened for a white label those turn brown and olive. Blues, violets and reds stay lively when deepened. */
+const keepsOwnFill = (L: number, h: number) => L >= 0.7 || (L >= 0.6 && h > 40 && h < 200);
 
 export function accentTones(seed: string): AccentTones {
   const key = seed.toUpperCase();
   const cached = built.get(key);
   if (cached) return cached;
   const { L: L0, C: C0, h } = hexToOklch(key);
-  const C = C0 < 0.02 ? 0 : clamp(C0, 0.045, 0.2);
+  const C = C0 < 0.02 ? 0 : clamp(C0, 0.045, 0.25);
   const mono = C === 0;
 
   // Light: text deep enough for 4.6:1 on the page, cards and the accent's own tints.
-  const lightSurface = oklch(0.955, Math.min(C * 0.32, 0.04), h);
-  const lightTint = oklch(0.945, Math.min(C * 0.3, 0.04), h);
-  const lightPrimary = mono ? '#26302A' : reach(h, C, Math.min(L0, 0.64), -1, 4.6, [...LIGHT_SURFACES, lightSurface, lightTint]);
+  // The tint of chosen rows and chips, as deep as the presets', so it shows on the page and on white cards.
+  const lightSurface = oklch(0.925, Math.min(C * 0.4, 0.055), h);
+  const lightPrimary = mono ? '#26302A' : reach(h, C, Math.min(L0, 0.64), -1, 4.6, [...LIGHT_SURFACES, lightSurface]);
   const fill = oklch(clamp(L0, 0.58, 0.8), C, h);
   // Fills: a pale colour (Muse Lime, a pastel) deepened for text no longer looks like itself, so its fills keep the
   // colour picked under a dark label; a mid or deep colour's text tone still looks like it, under white.
-  const ownFill = !mono && L0 >= PALE;
+  const ownFill = !mono && keepsOwnFill(L0, h);
   const deepInk = oklch(0.24, Math.min(C, 0.07), h);
   const light = {
     primary: lightPrimary,
+    icon: mono ? lightPrimary : reach(h, C, Math.min(L0, 0.8), -1, 3.1, [...LIGHT_SURFACES, lightSurface]),
     border: ownFill ? fill : oklch(Math.min(hexToOklch(lightPrimary).L + 0.06, 0.8), C, h),
-    surface: oklch(0.975, Math.min(C * 0.16, 0.02), h),
-    tint: lightTint,
-    action: ownFill ? fill : lightPrimary,
+    surface: lightSurface,
+    tint: lightSurface,
+    action: ownFill ? fill : mono ? lightPrimary : reach(h, C, Math.min(L0, 0.64), -1, 4.6, ['#FFFFFF']),
     onAction: !ownFill ? '#FFFFFF' : contrast(deepInk, fill) >= 4.6 ? deepInk : '#000000',
   };
 
-  // Dark: a light pastel (only very vivid seeds keep their depth), 4.6:1 on every surface and 7:1 on the page.
-  const vivid = clamp((C0 - 0.12) / 0.1, 0, 1);
-  const darkSurface = oklch(0.29, Math.min(C * 0.4, 0.05), h);
-  let darkPrimary = mono ? '#F5F5F7' : reach(h, C, Math.max(clamp(L0 + 0.07, 0.62, 0.93), 0.84 - 0.18 * vivid), 1, 4.6, [...DARK_SURFACES, darkSurface]);
+  // Dark: a vivid seed keeps its colour, a quiet one becomes a light pastel, 4.6:1 on every surface and 7:1 on the page.
+  const vivid = clamp((C0 - 0.09) / 0.07, 0, 1);
+  const darkSurface = oklch(0.33, Math.min(C * 0.5, 0.08), h);
+  let darkPrimary = mono ? '#F5F5F7' : reach(h, C, Math.max(clamp(L0 + 0.07 * (1 - vivid), 0.62, 0.93), 0.84 - 0.2 * vivid), 1, 4.6, [...DARK_SURFACES, darkSurface]);
   if (contrast(darkPrimary, DARK_SURFACES[0]) < 7) darkPrimary = reach(h, C, hexToOklch(darkPrimary).L, 1, 7, [DARK_SURFACES[0]]);
   const deep = oklch(0.24, Math.min(C, 0.07), h);
   const onDark = contrast(deep, darkPrimary) >= 4.6 ? deep : contrast('#000000', darkPrimary) >= contrast('#FFFFFF', darkPrimary) ? '#000000' : '#FFFFFF';
+  const strong = vivid > 0 && !ownFill;
   const dark = {
     primary: darkPrimary,
-    action: darkPrimary,
-    onAction: onDark,
+    // A blue, violet or red lifted for text on black is a pastel: its buttons keep the strong shade, under white.
+    action: strong ? reach(h, C, 0.64, -1, 4.6, ['#FFFFFF']) : darkPrimary,
+    onAction: strong ? '#FFFFFF' : onDark,
     muted: mono ? '#8E8E93' : reach(h, C * 0.85, hexToOklch(darkPrimary).L - 0.15, 1, 3, [DARK_SURFACES[1]]),
     surface: darkSurface,
   };

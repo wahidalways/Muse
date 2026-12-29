@@ -1224,6 +1224,7 @@ function YouStep({ goalMinutes, onChangeGoal }: { goalMinutes: number; onChangeG
           autoComplete="given-name"
           placeholder="Used in the Home greeting"
           placeholderTextColor={tokens.muted}
+          selectionColor={tokens.accent}
           returnKeyType="done"
           onChangeText={(text) => {
             setName(text);

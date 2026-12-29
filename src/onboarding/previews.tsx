@@ -527,7 +527,7 @@ const local = StyleSheet.create({
   under: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16 },
   underLabel: { fontSize: 13, fontWeight: '700' },
   demoSong: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 56, paddingHorizontal: 10, borderRadius: 14 },
-  faded: { opacity: 0.45 },
+  faded: { opacity: 0.6 },
   touch: { position: 'absolute', left: 150, top: 14, width: 28, height: 28, borderRadius: 14 },
   lyricsWindow: { height: LINE * 4, overflow: 'hidden' },
   lyric: { height: LINE, lineHeight: LINE, fontSize: 16, fontWeight: '700' },

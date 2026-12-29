@@ -201,6 +201,7 @@ function Picker({ accent, onSelectAccent }: { accent: Accent; onSelectAccent: (a
           onSubmitEditing={submitted}
           placeholder="#A4D65E"
           placeholderTextColor={tokens.muted}
+          selectionColor={tokens.accent}
           returnKeyType="done"
           selectTextOnFocus
           style={[styles.sheetInput, local.hexInput]}
@@ -305,13 +306,13 @@ function Sample({ dark, accent }: { dark: boolean; accent: Accent }) {
   const option = accentOption(accent);
   const text = dark ? option.darkText : option.lightText;
   return (
-    <View style={[local.sample, { backgroundColor: dark ? '#1C1C1E' : '#FFFFFF', borderColor: dark ? '#2C2C2E' : '#D9DFD1' }]}>
+    <View style={[local.sample, { backgroundColor: dark ? '#1C1C1E' : '#FFFFFF', borderColor: dark ? '#2C2C2E' : '#DDDDE0' }]}>
       <View style={[local.sampleChip, { backgroundColor: dark ? option.darkSurface : option.lightSurface }]}>
         <Text style={[local.sampleChipText, { color: text }]}>Playing now</Text>
       </View>
-      {/* As the app's play buttons (icons.tsx): Light uses the fill tone, so a pale pick keeps its own colour. */}
-      <View style={[local.samplePlay, { backgroundColor: dark ? text : option.lightFill }]}>
-        <Ionicons accessible={false} name="play" size={14} color={dark ? option.darkSurface : option.onLightFill} />
+      {/* As the app's play buttons (icons.tsx): Light uses the fill tone, so a pale pick keeps its own colour; Dark its strong shade. */}
+      <View style={[local.samplePlay, { backgroundColor: dark ? option.darkFill : option.lightFill }]}>
+        <Ionicons accessible={false} name="play" size={14} color={dark ? option.onDarkFill : option.onLightFill} />
       </View>
     </View>
   );

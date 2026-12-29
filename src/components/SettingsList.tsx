@@ -23,9 +23,9 @@ export const TILE = {
   purple: '#BF5AF2',
   pink: '#FF375F',
   red: '#FF453A',
-  orange: '#FF9F0A',
-  green: '#30D158',
-  teal: '#40C8E0',
+  orange: '#D97300',
+  green: '#1E9E46',
+  teal: '#0F9BB4',
   gray: '#8E8E93',
   slate: '#64748B',
 } as const;
