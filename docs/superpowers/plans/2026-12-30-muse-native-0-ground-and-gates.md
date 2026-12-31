@@ -15,12 +15,15 @@
 
 ## Status on 2026-12-31
 
-Work was stopped by the owner, then committed and merged into `main` at their request, so it can go on from another PC.
+Stopped by the owner in the late afternoon, then committed and merged into `main` at their request, so it can go on from another PC. Nothing goes on until the owner asks.
 
 - **Tasks 1 to 7: complete**, each one reviewed. 117 Python tests pass, the Kotlin unit tests pass, the bench release build is clean.
-- **Task 8 (player sheet and seek bar): written, it builds, but it is not finished and not reviewed.** Its emulator step was under way when work stopped and no report exists. Still owed: the rest of the emulator step, the re-check of the three list candidates on the final build (bars while playing, a fling, the hold rule, `bare`), then the task review.
+- **Task 8 (player sheet and seek bar): complete**, reviewed, one fix round, second review clean. The fixes: a swipe no longer makes the next song pop in, ten quick Nexts keep at most three covers alive, a song change does not rebuild the cover box, and the seek bar draws one frame per pixel and sleeps in between.
 - **Tasks 9 and 10: not started.** They need the owner's phone, about two hours in two sittings. Task 9 also runs `idle --condition playing` for the three list candidates and looks at `drawn`'s jump frame and its fastest fling.
 - **Task 11 and the whole-branch review: not started.**
+- **Four things the owner wants best** (lyrics, Up Next, sorting by title, the equalizer): section 8.4 of the design document says what is known and where to look next. This comes first.
+- **The pictures for build step 2** were drawn beside this plan. The owner's decisions are in section 8.3 of the design document. Still to do, in this order: take bookmarks out of the phone pages (`phone-base.js`, `phone-base.css`, `phone-3-player.html`, `phone-4-seek.html`) and out of `BRIEF.md` and `NEW-FEATURES.md`; write `NOTES-phone.md`; show the owner the four phone sheets (`shots/phone-sheet-*.png`), the moving Wave (`phone-4-wave-flow.html`) and both tablet designs (`b-tab-1-long-stage.html`, `b-tab-2-two-pages.html`); let them pick a tablet; draw every state of the picked one.
+- **Not in this repository, because it is public:** the pictures (`artifacts/native-design/`) and the working ledger (`.superpowers/sdd/`). The owner carries them over as `muse-native-handover-2026-12-31.zip`. Unpacked in the repository's folder, both land where they were. Read the ledger, `.superpowers/sdd/2026-12-30-muse-native-0-ground-and-gates/progress.md`, before going on.
 - Another PC needs its own toolchain before it can build or measure: JDK 17, the Android SDK with an emulator image, Python 3.14 with `perfetto` and Pillow.
 
 Rulings made on the way:
@@ -35,6 +38,8 @@ Small findings put off to the final review:
 - Tasks 1 to 5: SDK numbers repeated across modules; `trackDuration` on negative or NaN input; `scroll_cpu` and `other_cpu` on empty lists; details of `explain`; an unreadable thermal state is read as 0; how far back `touch_check` looks; `record`, `finish`, `fetch` and three gestures have no tests; `ftrace_cpu_overrun_delta` is only info; `Covers` cannot cancel a request and its executor is never shut down; the wording at `report.py:63` for runs whose frames all predate the recording.
 - Task 6: `recycler` takes its row height from Latin text; its rows are tappable across the side margins; `compose`'s bar loop wakes in the background while `play` is true.
 - Task 7, to fix before `drawn` moves into `ui` if it wins: rows are compared by identity but the text cache by equality (`DrawnList.kt:473`); a second finger does not cancel the press (`:258`); pressing the current row runs the press fade with nothing to show (`:334-341`, `:357-370`); TalkBack scroll actions send no `TYPE_VIEW_SCROLLED` (`:502-525`); `ACTION_CANCEL` in a drag misses `invalidateRoot()` (`:295`); `drawCover` is nearly the same block in `DrawnList.kt` and `RecyclerList.kt`; `DrawnList.kt` is 549 lines in one class.
+- Task 8, to fix before the sheet moves into `ui`: Previous back to a song still on the sheet keeps its old title and colours until the next one (`SheetSongs.kt:32-33`); after a Previous that only restarts the song, the next song slides in from the left (`ComposeSheet.kt:191`, `:201-204`); the release rule looks at where the sheet was heading, not where the finger caught it; taps on the mini player are lost in the last 200 ms of closing; the seek bar's wait is only right at normal speed (`SeekMath.kt:7-8`); the release rule has no unit test.
+- For Task 9, from Task 8: the emulator's processor figures include the silent player, so measure a playing baseline with nothing drawn; divide `idle` frames by the trace's length.
 - For Task 9 on the phone: whether the OnePlus logs `input_interaction`; the guard duration; the size of the `open-close` trace; the bench labels; the tool does not keep the screen on.
 
 ## Global Constraints
