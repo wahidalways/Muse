@@ -61,14 +61,17 @@ object ComposeSeek : SeekBarDrawer {
 
         LaunchedEffect(args, width) {
             if (width == 0) return@LaunchedEffect
-            played = playedPx(args.positionMs(), args.durationMs, width)
+            var position = args.positionMs()
+            played = playedPx(position, args.durationMs, width)
             if (!args.playing || args.durationMs <= 0) return@LaunchedEffect
-            // Four looks a pixel: every frame would wake the processor for nothing.
-            val wait = (args.durationMs / width / 4).coerceAtMost(MAX_WAIT_MS)
             while (true) {
-                delay(wait)
-                withFrameNanos {}
-                played = playedPx(args.positionMs(), args.durationMs, width)
+                // Asleep until the next pixel is due, but never so long that a seek made elsewhere shows late.
+                delay(msToNextPixel(position, args.durationMs, width).coerceAtMost(MAX_WAIT_MS))
+                // Inside the callback, so the pixel is drawn in this same frame.
+                withFrameNanos {
+                    position = args.positionMs()
+                    played = playedPx(position, args.durationMs, width)
+                }
             }
         }
 

@@ -19,7 +19,7 @@ The design is too large for one plan, and later steps depend on what earlier ste
 | Plan | Builds | Gate that ends it | Must be agreed before it starts |
 |---|---|---|---|
 | **0. Ground and gates** | `native/` project with the five parts; the fixed measuring tool; baselines of 2.1.1 and Poweramp; the hot-screen bake-off | A winner for the song list, the player sheet and the seek bar on the 9RT, or a stop with the trace shown to the owner | Nothing more. Written: `2026-12-30-muse-native-0-ground-and-gates.md` |
-| **1. Engine without screens** | Library scan and database, tags and covers, the Media3 service with Muse's decoders and output stage, queue rules, notification and lock screen, history | Plays every format of `native.md` section 3 from a command line on an emulator; `core` rules match 2.1.1's results on the same data; background memory within budget on the 2 GB emulator | Which database library (one that also exists for iPhone; looked up, not guessed). The written rules of wave 1 features that touch the engine: bookmarks, Stories, volume levelling, sound per device, notification buttons |
+| **1. Engine without screens** | Library scan and database, tags and covers, the Media3 service with Muse's decoders and output stage, queue rules, notification and lock screen, history | Plays every format of `native.md` section 3 from a command line on an emulator; `core` rules match 2.1.1's results on the same data; background memory within budget on the 2 GB emulator | Which database library (one that also exists for iPhone; looked up, not guessed). The written rules of wave 1 features that touch the engine: Stories, volume levelling, sound per device, notification buttons. The owner's yes to how the new equalizer works (section 8.4) |
 | **2. Library, mini player, one skin, seek bars** | The first real screens in all three widths, with the wave 1 seek-bar features and the Stories shelf | The standard test passes on real screens, paused, playing and with battery saver on | Mocks for phone and tablet picked by the owner. The owner's decision on Blur for Android 11 and older (section 14, point 3) |
 | **3. Other skins, lyrics, Up Next, song-change motion** | The remaining six skins and their panes | Standard test for every skin | Mocks picked per skin |
 | **4. Home, Stats, Collections, Search** | Those screens, three widths | Standard test including Home scroll and every tab | Mocks picked |
@@ -28,17 +28,27 @@ The design is too large for one plan, and later steps depend on what earlier ste
 | **7. Parity sweep and release** | Every parity item ticked or dropped with the owner's yes; the data-move proof of section 9; pre-release; Muse 3.0 | Section 9's proof passes with the owner's real backup file; app file at most 10 MB | The owner's decision to replace Muse in place (section 14, point 4). Signing key used here for the first time |
 | **8. Wave 2 features** | The 22 wave 2 features, one plan per screen family | Same rules as every release | Rules and mocks per feature |
 
-## Where the 16 wave 1 features are built
+## Where the 15 wave 1 features are built
 
 | Plan | Features |
 |---|---|
-| 1 | Notification buttons; the engine side of volume levelling, sound per device, bookmarks and Stories |
-| 2 | Fine scrubbing, preview while dragging, undo a jump, bookmarks, jump buttons, Stories shelf |
+| 1 | Notification buttons; the engine side of volume levelling, sound per device and Stories |
+| 2 | Fine scrubbing, preview while dragging, undo a jump, jump buttons, Stories shelf |
 | 2 to 5 | Phone and tablet layouts (every screen, when it is built) |
 | 5 | The settings side of volume levelling and sound per device |
 | 6 | Title clean-up, tag editor, find lyrics online, scheduled backup, Quick tile and shortcuts, Bangla interface |
 
 All on-screen wording goes into string resources from plan 2 on, so Bangla in plan 6 is a translation and not a rewrite.
+
+## Where the four things that must be best are built
+
+Each starts with its cause in 2.1.1 (section 8.4).
+
+| What | Plan |
+|---|---|
+| Sorting by title | 2 |
+| Lyrics, Up Next | 3 |
+| Equalizer | Its sound in 1, where the sound path is built (my call); its page in 5 |
 
 ## Where the parity list is built
 

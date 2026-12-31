@@ -29,7 +29,7 @@ The owner's requirements **(owner)**:
 4. Uses no processor when nothing moves, and next to none while playing with the screen off.
 5. One app for phones and tablets, upright and sideways.
 6. The owner's data survives the move: an update over 2.1.1 brings everything along, and old backup files still restore.
-7. All 38 new features of section 8.2.
+7. All 37 new features of section 8.2.
 8. The app's rules and data are written so an iPhone app can reuse them later.
 
 **Non-goals**
@@ -209,10 +209,11 @@ The parity list is `docs/native/features-2.1.1/`, written from the code on 2026-
 - Each file ends with a section "Looks unfinished, unused or wrong" (more than 140 entries). None of those is carried over as it is. For each, the builder proposes fix, keep or drop; anything that changes what a person sees goes on a "changes from 2.1.1" list for the owner.
 - Workarounds that exist only because of React Native or Expo (listed per file) are not rebuilt.
 - Wording, numbers and rules in the lists are the reference. Where a list and the 2.1.1 code disagree, the code wins and the list is corrected.
+- **Covers (owner, 2026-12-31): "also original artwork and downloaded artwork both will be saved".** A song's original picture is never replaced or lost. A download goes into the song's file in front, with the original behind it, as 2.1.1 does; Muse also keeps the download in its own storage. A file that cannot take a picture is left alone. Change cover shows both, and switching between them needs no internet.
 
 ### 8.2 New and richer features
 
-**All of these are in the design (owner: "included all the new features in design").** 38 features. Each was checked as absent from 2.1.1. Wave 1 ships with Muse 3.0 and wave 2 in the releases after it; the owner approved the two waves.
+**All of these are in the design (owner: "included all the new features in design").** 37 features: 15 in wave 1, 22 in wave 2. There were 38; the owner dropped Bookmarks on 2026-12-31 ("bookmark is not needed."). Stories still remember where they stopped. Each was checked as absent from 2.1.1. Wave 1 ships with Muse 3.0 and wave 2 in the releases after it; the owner approved the two waves.
 
 *Seek bar*
 
@@ -221,7 +222,6 @@ The parity list is `docs/native/features-2.1.1/`, written from the code on 2026-
 | Fine scrubbing | Slide the finger away from the bar and it moves slower (half, quarter, fine) | 1 |
 | Preview while dragging | A bubble with the time, and for timed lyrics the line at that spot | 1 |
 | Undo a jump | A "Back to 12:31" chip for five seconds after any jump | 1 |
-| Bookmarks | Pin a moment; pins show on the bar and in the song's details | 1 |
 | Jump buttons | 10, 15 or 30 seconds back and forward, also by double-tapping a side of the cover | 1 |
 | Chapters | Marks from the file's own chapters, or at long silences in long recordings | 2 |
 | A–B loop | Mark a start and an end; it repeats between them | 2 |
@@ -292,7 +292,7 @@ The parity list is `docs/native/features-2.1.1/`, written from the code on 2026-
 
 **How a feature is built**
 
-- The database is laid out in step 1 with a place for all 38 (bookmarks, chapters, loops, jump history for heat marks, Stories progress, sound per output, levelling values, smart-list rules, fetched lyrics and timings), so wave 2 needs no rebuild.
+- The database is laid out in step 1 with a place for all 37 (chapters, loops, jump history for heat marks, Stories progress, sound per output, levelling values, smart-list rules, fetched lyrics and timings), so wave 2 needs no rebuild.
 - A feature that lives inside a screen is built **with that screen** when it is in wave 1, and added to that screen in wave 2 otherwise. Screens are designed from the start with room for their wave 2 features.
 - Each feature has one line here. Before its screen is mocked, its rules are written out in the same form as the parity lists (states, options, rules, wording) and the owner approves them with the mock.
 
@@ -302,6 +302,47 @@ The parity list is `docs/native/features-2.1.1/`, written from the code on 2026-
 - Every screen is laid out again for the three widths.
 - Screens that gain new features (the seek bar, the player, the Library with Stories, Settings) are redesigned around them.
 - For each screen family the order is: features and states from the parity list, then local mocks in `artifacts/` for phone and tablet, then the owner picks, then it is built. No screen is built from a look the owner has not seen.
+
+**Decided by the owner on 2026-12-31**, while the pictures for build step 2 were drawn:
+
+- **One phone design.** The player from top to bottom: cover, title and artist, details line, seek bar with times, play buttons, and a bottom row with Lyrics and Up Next. The seek bar sits under the title because that is easier to use ("i want best not special").
+- **The player opens as one song,** on every device. Lyrics and Up Next are two named buttons; neither is open by default.
+- **Tablets:** the full player covers the whole screen, sideways too. It is never a panel beside the list. Two designs are drawn; the owner has not picked one yet.
+- **Seek bar:** Waveform keeps today's look. Wave keeps 2.1.1's look with a better flow. Straight is drawn anew. No dots or marks on the bar, in any state. Chapters, the A–B loop and heat marks (wave 2) need another way to show themselves; that is settled with their own mocks.
+- **Seek bar colour** follows the Play button's setting: Neutral by default, Accent as the other choice.
+- **Small player:** a plain thin progress line, never a waveform.
+- **Volume slider:** the first thing in the ⋯ menu. A setting, off by default, keeps it on the player.
+- **Colours and name:** new accent colours join today's seven, and the app gets a new name. Neither is picked yet. The logo may change too.
+- Every page, on phone and tablet, is checked against Nielsen's 10 usability heuristics.
+
+The pictures are in `artifacts/native-design/step2/`, which is not in this repository. `BRIEF.md` there has the exact sizes.
+
+### 8.4 Four things that must be best
+
+The owner on 2026-12-31, about Muse 2.1.1: "current lyrics is slow, same goes for up next. same goes for tittle sorting is slow and i think equlizer is broken is worst . so we need make these best".
+
+For each of the four, the cause in 2.1.1 is found before the new one is built, so that it is not repeated. The search had only begun when work stopped on 2026-12-31:
+
+| | Known so far | Still to look at |
+|---|---|---|
+| **Equalizer** | The list below, read from the code | The point marked "not proven"; `src/equalizer/ui/Sliders.tsx`; whether crossfade plays through a second player that has no equalizer |
+| **Sorting by title** | `src/library/sortTracks.ts` already builds one sort key per name and keeps it, so the comparing is unlikely to be the slow part (not measured) | What happens after the sort: `src/library/browse.ts`, `src/screens/LibraryTab.tsx` |
+| **Lyrics** | Nothing yet | `src/library/lyrics.ts`, `src/player/FullPlayer.tsx` |
+| **Up Next** | Nothing yet | `src/player/QueuePane.tsx`, `src/player/UpNextList.tsx` |
+
+**The equalizer in 2.1.1** (`MuseAudioEffectsModule.kt` in `modules/muse-audio-metadata/`, and `src/equalizer/`):
+
+- **It is the phone's, not Muse's.** Muse hands its 10 bands to Android's own effect: `DynamicsProcessing` from Android 9, the basic `Equalizer` before that. How it sounds, and whether it works at all, depends on the phone.
+- **It can fail without saying so.** Android's errors are swallowed (`attempt`, line 292). When neither effect can be created, `applyConfig` still answers true, and it does not try again until the equalizer is switched off and on or the player gets a new session. The page never looks at the answer (`syncEffects`, `equalizerStore.ts:81`), so it says "on" over unchanged music.
+- **Two equalizers can run at once.** `announce` (line 151) tells the phone's equalizer apps which music is Muse's, and nothing notices when one of them takes over.
+- **Dragging a slider is heavy and jumpy.** Every step sets all 10 bands again on the app's main thread, and each value jumps instead of gliding. That fits the crackling and the slow page the owner reported on 2026-11-08.
+- **A boost makes the music quieter.** Everything is lowered by the largest boost so that nothing clips (`headroom`, `sound.ts:59`): by 22 dB when a low band and the bass boost are both at their maximum.
+- **Switching it on or off can leave a short gap,** because the sound path is rebuilt (`applyOffload`).
+- **Not proven:** Android's effect seems to work in blocks of about 10 ms. The 31, 62 and 125 Hz sliders could then hardly be told apart. To check in Android's source: `DPFrequency.cpp`, `EffectDynamicsProcessing.cpp`, `DynamicsProcessing.java`.
+
+**Proposal for the new equalizer (my call, the owner has not seen it yet):** Muse's own filters inside its own sound path (a Media3 `AudioProcessor`). It then sounds the same on every phone, values glide, a limiter catches loud parts instead of lowering everything, and switching it leaves no gap. When it cannot work, as with bit-perfect output, the page says so in plain words. It costs some processor while it is on; that is measured against section 6. The extra modes the owner had taken out on 2026-11-08 stay out.
+
+**How "best" is checked (my call):** opening Lyrics and Up Next is already part of the standard test in section 6; changing the sort order of the Library joins it. For the equalizer, a test on the computer sends tones through it and checks the level of every band.
 
 ## 9. Moving the owner's data
 
@@ -350,14 +391,14 @@ Redesign mocks and feature rules for a screen family are agreed before its step 
 ## 13. Risks
 
 - **The weak phone is unknown.** Every number so far is from a Snapdragon 888. Zero late frames on a weak processor may need the hand-drawn list and the light look everywhere. The bake-off exists to find that out first.
-- **Size.** 636 parity items plus 38 new features is many months of steady work. Putting all 38 into the first release would hold back the fast app for everyone until the last of them is done; that is why section 8.2 draws two waves.
+- **Size.** 636 parity items plus 37 new features is many months of steady work. Putting all 37 into the first release would hold back the fast app for everyone until the last of them is done; that is why section 8.2 draws two waves.
 - **The glass look.** It may stay limited to strong phones.
 - **The data move.** 2.1.1 keeps data in several forms with several old versions; the import needs the real-data proof of section 9.
 - **iPhone assumptions.** The shared part is designed for reuse but not proven on an iPhone. iPhone cannot scan the whole phone for music; it will need its own way to add songs.
 
 ## 14. The owner's decisions still open
 
-1. Decided: all 38 new features are in, wave 1 with Muse 3.0 and wave 2 in the releases after it.
+1. Decided: 37 new features are in (Bookmarks was dropped on 2026-12-31), wave 1 with Muse 3.0 and wave 2 in the releases after it.
 2. A real 2 GB phone for testing, running Android 12 or newer (section 6).
 3. Blur on Android 11 and older: keep a live blur there at a cost in frames, or draw Blur as still see-through glass on those versions (section 6). This changes what people on old Android see compared with 2.1.1.
 4. Replace Muse in place as 3.0 after a side-by-side test phase (section 11), or ship as a separate app.

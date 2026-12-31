@@ -2,6 +2,7 @@ package com.muse.bench.seek
 
 import com.muse.core.text.trackDuration
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SeekMathTest {
@@ -13,6 +14,17 @@ class SeekMathTest {
     @Test fun `finger to time, kept inside the song`() {
         assertEquals(120_000, positionAt(500f, 1000, 240_000)); assertEquals(0, positionAt(-40f, 1000, 240_000))
         assertEquals(240_000, positionAt(1300f, 1000, 240_000)); assertEquals(0, positionAt(500f, 0, 240_000))
+    }
+    @Test fun `the wait ends when the next pixel is due, not before`() {
+        for ((duration, width) in listOf(81_032L to 954, 240_000L to 1000, 500L to 954)) {
+            for (position in 0L until duration step 37) {
+                val wait = msToNextPixel(position, duration, width)
+                val now = playedPx(position, duration, width)
+                assertTrue(wait > 0)
+                assertEquals(now, playedPx(position + wait - 1, duration, width))
+                if (position + wait <= duration) assertTrue(playedPx(position + wait, duration, width) > now)
+            }
+        }
     }
     @Test fun `the bubble writes the time as the rest of the app does`() {
         val out = CharArray(TIME_CHARS)

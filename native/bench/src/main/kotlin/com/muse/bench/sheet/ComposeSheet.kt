@@ -82,7 +82,6 @@ import com.muse.ui.hot.NowShowing
 import com.muse.ui.hot.PlayerSheetArgs
 import com.muse.ui.hot.PlayerSheetDrawer
 import com.muse.ui.hot.SeekBarArgs
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -183,25 +182,19 @@ private class SheetMotion(private val scope: CoroutineScope) {
 private fun Modifier.dragsSheet(sheet: SheetMotion) =
     draggable(rememberDraggableState(sheet::dragBy), Orientation.Vertical, onDragStopped = { sheet.release(it) })
 
-private class Slot(val index: Int, val now: NowShowing)
-
-/**
- * The songs side by side, and the place on that line the screen shows. At rest there is one song; during a change
- * there are more, and a change on top of a change goes on from where the last one was.
- */
+/** Moves the screen along the line of [SheetSongs]. A change on top of a change goes on from where the last one was. */
 private class SongMotion(first: NowShowing, private val scope: CoroutineScope) {
+    // shortcut: places only grow, so after some 10,000 songs in one run they lose sub-pixel precision; start again at 0 then.
     val position = Animatable(0f)
-    var slots by mutableStateOf(listOf(Slot(0, first)))
-        private set
-    private var target = 0
+    private var songs by mutableStateOf(SheetSongs(first))
+    val slots get() = songs.slots
     private var step = 1
 
     fun show(now: NowShowing, slide: Boolean) {
-        val same = slots.any { it.index == target && it.now.id == now.id }
-        if (!same) target += step
+        val before = songs.target.song.id
+        songs = songs.change(now, step, position.value)
         step = 1
-        slots = (slots.filter { it.index != target } + Slot(target, now)).sortedBy { it.index }
-        if (!same) settle(slide)
+        if (now.id != before) settle(slide)
     }
 
     /** Remembers which side the next song comes from, then asks for it. */
@@ -212,7 +205,7 @@ private class SongMotion(first: NowShowing, private val scope: CoroutineScope) {
 
     /** [share] of the screen's width, right is positive. */
     fun dragBy(share: Float) {
-        scope.launch { position.snapTo((position.value - share).coerceIn(target - 1f, target + 1f)) }
+        scope.launch { position.snapTo((position.value - share).coerceIn(songs.target.place - 1f, songs.target.place + 1f)) }
     }
 
     /** A finger let go. The new song arrives a frame or two later; when none does, the cover goes back. */
@@ -225,9 +218,10 @@ private class SongMotion(first: NowShowing, private val scope: CoroutineScope) {
 
     private fun settle(slide: Boolean) {
         scope.launch {
-            if (slide) position.animateTo(target.toFloat(), tween(SONG_CHANGE_MS, easing = LinearOutSlowInEasing))
-            else position.snapTo(target.toFloat())
-            slots = slots.filter { it.index == target }
+            val place = songs.target.place
+            if (slide) position.animateTo(place, tween(SONG_CHANGE_MS, easing = LinearOutSlowInEasing))
+            else position.snapTo(place)
+            songs = songs.finished()
         }
     }
 }
@@ -267,28 +261,7 @@ private fun Player(args: PlayerSheetArgs, sheet: SheetMotion, songs: SongMotion,
             }
             .dragsSheet(sheet),
     ) {
-        Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                alpha = (sheet.progress.value / SHEET_SHOWN_BY).coerceAtMost(1f)
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-            },
-        ) {
-            // The lowest is solid and each one above it fades in over it, so the page never shows through.
-            songs.slots.forEachIndexed { order, slot ->
-                key(slot.index) {
-                    val brush = remember(slot.now) { Brush.verticalGradient(listOf(Color(slot.now.colorTop), Color(slot.now.colorBottom))) }
-                    val lowest by rememberUpdatedState(order == 0)
-                    Box(
-                        Modifier.fillMaxSize()
-                            .graphicsLayer {
-                                alpha = if (lowest) 1f else (songs.position.value - slot.index + 1f).coerceIn(0f, 1f)
-                                compositingStrategy = CompositingStrategy.ModulateAlpha
-                            }
-                            .drawBehind { drawRect(brush) },
-                    )
-                }
-            }
-        }
+        Backgrounds(sheet, songs)
         val top = with(density) { metrics.coverTop.toDp() }
         val bottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
         Column(
@@ -302,21 +275,7 @@ private fun Player(args: PlayerSheetArgs, sheet: SheetMotion, songs: SongMotion,
         ) {
             CoverTouch(args, songs, metrics)
             Spacer(Modifier.height(24.dp))
-            Box(Modifier.fillMaxWidth()) {
-                songs.slots.forEach { slot ->
-                    key(slot.index) {
-                        Column(
-                            Modifier.graphicsLayer {
-                                alpha = (1f - abs(songs.position.value - slot.index)).coerceAtLeast(0f)
-                                compositingStrategy = CompositingStrategy.ModulateAlpha
-                            },
-                        ) {
-                            Line(slot.now.title, 26.sp, look.text, family = ArchivoWide)
-                            Line(slot.now.artist, 16.sp, look.subtitle, Modifier.padding(top = 4.dp), family = Archivo)
-                        }
-                    }
-                }
-            }
+            Words(songs, look)
             Spacer(Modifier.weight(1f))
             Seek(args, sheet, look)
             Spacer(Modifier.height(12.dp))
@@ -327,6 +286,51 @@ private fun Player(args: PlayerSheetArgs, sheet: SheetMotion, songs: SongMotion,
                 PlayButton(args, 30.dp, look.onAccent, Modifier.size(74.dp).background(look.accent, RoundedCornerShape(17.dp)))
                 IconButton(Glyph.SkipForward, "Next", 31.dp, look.text, small) { songs.change(1, args.onNext) }
                 IconButton(GLYPH_REPEAT, "Repeat", 25.dp, look.muted, small) {}
+            }
+        }
+    }
+}
+
+/** Reads the slots by itself, as [Words] and [Covers] do, so a song change rebuilds nothing else of the sheet. */
+@Composable
+private fun Backgrounds(sheet: SheetMotion, songs: SongMotion) {
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            alpha = (sheet.progress.value / SHEET_SHOWN_BY).coerceAtMost(1f)
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
+    ) {
+        // The lowest is solid and each one above it fades in over it, so the page never shows through.
+        songs.slots.forEachIndexed { order, slot ->
+            key(slot.key) {
+                val brush = remember(slot.song) { Brush.verticalGradient(listOf(Color(slot.song.colorTop), Color(slot.song.colorBottom))) }
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer {
+                            alpha = if (order == 0) 1f else slot.shown(songs.position.value)
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
+                        .drawBehind { drawRect(brush) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Words(songs: SongMotion, look: Look) {
+    Box(Modifier.fillMaxWidth()) {
+        songs.slots.forEach { slot ->
+            key(slot.key) {
+                Column(
+                    Modifier.graphicsLayer {
+                        alpha = slot.words(songs.position.value)
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
+                ) {
+                    Line(slot.song.title, 26.sp, look.text, family = ArchivoWide)
+                    Line(slot.song.artist, 16.sp, look.subtitle, Modifier.padding(top = 4.dp), family = Archivo)
+                }
             }
         }
     }
@@ -384,62 +388,59 @@ private fun Covers(source: CoverSource, sheet: SheetMotion, songs: SongMotion, m
         },
     ) {
         songs.slots.forEach { slot ->
-            key(slot.index) {
-                Cover(
-                    slot.now.coverKey, source, sheet, metrics, look,
-                    Modifier.graphicsLayer { translationX = (slot.index - songs.position.value) * metrics.width },
-                )
-            }
+            key(slot.key) { Cover(slot, source, sheet, songs, metrics, look) }
         }
     }
 }
 
-/** The mini player's own sharp picture, and the full one that fades in over it as the sheet starts to rise. */
+/**
+ * The mini player's own sharp picture, the full one that fades in over it as the sheet starts to rise, and a plain tile
+ * while there is neither. All three are always there and look at the pictures while drawing: one that arrives in the
+ * middle of a slide only redraws.
+ */
 @Composable
-private fun Cover(key: String?, source: CoverSource, sheet: SheetMotion, metrics: Metrics, look: Look, modifier: Modifier) {
+private fun Cover(slot: SheetSlot, source: CoverSource, sheet: SheetMotion, songs: SongMotion, metrics: Metrics, look: Look) {
     val density = LocalDensity.current
+    val key = slot.song.coverKey
     // The full one is asked for first: during a song change it is the one on screen.
     val full = picture(key, source, metrics.cover, with(density) { COVER_CORNER.roundToPx() })
     val small = picture(key, source, metrics.miniCover.roundToInt(), with(density) { MINI_CORNER.roundToPx() })
-    val image = small.value
-    val large = full.value
-    Box(modifier.fillMaxSize()) {
-        if (image != null) {
-            Box(
-                Modifier.fillMaxSize()
-                    .graphicsLayer { alpha = if (sheet.progress.value < COVER_SHOWN_BY) 1f else 0f }
-                    .drawBehind { drawImage(image, dstSize = IntSize(metrics.cover, metrics.cover)) },
-            )
+    Box(Modifier.fillMaxSize().graphicsLayer { translationX = (slot.place - songs.position.value) * metrics.width }) {
+        Box(
+            // The small picture stretched over an open sheet would be a blur, so the tile stands in there.
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    val covered = full.value != null || small.value != null && sheet.progress.value < COVER_SHOWN_BY
+                    alpha = if (covered) 0f else 1f
+                }
+                .drawBehind { drawRoundRect(look.raised, cornerRadius = CornerRadius(COVER_CORNER.toPx())) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Glyph.Notes, with(density) { (metrics.cover * 0.42f).toDp() }, look.muted)
         }
-        if (large != null) {
-            Box(
-                Modifier.fillMaxSize()
-                    .graphicsLayer {
-                        alpha = if (image == null) 1f else (sheet.progress.value / COVER_SHOWN_BY).coerceAtMost(1f)
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                    }
-                    .drawBehind { drawImage(large) },
-            )
-        } else {
-            Box(
-                // The small picture stretched over an open sheet would be a blur, so the plain tile stands in.
-                Modifier.fillMaxSize()
-                    .graphicsLayer { alpha = if (image == null || sheet.progress.value >= COVER_SHOWN_BY) 1f else 0f }
-                    .drawBehind { drawRoundRect(look.raised, cornerRadius = CornerRadius(COVER_CORNER.toPx())) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Glyph.Notes, with(density) { (metrics.cover * 0.42f).toDp() }, look.muted)
-            }
-        }
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = if (sheet.progress.value < COVER_SHOWN_BY) 1f else 0f }
+                .drawBehind { small.value?.let { drawImage(it, dstSize = IntSize(metrics.cover, metrics.cover)) } },
+        )
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    alpha = if (small.value == null) 1f else (sheet.progress.value / COVER_SHOWN_BY).coerceAtMost(1f)
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
+                .drawBehind { full.value?.let { drawImage(it) } },
+        )
     }
 }
 
+/** Read the result only while drawing: it changes when the picture is ready. */
 @Composable
 private fun picture(key: String?, source: CoverSource, sizePx: Int, cornerPx: Int): State<ImageBitmap?> {
     fun ready() = key?.let { source.peek(it, sizePx, cornerPx)?.asImageBitmap() }
     val picture = remember(key, sizePx, cornerPx) { mutableStateOf(ready()) }
-    if (key != null && picture.value == null) {
-        LaunchedEffect(key, sizePx, cornerPx) { source.want(key, sizePx, cornerPx) { picture.value = ready() } }
+    LaunchedEffect(key, sizePx, cornerPx) {
+        if (key != null && picture.value == null) source.want(key, sizePx, cornerPx) { picture.value = ready() }
     }
     return picture
 }

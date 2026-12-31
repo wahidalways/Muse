@@ -74,6 +74,9 @@ coverage/
 # Local design reviews, never committed
 artifacts/
 
+# Working notes of the build plans: local only, they name the test phone.
+.superpowers/
+
 # Installed agent tooling: reinstall from skills-lock.json. Its design mocks stay local.
 /.agents/
 /.github/agents/
