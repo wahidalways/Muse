@@ -4,6 +4,13 @@ package com.muse.bench.seek
 fun playedPx(positionMs: Long, durationMs: Long, widthPx: Int): Int =
     if (durationMs <= 0) 0 else (positionMs.coerceIn(0, durationMs) * widthPx / durationMs).toInt()
 
+/** How long until [playedPx] grows, for a song that plays on. Needs a known length and width. */
+fun msToNextPixel(positionMs: Long, durationMs: Long, widthPx: Int): Long {
+    val position = positionMs.coerceIn(0, durationMs)
+    val next = playedPx(position, durationMs, widthPx) + 1
+    return (next * durationMs + widthPx - 1) / widthPx - position
+}
+
 /** The time under a finger at [xPx], kept inside the song. */
 fun positionAt(xPx: Float, widthPx: Int, durationMs: Long): Long =
     if (widthPx <= 0 || durationMs <= 0) 0 else (xPx.coerceIn(0f, widthPx.toFloat()).toDouble() / widthPx * durationMs).toLong()
