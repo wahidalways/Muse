@@ -13,6 +13,30 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-30-muse-native-design.md`, sections 5, 6, 7 and 12 (step 0). Roadmap: `docs/superpowers/plans/2026-12-30-muse-native-roadmap.md`. Reference code: `spike-native/` (the throwaway test app) and `artifacts/performance/tools/day30/` plus `round2/daily.py` (the 2026-12-30 measuring scripts, git-ignored).
 
+## Status on 2026-12-31
+
+Work was stopped by the owner, then committed and merged into `main` at their request, so it can go on from another PC.
+
+- **Tasks 1 to 7: complete**, each one reviewed. 117 Python tests pass, the Kotlin unit tests pass, the bench release build is clean.
+- **Task 8 (player sheet and seek bar): written, it builds, but it is not finished and not reviewed.** Its emulator step was under way when work stopped and no report exists. Still owed: the rest of the emulator step, the re-check of the three list candidates on the final build (bars while playing, a fling, the hold rule, `bare`), then the task review.
+- **Tasks 9 and 10: not started.** They need the owner's phone, about two hours in two sittings. Task 9 also runs `idle --condition playing` for the three list candidates and looks at `drawn`'s jump frame and its fastest fling.
+- **Task 11 and the whole-branch review: not started.**
+- Another PC needs its own toolchain before it can build or measure: JDK 17, the Android SDK with an emulator image, Python 3.14 with `perfetto` and Pillow.
+
+Rulings made on the way:
+
+- Task 7 expected `drawn` to show clearly fewer frames than `compose` in the tool. On the emulator one finished fling costs all three candidates 84 to 90 frames, so that expectation is withdrawn. The phone decides.
+- TalkBack checks for the candidates belong to step 2, not to plan 0.
+- `recycler` travels 27 px further per fling than the others. Accepted; keep it in mind when Task 9 compares them.
+- The level bars redraw the whole view. Left as it is until measured; if Task 9 shows it, Task 10 moves the bars into their own view.
+
+Small findings put off to the final review:
+
+- Tasks 1 to 5: SDK numbers repeated across modules; `trackDuration` on negative or NaN input; `scroll_cpu` and `other_cpu` on empty lists; details of `explain`; an unreadable thermal state is read as 0; how far back `touch_check` looks; `record`, `finish`, `fetch` and three gestures have no tests; `ftrace_cpu_overrun_delta` is only info; `Covers` cannot cancel a request and its executor is never shut down; the wording at `report.py:63` for runs whose frames all predate the recording.
+- Task 6: `recycler` takes its row height from Latin text; its rows are tappable across the side margins; `compose`'s bar loop wakes in the background while `play` is true.
+- Task 7, to fix before `drawn` moves into `ui` if it wins: rows are compared by identity but the text cache by equality (`DrawnList.kt:473`); a second finger does not cancel the press (`:258`); pressing the current row runs the press fade with nothing to show (`:334-341`, `:357-370`); TalkBack scroll actions send no `TYPE_VIEW_SCROLLED` (`:502-525`); `ACTION_CANCEL` in a drag misses `invalidateRoot()` (`:295`); `drawCover` is nearly the same block in `DrawnList.kt` and `RecyclerList.kt`; `DrawnList.kt` is 549 lines in one class.
+- For Task 9 on the phone: whether the OnePlus logs `input_interaction`; the guard duration; the size of the `open-close` trace; the bench labels; the tool does not keep the screen on.
+
 ## Global Constraints
 
 **The owner's rules**
@@ -22,7 +46,7 @@
 - Do not edit `src/`, `modules/`, `App.tsx` or anything else of the React Native app. Do not open anything under `credentials/`.
 - Nothing is deleted. `spike-native/` stays as the reference.
 
-**Phone rules (OnePlus 9RT, serial `2019d21`, 1080x2400, 120 Hz, Android 14)**
+**Phone rules (OnePlus 9RT, 1080x2400, 120 Hz, Android 14; its serial is read from `adb devices`)**
 
 - Before every tap, swipe or key: the app under test is the focused window, no call is up (telephony state and audio mode), battery is 15% or more (22% or more off the charger).
 - Never tap in the top 15% of the screen (350 px on the 9RT): message banners sit there.
@@ -42,7 +66,7 @@
 
 - Every Gradle command runs from `native/` with `JAVA_HOME=D:/android-build/jdk17 GRADLE_USER_HOME=D:/android-build/gradle-home ANDROID_HOME=D:/android-build/sdk`.
 - Versions: Gradle wrapper 9.9.4, AGP 9.5.3 (its built-in Kotlin), Kotlin plugins 2.5.0, Compose BOM 2026.12.00, activity-compose 1.13.1, Media3 1.9.1, JUnit 6.1.3. The same as `spike-native/` and `d:\taka-kothay\gradle\libs.versions.toml`, which already build on this PC. A library not in that list (RecyclerView, customview) is looked up for its newest stable version before it is pinned; no version is written from memory.
-- `minSdk` 24, `targetSdk` 36, `compileSdk` as in `spike-native/app/build.gradle.kts`. Java and Kotlin target 17 in Android modules.
+- `minSdk` 24, `targetSdk` 36, `compileSdk` as in `spike-native/app/build.gradle.kts`. Java and Kotlin target 17 in Android modules; `:core` is held to Java 8's library.
 - Release builds are minified and shrunk and signed with the debug key, as in the spike.
 - Tests in `:core` use JUnit 6 (Jupiter) as `d:\taka-kothay\core` does. Unit tests in Android modules use JUnit 4.13.2 as `d:\taka-kothay\app` does, and test only code that touches no Android class.
 - A part may only use the parts after it: `app` → all; `ui`, `playback`, `data` → `core`; `core` → nothing. `bench` → `ui`, `core`.
@@ -101,7 +125,7 @@ Settings the files must carry:
 
 | Module | Plugin | Namespace | Notes |
 |---|---|---|---|
-| `:core` | `org.jetbrains.kotlin.jvm` | – | Pure Kotlin, so the compiler refuses Android classes. Same shape as `d:\taka-kothay\core\build.gradle.kts`, with JVM target 17 |
+| `:core` | `org.jetbrains.kotlin.jvm` | – | Pure Kotlin, so the compiler refuses Android classes. Same shape as `d:\taka-kothay\core\build.gradle.kts`, including its Java 8 guard (`jvmTarget` 1.8, `-Xjdk-release=1.8`): the app runs on Android 7.0, so `core` may not compile newer Java library calls |
 | `:ui` | `com.android.library` + Compose | `com.muse.ui` | depends on `:core` |
 | `:playback`, `:data` | `com.android.library` | `com.muse.playback`, `com.muse.data` | depend on `:core`; no source files yet |
 | `:app` | `com.android.application` + Compose | `com.muse.app` | `applicationId "com.muse.offlineplayer.next"`, label "Muse Next", `versionCode 1`, `versionName "3.0-dev"`; depends on all five |
@@ -110,6 +134,7 @@ Settings the files must carry:
 - `rootProject.name = "muse-native"`. Repositories: `google()` and `mavenCentral()` only.
 - `native/.gitignore`: `build/`, `.gradle/`, `.kotlin/`, `local.properties`, `tools/perf/traces/`, `__pycache__/`.
 - `MainActivity` shows the words "Muse Next" on the theme's background and nothing else.
+- Both manifests carry `android:allowBackup="false"` (2.1.1's data came back after an uninstall while Android's auto backup was on). `bench` gets a minimal manifest here so it builds; Task 5 fills it in.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -164,8 +189,8 @@ Then add `import android.util.Log` to `TrackDuration.kt`, run `./gradlew :core:c
   - `part_verdict(app_per_run: list[int | None], unclear_per_run: list[int]) -> str`, one of `"pass"`, `"fail"`, `"read"`, `"incomplete"`. `None` in `app_per_run` means that run had no frame verdicts.
   - `has_room(min_headroom_ms: float, deadline_ms: float) -> bool`
   - `cpu_aim(poweramp_mean: float, floor: float | None) -> float`
-  - `scroll_cpu(app: list[float], poweramp: list[float]) -> dict` with keys `passes: bool`, `aim_met: bool`, `why: str`
-  - `other_cpu(app: list[float], poweramp: list[float]) -> dict`, same keys
+  - `scroll_cpu(app: list[float], poweramp: list[float], floor: float | None = None) -> dict` with keys `passes: bool`, `aim_met: bool`, `why: str`
+  - `other_cpu(app: list[float], poweramp: list[float], floor: float | None = None) -> dict`, same keys
   - `rests(frames: int, cpu_pct: float) -> bool`
   - `void_reason(before: dict, after: dict, asked: dict) -> str | None`
 
@@ -252,9 +277,9 @@ Expected: FAIL, `No module named 'perf.verdict'`.
 
 The rules, where the tests leave a choice:
 - `classify`: `"app"` when the text contains `App Deadline Missed`; `"stuffing"` only when the whole text is `Buffer Stuffing`; `"system"` for the six names in the test; everything else `"unclear"`.
-- `part_verdict`: fewer than three runs or any `None` → `incomplete`; any run above zero → `fail`; otherwise any unclear frame → `read`; otherwise `pass`.
+- `part_verdict`: any run above zero → `fail` (a blamed frame wins over a missing run, so `[1, None, 0]` fails); otherwise fewer than three runs or any `None` → `incomplete`; otherwise any unclear frame → `read`; otherwise `pass`.
 - `has_room`: headroom is at least a tenth of the deadline.
-- `scroll_cpu`: passes when the highest app run is 50.0 or less **and** at least 5.0 below Poweramp's lowest run. `aim_met` when the app's mean is at most half of Poweramp's mean.
+- `scroll_cpu`: passes when the highest app run is 50.0 or less **and** at least 5.0 below Poweramp's lowest run. `aim_met` when the app's mean is at most `cpu_aim(mean of Poweramp, floor)`. The 5-point gap is compared after rounding to 6 decimals, so exactly 5 passes.
 - `other_cpu`: passes when the app's mean is at most Poweramp's mean; `aim_met` as above.
 - `rests`: no frame at all and less than 0.5.
 - `void_reason` checks `before` and `after` in the order of the test; "still moving" is `after["rest_ms"] < 1000`.
@@ -272,16 +297,17 @@ Expected: all tests `ok`.
 
 **Files:**
 - Create: `native/tools/perf/perf/frames.py`
-- Create (copied, git-ignored): `native/tools/perf/traces/n-spike-trace1.pftrace`, `n-spike-trace2.pftrace`, `n-poweramp-trace.pftrace`, from `C:\Users\TN-99356\AppData\Local\Temp\claude\s\803913138240\scratchpad\`
+- Create (copied, git-ignored): `native/tools/perf/traces/n-spike-trace1.pftrace`, `n-spike-trace2.pftrace`, `n-poweramp-trace.pftrace`, from `artifacts/performance/tools/day30/traces/` (git-ignored, on this PC only)
 - Test: `native/tools/perf/tests/test_frames.py`
 
 **Interfaces:**
 - Consumes: `perf.verdict.classify`.
 - Produces, in `perf.frames`:
-  - `@dataclass Frame(token: int, start_ms: float, dur_ms: float, deadline_ms: float, headroom_ms: float, cls: str, jank_type: str, after_rest: bool)`
+  - `@dataclass Frame(token: int, start_ms: float, dur_ms: float | None, deadline_ms: float | None, headroom_ms: float | None, cls: str, jank_type: str, after_rest: bool)`. Times are milliseconds from the trace's start. `dur_ms` is None for a frame that never finished; deadline and headroom are None when the trace has no slot for it.
   - `merge(rows: list[dict]) -> list[Frame]`. Each row has `token`, `ts`, `dur`, `jank_type`, `expected_ts`, `expected_dur` (nanoseconds).
   - `read(trace_path: str, pkg: str) -> list[Frame] | None`. `None` when the trace holds no frame verdicts for `pkg`.
-  - `count(frames: list[Frame], trace_end_ms: float) -> dict` with keys `frames`, `app`, `system`, `stuffing`, `unclear`, `app_after_rest`, `min_headroom_ms`, `deadline_ms`, `rest_ms`
+  - `count(frames: list[Frame], trace_end_ms: float) -> dict` with keys `frames`, `app`, `system`, `stuffing`, `unclear`, `unfinished`, `app_after_rest`, `min_headroom_ms`, `deadline_ms`, `rest_ms` (`min_headroom_ms` and `deadline_ms` can be None)
+  - `trace_end_ms(trace_path: str) -> float` and `close(trace_path: str | None = None) -> None` (drops a loaded trace; all of them when None)
   - `explain(trace_path: str, pkg: str) -> str`: for each frame blamed on the app, when it started, how far past its deadline it ended, what ran on the main and render threads, and which app threads were on a core. A port of `artifacts/performance/tools/day30/nmiss.py`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -348,7 +374,9 @@ Expected: FAIL, `No module named 'perf.frames'`.
 - `read` queries `actual_frame_timeline_slice` joined to `expected_frame_timeline_slice` on process and token, as `nlate.py` does, and returns `None` when the process is missing or the query gives no rows.
 - `merge` keeps one frame per token; when a token has several rows (several surfaces) the worst class wins in the order app, unclear, system, stuffing, ok, and the longest row gives the times.
 - `headroom_ms` is the slot's end (`expected_ts + expected_dur`) minus the frame's end. `deadline_ms` in `count` is the most common `expected_dur`.
-- `rest_ms` is the trace's end minus the end of the last frame.
+- `rest_ms` is the trace's end minus the end of the last frame (for a frame that never finished, its start).
+- A frame's class always follows its own verdict text, slot or no slot.
+- `after_rest` is true for the first frame and for a frame that starts more than 50 ms after everything before it has ended.
 
 - [ ] **Step 4: Run the tests**
 
@@ -379,6 +407,14 @@ Expected: all `ok`. If merging surfaces changes a 2026-12-30 count, do not chang
 - Produces, in `perf.parts`: `PARTS: dict[str, Callable[[Phone, Profile], float]]` with keys `flings`, `open-close`, `song-changes`, `seek-drag`, `tabs`, `home-scroll`, `up-next-lyrics`, `idle`. Each runs its gestures and returns the seconds they took. `start(phone, profile) -> dict` with `first_frame_ms` and `settled_ms`.
 - Produces, in `perf.run`: `measure(phone, profile, part, label, condition, traced: bool) -> dict` (one result row) and the command line below.
 - A profile module has `PKG`, `SUPPORTS: set[str]`, `TARGETS: dict[str, str | tuple[int, int]]` (a label for `find`, or fixed coordinates) and `prepare(phone, part, options: dict) -> None`, which brings the app to the screen the part starts on.
+- As built (2026-12-31, after two review rounds); later tasks rely on these:
+  - `perf.device`: `Phone.focused(pkg)`, `check_free()`, `now()`, `uptime()`, `sees_touches()`, `size()`, `box(pkg, label)`, `force_stop(pkg)` (refuses Poweramp), `gfx(pkg)`, `record(pkg, seconds)`, `finish(recorder)`, `abandon(recorder)`, `fetch(path)`; `stop_on_foreign_touch(phone, pkg)`. Package names are matched exactly (` pkg/`), so the bench never passes for Muse.
+  - The trace buffer is a ring of at least 128 MB, 4 MB per traced second.
+  - `perf.frames`: `recorded_s`, `recording_start_ms`, `lost_data`, `has_process`; `count(frames, trace_end_ms, start_ms)` leaves out every frame that ended, or (unfinished) began, before the recording started and reports them as `before_start`.
+  - `perf.parts`: `SECONDS` (planned length of each part), `NEEDS`, `locate(phone, profile, part)` (targets are found before the trace starts).
+  - More void reasons: `trace too short`, `trace lost data`. A part other than `idle` with no counted frame gives `"frames": null` and keeps its trace. `idle` with no trace problem and the process in the trace gives 0.
+  - `--runs` below 1 is refused. `report` prints the refresh rate, groups by profile, and refuses to compare labels that mix apps or candidates.
+  - `profiles/bench.prepare` with `--condition playing` waits for `MuseBench: silent=playing` and stops on `silent=error`. `muse211` and `poweramp` have no `prepare` yet and are refused until Task 9 adds it. Bench targets: `mini` "Open player", `next` "Next", `seek` "Seek bar", `cover` "Cover".
 
 Gestures (the first two are `daily.py`'s, so results stay comparable with 2026-12-30):
 
@@ -561,6 +597,7 @@ fun interface PlayerSheetDrawer { @Composable fun Draw(args: PlayerSheetArgs, mo
 ```
 
 - `positionMs` is a plain function read while drawing, not Compose state, so a moving position rebuilds nothing.
+- As built (2026-12-31): `SongListState` also has `var onJump: ((Int) -> Unit)?`, called by `jumpTo`; a candidate sets it while it is on screen and clears it when it leaves. The bar is 132 dp plus the navigation inset, and that sum is `bottomSpacePx`. More log lines under `MuseBench`: `silent=error <errorCodeName>`, `silent=error no-song`, `cover=missing <key> <exception>`; `silent=playing` is written once per player.
 - Produces, in `com.muse.bench`: `fun syntheticRows(count: Int = 2000): List<SongRow>`, `fun realRows(context): List<SongRow>`, `class Covers(context) : CoverSource`, `class SilentLoad(context)`.
 
 What the bench app is:
@@ -630,6 +667,7 @@ Install the bench APK on the `muse-native` emulator and start it three ways:
 - Consumes: `SongListDrawer`, `SongListArgs`, `CoverSource`, `Look`.
 - Produces: `object ComposeList : SongListDrawer`, `object RecyclerList : SongListDrawer`.
 - Produces: `perf.same.differing_share(a_path: str, b_path: str) -> float`, the share of pixels that differ by more than 8 of 255 in any channel.
+- As built (2026-12-31): the More box is tappable in every candidate and calls `onMore` (Task 5: "a long press or the More box"). The emulator runs with `-no-window` in every task.
 
 The row every candidate draws, measured from `spike-native/…/Library.kt` lines 157 to 205:
 - Height at least 72 dp, 8 dp above and below; the list has 24 dp at its start edge and 30 dp at its end edge.

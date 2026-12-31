@@ -1,0 +1,7 @@
+build/
+.gradle/
+.kotlin/
+local.properties
+tools/perf/traces/
+__pycache__/
+bin/

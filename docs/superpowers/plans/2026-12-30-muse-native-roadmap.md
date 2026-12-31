@@ -68,6 +68,6 @@ All on-screen wording goes into string resources from plan 2 on, so Bangla in pl
 
 ## Housekeeping
 
-- `spike-native/` (the throwaway test app) stays where it is, untracked, as the reference for plan 0. Nothing is deleted.
-- The local branch is `spike-native`, made from `main`, with nothing committed. When the owner asks for the first commit, it goes on a branch named `native`.
+- `spike-native/` (the throwaway test app) stays where it is as the reference for plan 0. Nothing is deleted. The owner merged it, the design, the parity lists and these plans into `main` on 2026-12-30 (pull request 30).
+- Build work happens on a local branch named `native`, made from `main`. It is committed only when the owner asks.
 - The 2026-12-30 measuring scripts in `artifacts/performance/tools/day30/` and `round2/daily.py` are git-ignored. Plan 0 moves what is needed into `native/tools/perf`, which is tracked.
